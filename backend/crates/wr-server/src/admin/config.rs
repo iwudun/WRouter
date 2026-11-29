@@ -53,6 +53,7 @@ fn is_known(m: &str) -> bool {
             | "testApiEndpoints"
             | "getUsageStats"
             | "getApiKeyLastUsed"
+            | "getApiKeyQuotaUsage"
             | "getRequestLogDetail"
             | "getRequestLogTrace"
             | "getCallLogs"
@@ -207,6 +208,7 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
             super::account_snapshot::svc_account_snapshots(state, args).await
         }
         "getApiKeyLastUsed" => usage::svc_last_used(&state.store).await,
+        "getApiKeyQuotaUsage" => usage::svc_quota_usage(state).await,
         "getRequestLogDetail" => usage::svc_request_log_detail(&state.store, args).await,
         "getRequestLogTrace" => usage::svc_request_log_trace(&state.store, args).await,
         "getCallLogs" => usage::svc_call_logs(state, args).await,

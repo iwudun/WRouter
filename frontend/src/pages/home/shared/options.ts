@@ -50,7 +50,9 @@ export const limitWindowOptions: Array<{ label: string; value: LimitWindowPreset
 
 // 配额统计窗口(20261105 C-9):后端 quotaWindowMs 是任意毫秒数,这里只列**已知档位**;
 // 不在档位内的原值走 "custom",由编辑态原样保留(见 api-keys.ts quotaWindowPresetFromMs)。
-export const quotaWindowOptions: Array<{ label: string; value: QuotaWindowPreset }> = [
+// "total"(20261129_01)= 「总共」:不限时间窗口,写 `quotaLifetime`,持久累计实际用量。
+export const quotaWindowOptions: Array<{ label: string; value: QuotaWindowPreset | "total" }> = [
+  { label: "All time", value: "total" },
   { label: "per minute", value: "minute" },
   { label: "per hour", value: "hour" },
   { label: "per day", value: "day" },

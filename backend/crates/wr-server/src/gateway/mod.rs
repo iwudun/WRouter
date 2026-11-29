@@ -34,6 +34,7 @@ pub mod limits;
 pub mod maintenance;
 pub mod metrics;
 pub mod model_groups;
+pub mod quota;
 pub mod request_log;
 pub mod response_cache;
 pub mod savings;
@@ -43,7 +44,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use wr_app::ports::GatewayStore;
+use wr_app::ports::{GatewayStore, UsageStore};
 use wr_domain::policy::PolicyEngine;
 use wr_domain::provider::Provider;
 use wr_domain::routing::config_compiler::compile_router_config;
@@ -148,6 +149,9 @@ pub struct GatewayDeps {
     pub credentials: CredentialPool,
     /// R4.8:前置限流与预算。
     pub prechecker: Prechecker,
+    /// 20261129_01:持久额度门读侧(按密钥 SUM `usage_rollup`,金额限额
+    /// 与「总共」Token 用;与 `prechecker` 的内存估算预扣互补)。
+    pub usage_store: Arc<dyn UsageStore>,
     /// R4.4:幂等重放缓存。
     pub idempotency: IdempotencyCache,
     /// R4.9:内存指标注册表。
@@ -178,6 +182,7 @@ impl GatewayDeps {
         store: Arc<SqliteStore>,
     ) -> Self {
         let gateway_store: Arc<dyn GatewayStore> = store.clone();
+        let usage_store: Arc<dyn UsageStore> = store.clone();
         let (events, subscriber) = EventPublisher::new();
         let metrics = Arc::new(MetricsRegistry::new());
         let (log_recorder, drainer) =
@@ -194,6 +199,7 @@ impl GatewayDeps {
             log_recorder,
             credentials: CredentialPool::new(),
             prechecker: Prechecker::default(),
+            usage_store,
             idempotency: IdempotencyCache::new(
                 Some(gateway_store),
                 wr_infra::config::IdempotencyConfig::default(),

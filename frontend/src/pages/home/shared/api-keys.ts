@@ -79,6 +79,16 @@ export function normalizeApiKeyLimits(value: unknown): ApiKeyLimitConfig | undef
       limits[key] = limit;
     }
   }
+  // 20261129_01:金额限额(正数,可带小数)+ 币种 + 「总共」窗口
+  const maxCost = positiveNumber(value.maxCost);
+  if (maxCost) {
+    limits.maxCost = maxCost;
+    const currency = typeof value.maxCostCurrency === "string" ? value.maxCostCurrency.toUpperCase() : "";
+    limits.maxCostCurrency = currency === "USD" ? "USD" : "CNY";
+  }
+  if (value.quotaLifetime === true) {
+    limits.quotaLifetime = true;
+  }
   return Object.keys(limits).length ? limits : undefined;
 }
 
@@ -105,6 +115,8 @@ export function createApiKeyDraft(): AddApiKeyDraft {
     limitRows: [],
     models: [],
     name: "",
+    quotaCost: "",
+    quotaCostCurrency: "CNY",
     quotaTokens: "",
     quotaUnlimited: true,
     quotaWindow: "day"
@@ -121,11 +133,15 @@ export function createApiKeyEditDraft(apiKey: ApiKeyConfig): AddApiKeyDraft {
     limitRows: apiKeyLimitRowsFromConfig(apiKey.limits),
     models: apiKey.models ?? [],
     name: apiKey.name ?? "",
+    quotaCost: apiKey.limits?.maxCost ? String(apiKey.limits.maxCost) : "",
+    quotaCostCurrency: apiKey.limits?.maxCostCurrency === "USD" ? "USD" : "CNY",
     quotaTokens: apiKey.limits?.maxTokens ? String(apiKey.limits.maxTokens) : "",
-    quotaUnlimited: !apiKey.limits?.maxTokens,
-    // 不在已知档位内的窗口 → "custom" + 原值,保存时原样回写(20261105 C-9)
-    quotaWindow: quotaWindowPreset ?? (quotaWindowMs ? "custom" : "day"),
-    quotaWindowCustomMs: quotaWindowPreset ? undefined : quotaWindowMs
+    quotaUnlimited: !apiKey.limits?.maxTokens && !apiKey.limits?.maxCost,
+    // 「总共」优先;其余不在已知档位内的窗口 → "custom" + 原值,保存时原样回写(20261105 C-9)
+    quotaWindow: apiKey.limits?.quotaLifetime
+      ? "total"
+      : quotaWindowPreset ?? (quotaWindowMs ? "custom" : "day"),
+    quotaWindowCustomMs: !apiKey.limits?.quotaLifetime && quotaWindowPreset ? undefined : quotaWindowMs
   };
 }
 
@@ -199,12 +215,25 @@ export function apiKeyLimitsFromDraft(draft: AddApiKeyDraft): ApiKeyLimitConfig 
     }
   }
   const quotaTokens = draft.quotaUnlimited ? undefined : positiveInteger(draft.quotaTokens);
+  const quotaCost = draft.quotaUnlimited ? undefined : positiveNumber(draft.quotaCost);
   if (quotaTokens) {
     limits.maxTokens = quotaTokens;
-    // 原窗口值不在已知档位 → 原样回写;绝不静默降级成 day(20261105 C-9)
-    limits.quotaWindowMs = draft.quotaWindow === "custom"
-      ? draft.quotaWindowCustomMs ?? QUOTA_WINDOW_MS.day
-      : quotaWindowMsFromPreset(draft.quotaWindow);
+  }
+  if (quotaCost) {
+    // 金额限额与 Token 共用统计窗口(20261129_01)
+    limits.maxCost = quotaCost;
+    limits.maxCostCurrency = draft.quotaCostCurrency;
+  }
+  if (quotaTokens || quotaCost) {
+    if (draft.quotaWindow === "total") {
+      // 「总共」窗口 → quotaLifetime,不写 quotaWindowMs(两者互斥)
+      limits.quotaLifetime = true;
+    } else {
+      // 原窗口值不在已知档位 → 原样回写;绝不静默降级成 day(20261105 C-9)
+      limits.quotaWindowMs = draft.quotaWindow === "custom"
+        ? draft.quotaWindowCustomMs ?? QUOTA_WINDOW_MS.day
+        : quotaWindowMsFromPreset(draft.quotaWindow);
+    }
   }
   return Object.keys(limits).length ? limits : undefined;
 }
@@ -240,7 +269,10 @@ export function createApiKeyLimitDraftRow(
   };
 }
 
-export function apiKeyLimitField(metric: ApiKeyLimitMetric, window: LimitWindowPreset): keyof ApiKeyLimitConfig | undefined {
+export function apiKeyLimitField(
+  metric: ApiKeyLimitMetric,
+  window: LimitWindowPreset
+): "rpd" | "rph" | "rpm" | "tpd" | "tph" | "tpm" | undefined {
   if (metric === "requests") {
     if (window === "minute") return "rpm";
     if (window === "hour") return "rph";
@@ -299,10 +331,21 @@ export function apiKeyExpirationStatus(expiresAt: string | undefined, now = Date
 }
 
 export function formatApiKeyQuota(limits: ApiKeyLimitConfig | undefined): string {
-  if (!limits?.maxTokens) {
+  if (!limits?.maxTokens && !limits?.maxCost) {
     return "Unlimited";
   }
-  return `${formatCompactTokenCount(limits.maxTokens)} tokens ${limitWindowLabel(limits.quotaWindowMs)}`;
+  const parts: string[] = [];
+  if (limits.maxTokens) {
+    parts.push(`${formatCompactTokenCount(limits.maxTokens)} tokens`);
+  }
+  if (limits.maxCost) {
+    parts.push(`${limits.maxCostCurrency === "USD" ? "$" : "¥"}${limits.maxCost}`);
+  }
+  // 「总共」窗口(20261129_01)与窗口化档位共用一段文案
+  const windowLabel = limits.quotaLifetime
+    ? "All time"
+    : limitWindowLabel(limits.quotaWindowMs);
+  return `${parts.join(" + ")} ${windowLabel}`;
 }
 
 function limitWindowLabel(quotaWindowMs: number | undefined): string {
@@ -402,6 +445,12 @@ export function formatQuotaWindowDuration(ms: number | undefined): string {
 export function positiveInteger(value: unknown): number | undefined {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? Math.trunc(number) : undefined;
+}
+
+/** 正数(可带小数)—— 金额限额用;非法/非正 → undefined */
+export function positiveNumber(value: unknown): number | undefined {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
 export async function copyTextToClipboard(value: string): Promise<void> {

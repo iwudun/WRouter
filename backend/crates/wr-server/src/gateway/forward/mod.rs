@@ -64,6 +64,7 @@ use super::events;
 use super::idempotency::{EntryState, idempotency_header, idempotency_store_key, request_hash};
 use super::limits;
 use super::model_groups::{RouteCandidate, expand_group_candidates, group_sticky_key};
+use super::quota;
 use super::request_log::{
     AnswerTiming, RequestLogEvent, RequestLogExtra, RequestLogRecorder, preview_for,
 };

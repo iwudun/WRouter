@@ -268,8 +268,14 @@ export type ApiKeyLimitConfig = {
   ipd?: number;
   iph?: number;
   ipm?: number;
+  /** 金额限额(实际 costUsd 累计口径,20261129_01);与 maxTokens 共用统计窗口 */
+  maxCost?: number;
+  /** 金额限额录入币种;缺省 CNY;后端按当前 usdCnyRate 换算成 USD 比较 */
+  maxCostCurrency?: "CNY" | "USD";
   maxRequests?: number;
   maxTokens?: number;
+  /** 「总共」窗口(不限时间,持久累计);与 quotaWindowMs 互斥写入 */
+  quotaLifetime?: boolean;
   quotaWindowMs?: number;
   rpd?: number;
   rph?: number;
@@ -291,6 +297,15 @@ export type ApiKeyConfig = {
   /** Allowed gateway model ids; missing/empty means all models. */
   models?: string[];
   name?: string;
+};
+
+/** RPC `getApiKeyQuotaUsage` 的单密钥条目(20261129_01):按该密钥自身
+ *  统计窗口(`windowMs` /「总共」`lifetime`)从 usage_rollup 取的实际累计。 */
+export type ApiKeyQuotaUsageEntry = {
+  costUsd: number;
+  lifetime?: boolean;
+  totalTokens: number;
+  windowMs?: number;
 };
 
 export type ProxySystemStatus = {

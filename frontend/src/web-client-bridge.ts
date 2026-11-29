@@ -175,6 +175,8 @@ const businessBridge: Partial<WrApi> = {
   setGatewayEnabled: (enabled) => rpc("setGatewayEnabled", [enabled]) as ReturnType<WrApi["setGatewayEnabled"]>,
   stopService: () => rpc("stopService") as ReturnType<WrApi["stopService"]>,
   getApiKeyLastUsed: () => rpc("getApiKeyLastUsed") as ReturnType<WrApi["getApiKeyLastUsed"]>,
+  // 20261129_01:路由密钥额度「已用/限额」数据源
+  getApiKeyQuotaUsage: () => rpc("getApiKeyQuotaUsage") as ReturnType<WrApi["getApiKeyQuotaUsage"]>,
   getProviderAccountSnapshots: (provider, options) => rpc("getProviderAccountSnapshots", [provider, options]) as ReturnType<WrApi["getProviderAccountSnapshots"]>,
   getProviderCredentialStats: (request) => rpc("getProviderCredentialStats", [request]) as ReturnType<WrApi["getProviderCredentialStats"]>,
   clearCredentialCooldown: (request) => rpc("clearCredentialCooldown", [request]) as ReturnType<WrApi["clearCredentialCooldown"]>,

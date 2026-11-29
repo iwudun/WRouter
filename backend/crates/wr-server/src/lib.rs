@@ -107,7 +107,7 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
         "protocols": ["openai.chat.completions","openai.responses","openai.embeddings","anthropic.messages"],
         "managementRpc": ["getConfig","saveConfig","getStatus","getProviders","probeProvider",
             "getProviderHealth","getRequestLogDetail","getCallLogs","getUsageStats",
-            "getApiKeyLastUsed","getProfiles","applyProfile","stopProfile"],
+            "getApiKeyLastUsed","getApiKeyQuotaUsage","getProfiles","applyProfile","stopProfile"],
         "restEndpoints": [
             "GET /api/v1/health",
             "GET /api/v1/capabilities",

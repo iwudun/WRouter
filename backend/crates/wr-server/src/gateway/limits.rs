@@ -314,6 +314,11 @@ pub fn amount_for_metric(metric: &str, estimate: &PrecheckEstimate) -> i64 {
 /// `maxRequests`+`windowMs` → `rpm`,`maxTokens`+`quotaWindowMs` → `tpm`。
 /// 图像限制(ipm/iph/ipd)**故意不翻**——估算器产不出 image_count,
 /// UI 收了字段但没有执行效果。
+///
+/// `quotaLifetime=true`(「总共」窗口)时 `maxTokens` **不翻**:它走
+/// `quota.rs` 的持久额度门(按 `usage_rollup` 实际用量判),内存估算预扣
+/// 不参与——两边一起上会双重执行且口径不一致(估算 vs 实际)。
+/// `maxCost`/`maxCostCurrency` 同样只归持久额度门,不进内存规则。
 pub fn api_key_limits_to_rules(limits: Option<&Value>) -> Vec<Value> {
     let Some(map) = limits.and_then(Value::as_object) else {
         return Vec::new();
@@ -335,7 +340,8 @@ pub fn api_key_limits_to_rules(limits: Option<&Value>) -> Vec<Value> {
         }));
     }
     let max_tokens = field_int(map, "maxTokens", 0);
-    if max_tokens > 0 {
+    let lifetime = quota_lifetime(map);
+    if max_tokens > 0 && !lifetime {
         let quota_window_ms = field_int(map, "quotaWindowMs", 0);
         rules.push(json!({
             "metric": "tpm",
@@ -344,6 +350,14 @@ pub fn api_key_limits_to_rules(limits: Option<&Value>) -> Vec<Value> {
         }));
     }
     rules
+}
+
+/// `limits.quotaLifetime`(「总共」窗口):真值判定沿用 Python 语义
+/// (非空非零为真),缺省 false。
+pub fn quota_lifetime(map: &Map<String, Value>) -> bool {
+    map.get("quotaLifetime")
+        .map(wr_domain::python_semantics::py_bool)
+        .unwrap_or(false)
 }
 
 /// 限流用的身份键:凭据**截断到 12 字符**(策略匹配用的

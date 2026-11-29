@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import {
   AddApiKeyDraft, ApiKeyConfig, AppConfig, createApiKeyDraft, createApiKeyEditDraft, createApiKeyList,
-  createGeneratedApiKey, normalizeApiKeys, positiveInteger, updateApiKeyEditableConfig
+  createGeneratedApiKey, normalizeApiKeys, positiveInteger, positiveNumber, updateApiKeyEditableConfig
 } from "../shared/index";
 
 export type ApiKeysStateOptions = {
@@ -23,9 +23,13 @@ export function useApiKeysState({ draftConfig, buildConfigUpdate, setConfigDraft
 
   const apiKeys = useMemo(() => createApiKeyList(draftConfig), [draftConfig.APIKEY, draftConfig.APIKEYS]);
   const apiKeyEditItem = apiKeyEditIndex === undefined ? undefined : apiKeys.find((apiKey) => apiKey.index === apiKeyEditIndex);
-  const quotaTokensValid = (draft: AddApiKeyDraft) => draft.quotaUnlimited || Boolean(positiveInteger(draft.quotaTokens));
-  const canSubmitApiKey = Boolean(apiKeyDraft.name.trim()) && quotaTokensValid(apiKeyDraft) && (apiKeyDraft.expirationPreset !== "custom" || Boolean(apiKeyDraft.expiresAt.trim()));
-  const canSubmitApiKeyEdit = quotaTokensValid(apiKeyEditDraft) && (apiKeyEditDraft.expirationPreset !== "custom" || Boolean(apiKeyEditDraft.expiresAt.trim()));
+  // 无限额度放行;否则 Token 与金额**至少一项**有效(20261129_01 起)
+  const quotaValid = (draft: AddApiKeyDraft) =>
+    draft.quotaUnlimited ||
+    Boolean(positiveInteger(draft.quotaTokens)) ||
+    Boolean(positiveNumber(draft.quotaCost));
+  const canSubmitApiKey = Boolean(apiKeyDraft.name.trim()) && quotaValid(apiKeyDraft) && (apiKeyDraft.expirationPreset !== "custom" || Boolean(apiKeyDraft.expiresAt.trim()));
+  const canSubmitApiKeyEdit = quotaValid(apiKeyEditDraft) && (apiKeyEditDraft.expirationPreset !== "custom" || Boolean(apiKeyEditDraft.expiresAt.trim()));
 
   function openAddApiKeyDialog() {
     setCreatedApiKey(undefined);

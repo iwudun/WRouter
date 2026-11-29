@@ -28,4 +28,13 @@ pub trait UsageStore: Send + Sync {
     /// 每个 `api_key_id` 最近一次请求时间(ISO),支撑路由密钥列表的
     /// 「最后使用时间」列;受日志保留窗口约束。
     async fn last_used_by_api_key(&self) -> Result<Value, PortError>;
+
+    /// 按路由密钥统计累计用量(额度门与密钥列表「已用」):返回
+    /// `(total_tokens, cost_usd)`。`since_bucket` 给定则只统计该小时桶
+    /// (含)之后(窗口化额度);`None` 为保留期内全部(「总共」窗口)。
+    async fn key_quota_usage(
+        &self,
+        api_key_id: &str,
+        since_bucket: Option<i64>,
+    ) -> Result<(i64, f64), PortError>;
 }

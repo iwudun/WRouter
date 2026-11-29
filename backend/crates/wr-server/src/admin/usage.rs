@@ -129,6 +129,44 @@ pub async fn svc_last_used(store: &Arc<SqliteStore>) -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
+/// RPC `getApiKeyQuotaUsage()`(20261129_01):路由密钥列表「已用/限额」
+/// 的数据源。对配置了额度字段的密钥(`maxTokens` / `maxCost`),按各自
+/// 统计窗口(`quotaWindowMs` /「总共」`quotaLifetime`)从 `usage_rollup`
+/// 取**实际**累计;未配置额度的密钥不出现在结果里。单密钥读失败只跳过
+/// 该密钥(列表退化为仅显示限额),不影响其余。
+pub async fn svc_quota_usage(state: &AdminState) -> Result<Value, String> {
+    let snapshot = state.deps.snapshot().await.map_err(|e| e.to_string())?;
+    let now = crate::gateway::quota::now_ms();
+    let mut out = serde_json::Map::new();
+    for key in &snapshot.config.api_keys {
+        let Some(id) = key.get("id").and_then(Value::as_str).filter(|v| !v.is_empty()) else {
+            continue;
+        };
+        let limits = key.get("limits");
+        let Some((lifetime, since_bucket)) = crate::gateway::quota::quota_window_of(limits, now)
+        else {
+            continue;
+        };
+        let Ok((tokens, cost)) = state.store.key_quota_usage(id, since_bucket).await else {
+            continue;
+        };
+        let mut entry = serde_json::Map::new();
+        entry.insert("totalTokens".to_owned(), Value::from(tokens));
+        entry.insert("costUsd".to_owned(), Value::from(cost));
+        if lifetime {
+            entry.insert("lifetime".to_owned(), Value::from(true));
+        } else if let Some(window_ms) = limits
+            .and_then(|l| l.get("quotaWindowMs"))
+            .and_then(Value::as_i64)
+            .filter(|ms| *ms > 0)
+        {
+            entry.insert("windowMs".to_owned(), Value::from(window_ms));
+        }
+        out.insert(id.to_owned(), Value::Object(entry));
+    }
+    Ok(Value::Object(out))
+}
+
 // ---------------------------------------------------------------------------
 // REST 门面
 // ---------------------------------------------------------------------------

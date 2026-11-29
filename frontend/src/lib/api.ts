@@ -8,6 +8,7 @@ import type {
   AppDataExportResult,
   AppConfig,
   AppSaveConfigOptions,
+  ApiKeyQuotaUsageEntry,
   CallLogListFilter,
   CallLogPage,
   GatewayEndpointSpeedTestRequest,
@@ -129,6 +130,8 @@ export const api = {
 
   getSavingsStats: (range?: UsageStatsRange) => call<SavingsStatsSnapshot>("getSavingsStats", range),
   getApiKeyLastUsed: () => call<Record<string, string>>("getApiKeyLastUsed"),
+  // 20261129_01:路由密钥额度「已用/限额」数据源(按各自统计窗口的实际累计)
+  getApiKeyQuotaUsage: () => call<Record<string, ApiKeyQuotaUsageEntry>>("getApiKeyQuotaUsage"),
   exportData: () => call<AppDataExportResult>("exportData"),
 
   // 20261101_03:开发者工具切换(桌面 IPC,「开发」入口;Web 桥无此方法)。

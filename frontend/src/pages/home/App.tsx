@@ -570,7 +570,8 @@ function AppCore() {
               modelOptions: apiKeyModelOptions,
               onChange: updateApiKeyDraft,
               onClose: () => setApiKeyAddOpen(false),
-              onSubmit: submitApiKeyDraft
+              onSubmit: submitApiKeyDraft,
+              usdCnyRate: draftConfig.cost.usdCnyRate
             } : undefined}
             apiKeyCreated={createdApiKey ? {
               apiKeyName: createdApiKey.name?.trim() || t("Routing key"),
@@ -585,7 +586,8 @@ function AppCore() {
               modelOptions: apiKeyModelOptions,
               onChange: updateApiKeyEditDraft,
               onClose: () => setApiKeyEditIndex(undefined),
-              onSubmit: submitApiKeyEditDraft
+              onSubmit: submitApiKeyEditDraft,
+              usdCnyRate: draftConfig.cost.usdCnyRate
             } : undefined}
             providerDelete={providerDeleteItem ? {
               onClose: () => setProviderDeleteIndex(undefined),

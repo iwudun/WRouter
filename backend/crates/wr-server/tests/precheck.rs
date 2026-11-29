@@ -233,6 +233,28 @@ fn api_key_limits_translation() {
     assert!(api_key_limits_to_rules(Some(&json!({"rpm": 0}))).is_empty());
 }
 
+/// 20261129_01:「总共」窗口(quotaLifetime)的 maxTokens 不翻内存规则
+/// —— 它走 quota.rs 的持久额度门;金额字段同样不进内存规则。
+#[test]
+fn api_key_limits_lifetime_and_cost_not_translated() {
+    let lifetime = json!({"maxTokens": 900, "quotaLifetime": true});
+    assert!(
+        api_key_limits_to_rules(Some(&lifetime)).is_empty(),
+        "quotaLifetime 的 maxTokens 归持久额度门,不产内存 tpm 规则"
+    );
+    let cost = json!({"maxCost": 10, "maxCostCurrency": "USD", "quotaWindowMs": 3_600_000});
+    assert!(
+        api_key_limits_to_rules(Some(&cost)).is_empty(),
+        "maxCost 只归持久额度门"
+    );
+    // quotaLifetime 显式 false → 恢复窗口化内存规则
+    let windowed = json!({"maxTokens": 900, "quotaLifetime": false, "quotaWindowMs": 60_000});
+    assert_eq!(
+        api_key_limits_to_rules(Some(&windowed)),
+        vec![json!({"metric": "tpm", "limit": 900, "window_ms": 60_000})]
+    );
+}
+
 #[test]
 fn identity_truncates_credential_to_12_chars() {
     let headers = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {

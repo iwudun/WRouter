@@ -2192,6 +2192,52 @@ impl UsageStore for SqliteStore {
             })
             .await
     }
+
+    /// 按路由密钥统计累计用量(额度门 / 密钥列表「已用」):`usage_rollup`
+    /// 上的纯 SUM,走 `idx_usage_rollup_key(api_key_id, bucket_epoch)`。
+    /// `since_bucket` 给定则只统计该小时桶(含)之后(窗口化额度),
+    /// `None` 为保留期内全部(「总共」窗口)。
+    async fn key_quota_usage(
+        &self,
+        api_key_id: &str,
+        since_bucket: Option<i64>,
+    ) -> Result<(i64, f64), PortError> {
+        if api_key_id.is_empty() {
+            return Ok((0, 0.0));
+        }
+        let key_id = api_key_id.to_owned();
+        self.engine
+            .read(move |connection| {
+                let mut sql = String::from(
+                    "SELECT COALESCE(SUM(total_tokens), 0), COALESCE(SUM(cost_usd), 0.0) \
+                     FROM usage_rollup WHERE api_key_id = ?1",
+                );
+                if since_bucket.is_some() {
+                    sql.push_str(" AND bucket_epoch >= ?2");
+                }
+                let mut statement = connection
+                    .prepare(&sql)
+                    .context("prepare key_quota_usage")?;
+                let mut tokens: i64 = 0;
+                let mut cost: f64 = 0.0;
+                let bind = |row: &rusqlite::Row| -> rusqlite::Result<()> {
+                    tokens = row.get(0)?;
+                    cost = row.get(1)?;
+                    Ok(())
+                };
+                if let Some(bucket) = since_bucket {
+                    statement
+                        .query_row(params![key_id, bucket], bind)
+                        .context("query key_quota_usage")?;
+                } else {
+                    statement
+                        .query_row(params![key_id], bind)
+                        .context("query key_quota_usage")?;
+                }
+                Ok((tokens, cost))
+            })
+            .await
+    }
 }
 
 #[cfg(test)]

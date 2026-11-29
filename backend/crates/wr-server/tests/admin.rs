@@ -692,3 +692,81 @@ async fn provider_upsert_rejects_invalid_model_prices_with_detail() {
         "400 detail 应带字段路径: {detail}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 20261129_01:getApiKeyQuotaUsage(路由密钥额度「已用/限额」数据源)
+// ---------------------------------------------------------------------------
+
+/// RPC 按各密钥自己的统计窗口回实际累计(usage_rollup SUM);未配置
+/// 额度字段的密钥不出现在结果里。
+#[tokio::test]
+async fn get_api_key_quota_usage_reports_per_key_windows() {
+    let (app, store, _deps) = build_app("quota-usage").await;
+    let (status, _body) = send_json(
+        app.clone(),
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body(
+            "saveApiKeys",
+            json!([[
+                {"id": "key-a", "key": "sk-a", "enabled": true,
+                 "limits": {"maxCost": 1, "quotaWindowMs": 86_400_000}},
+                {"id": "key-lt", "key": "sk-lt", "enabled": true,
+                 "limits": {"maxTokens": 50, "quotaLifetime": true}},
+                {"id": "key-plain", "key": "sk-plain", "enabled": true},
+            ]]),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 播两行卷积:当前小时桶(key-a,100 tok/$0.5)与上一小时桶(key-lt,80 tok)
+    let now: i64 = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let bucket = now - now.rem_euclid(3600);
+    for (bucket_epoch, key, tokens, cost) in [
+        (bucket, "key-a", 100_i64, 0.5_f64),
+        (bucket - 3600, "key-lt", 80_i64, 0.0),
+    ] {
+        let key = key.to_owned();
+        store
+            .engine()
+            .write(move |connection| {
+                connection
+                    .execute(
+                        "INSERT OR REPLACE INTO usage_rollup(bucket_epoch, model, upstream_model, \
+                         requested_model, provider, client, api_key_id, api_key_name, request_count, \
+                         error_count, input_tokens, output_tokens, total_tokens, cache_tokens, cost_usd) \
+                         VALUES(?1, 'm1', '', 'm1', 'p1', 'c1', ?2, '', 1, 0, ?3, 0, ?3, 0, ?4)",
+                        rusqlite::params![bucket_epoch, key, tokens, cost],
+                    )
+                    .map_err(|e| wr_app::ports::PortError::storage(e.to_string()))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    let (status, body) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body("getApiKeyQuotaUsage", json!([]))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true));
+    let value = &body["value"];
+    // key-a:日窗口 → 当前窗口实际累计;key-lt:「总共」→ 全部累计
+    assert_eq!(value["key-a"]["totalTokens"], json!(100));
+    assert!((value["key-a"]["costUsd"].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    assert_eq!(value["key-a"]["windowMs"], json!(86_400_000));
+    assert_eq!(value["key-lt"]["totalTokens"], json!(80));
+    assert_eq!(value["key-lt"]["lifetime"], json!(true));
+    // 未配置额度的密钥不出现
+    assert!(value.get("key-plain").is_none());
+}

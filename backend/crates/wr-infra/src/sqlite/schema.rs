@@ -21,6 +21,11 @@ pub(crate) const USAGE_ROLLUP_DDL: &str = "CREATE TABLE IF NOT EXISTS usage_roll
 pub(crate) const USAGE_ROLLUP_INDEX_DDL: &str =
     "CREATE INDEX IF NOT EXISTS idx_usage_rollup_bucket ON usage_rollup(bucket_epoch)";
 
+/// 20261129_01:按密钥的额度门查询索引(`key_quota_usage` 的
+/// `WHERE api_key_id = ? [AND bucket_epoch >= ?]` 是转发热路径)。
+pub(crate) const USAGE_ROLLUP_KEY_INDEX_DDL: &str =
+    "CREATE INDEX IF NOT EXISTS idx_usage_rollup_key ON usage_rollup(api_key_id, bucket_epoch)";
+
 /// TTFT / 解码速度直方图 DDL(20261108_01 §13:`metric` 使用 `ttft_ms` /
 /// `decode_tps`,并带 `decode_source` 维度)。
 pub(crate) const USAGE_ROLLUP_HIST_DDL: &str = "CREATE TABLE IF NOT EXISTS usage_rollup_hist (bucket_epoch INTEGER NOT NULL,model TEXT NOT NULL,upstream_model TEXT NOT NULL DEFAULT '',requested_model TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL,client TEXT NOT NULL,api_key_id TEXT NOT NULL,api_key_name TEXT NOT NULL DEFAULT '',metric TEXT NOT NULL,bucket INTEGER NOT NULL,sample_count INTEGER NOT NULL DEFAULT 0,decode_source TEXT NOT NULL DEFAULT '',PRIMARY KEY (bucket_epoch, model, upstream_model, requested_model, provider, client, api_key_id, api_key_name, metric, bucket, decode_source))";
@@ -66,6 +71,7 @@ pub const SCHEMA_STATEMENTS: &[&str] = &[
     // 行仍按原始日志现场聚合(hybrid,数值与现场聚合精确一致)。
     USAGE_ROLLUP_DDL,
     USAGE_ROLLUP_INDEX_DDL,
+    USAGE_ROLLUP_KEY_INDEX_DDL,
     // 20261104_01 阶段四 C-8:TTFT / 解码速度的**直方图**(分位数用)。
     // 与 `usage_rollup` 同维度、同小时桶;`metric` = ttft_ms | decode_tps,
     // `bucket` = 分桶下界,`sample_count` = 该桶样本数。
@@ -158,6 +164,7 @@ fn upgrade_usage_derived(connection: &Connection) -> Result<(), PortError> {
         transaction
             .execute_batch(USAGE_ROLLUP_DDL)
             .and_then(|_| transaction.execute_batch(USAGE_ROLLUP_INDEX_DDL))
+            .and_then(|_| transaction.execute_batch(USAGE_ROLLUP_KEY_INDEX_DDL))
             .and_then(|_| transaction.execute_batch(USAGE_ROLLUP_HIST_DDL))
             .and_then(|_| transaction.execute_batch(USAGE_ROLLUP_HIST_INDEX_DDL))
             .map_err(|e| {
@@ -181,12 +188,14 @@ fn upgrade_usage_derived(connection: &Connection) -> Result<(), PortError> {
                 "DROP TABLE IF EXISTS usage_rollup_legacy;\
                  DROP TABLE IF EXISTS usage_rollup_hist_legacy;\
                  DROP INDEX IF EXISTS idx_usage_rollup_bucket;\
+                 DROP INDEX IF EXISTS idx_usage_rollup_key;\
                  DROP INDEX IF EXISTS idx_usage_rollup_hist_bucket;\
                  ALTER TABLE usage_rollup RENAME TO usage_rollup_legacy;\
                  ALTER TABLE usage_rollup_hist RENAME TO usage_rollup_hist_legacy;",
             )
             .and_then(|_| connection.execute_batch(USAGE_ROLLUP_DDL))
             .and_then(|_| connection.execute_batch(USAGE_ROLLUP_INDEX_DDL))
+            .and_then(|_| connection.execute_batch(USAGE_ROLLUP_KEY_INDEX_DDL))
             .and_then(|_| connection.execute_batch(USAGE_ROLLUP_HIST_DDL))
             .and_then(|_| connection.execute_batch(USAGE_ROLLUP_HIST_INDEX_DDL))
             .map_err(|e| {

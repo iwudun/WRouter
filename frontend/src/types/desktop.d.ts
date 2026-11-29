@@ -7,6 +7,7 @@ import type {
   AppSaveConfigOptions,
   AppUpdateStatus,
   ApiKeyConfig,
+  ApiKeyQuotaUsageEntry,
   CallLogListFilter,
   CallLogPage,
   GatewayEndpointSpeedTestRequest,
@@ -92,6 +93,8 @@ declare global {
       getProviderCredentialStats: (request?: ProviderCredentialStatsRequest) => Promise<ProviderCredentialStats>;
       clearCredentialCooldown: (request: ClearCredentialCooldownRequest) => Promise<ClearCredentialCooldownResult>;
       getApiKeyLastUsed: () => Promise<Record<string, string>>;
+      /** 20261129_01:路由密钥额度「已用/限额」数据源(按各自统计窗口) */
+      getApiKeyQuotaUsage: () => Promise<Record<string, ApiKeyQuotaUsageEntry>>;
       getRequestLogDetail: (request: RequestLogDetailRequest) => Promise<RequestLogDetail | undefined>;
       getRequestLogTrace: (request: { request_id: string; offset?: number; limit?: number; kind?: string }) => Promise<RequestLogTracePage>;
       getSavingsStats: (range?: UsageStatsRange) => Promise<SavingsStatsSnapshot>;

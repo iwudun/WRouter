@@ -97,6 +97,9 @@ export type AddApiKeyDraft = {
   limitRows: ApiKeyLimitDraftRow[];
   models: string[];
   name: string;
+  /** 金额限额(录入态字符串;空 = 不限额;20261129_01) */
+  quotaCost: string;
+  quotaCostCurrency: ApiKeyCostCurrency;
   quotaTokens: string;
   quotaUnlimited: boolean;
   quotaWindow: QuotaWindowChoice;
@@ -113,12 +116,17 @@ export type ApiKeyLimitDraftRow = {
 
 export type ApiKeyLimitMetric = "requests" | "tokens";
 export type ApiKeyExpirationPreset = "7d" | "30d" | "90d" | "custom" | "never";
+/** 金额限额录入币种(20261129_01;后端按 usdCnyRate 换算成 USD 比较) */
+export type ApiKeyCostCurrency = "CNY" | "USD";
 /** per-metric 速率行的窗口档位 —— 后端只有 rpm/rph/rpd/tpm/tph/tpd 六个固定字段,不可扩档 */
 export type LimitWindowPreset = "day" | "hour" | "minute";
 /** 配额统计窗口档位 —— 后端 `quotaWindowMs` 是任意毫秒数,故与 per-metric 行分离 */
 export type QuotaWindowPreset = "day" | "hour" | "minute" | "week" | "month";
-/** "custom" = 原窗口值不在已知档位内,保存时必须原样回写 */
-export type QuotaWindowChoice = QuotaWindowPreset | "custom";
+/**
+ * "total" = 「总共」窗口(不限时间,持久累计实际用量,写 `quotaLifetime`);
+ * "custom" = 原窗口值不在已知档位内,保存时必须原样回写
+ */
+export type QuotaWindowChoice = QuotaWindowPreset | "total" | "custom";
 
 export type ApiKeyListItem = {
   createdAt?: string;

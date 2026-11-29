@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, hasBridge } from "@/lib/api";
+import { useCostFormatter } from "../shared/cost-display";
 import {
   AddApiKeyDraft, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, apiKeyExpirationOptions, ApiKeyExpirationPreset,
   apiKeyExpirationStatus, ApiKeyLimitDraftRow, ApiKeyLimitMetric, apiKeyLimitMetricOptions, ApiKeyListItem, apiKeyMatchesQuery,
@@ -19,8 +20,9 @@ import {
   relativeTimeValue, SelectControl, translateOptions,
   useAppText
 } from "../shared/index";
+import type { ApiKeyCostCurrency } from "../shared/types";
 import type { ApiKeyLimitConfig } from "@/contracts/app";
-import type { AppConfig, GatewayStatus } from "@/contracts/app";
+import type { ApiKeyQuotaUsageEntry, AppConfig, GatewayStatus } from "@/contracts/app";
 
 // Legacy keys migrated from plain strings predate createdAt tracking (epoch 0);
 // anything before 2001 is treated as "unknown" rather than "56 years ago".
@@ -82,6 +84,9 @@ export function ApiKeysView({
   const [statusFilter, setStatusFilter] = useState<ApiKeyStatusFilter>("all");
   const [deleteTarget, setDeleteTarget] = useState<ApiKeyListItem>();
   const [lastUsed, setLastUsed] = useState<Record<string, string>>({});
+  // 额度「已用」(20261129_01):按各密钥统计窗口的实际累计;旧后端无此
+  // RPC 时 degrade 成只显示限额。
+  const [quotaUsage, setQuotaUsage] = useState<Record<string, ApiKeyQuotaUsageEntry>>({});
   const normalizedQuery = query.trim().toLowerCase();
   const visibleApiKeys = useMemo(
     () => apiKeys.filter((apiKey) => apiKeyMatchesQuery(apiKey, normalizedQuery) && matchesStatusFilter(apiKey, statusFilter)),
@@ -117,6 +122,15 @@ export function ApiKeysView({
       .then((map) => {
         if (!cancelled && map) {
           setLastUsed(map);
+        }
+      })
+      .catch(() => undefined);
+    // 额度「已用」(20261129_01)与 last used 同节奏拉取;读失败静默保留
+    // 旧值(列表退化为只显示限额,后端会 warn)。
+    void api.getApiKeyQuotaUsage?.()
+      .then((map) => {
+        if (!cancelled && map) {
+          setQuotaUsage(map);
         }
       })
       .catch(() => undefined);
@@ -244,7 +258,7 @@ export function ApiKeysView({
                           </Button>
                         </div>
                       </div>
-                      <QuotaCell limits={apiKey.limits} />
+                      <QuotaCell limits={apiKey.limits} usage={quotaUsage[apiKey.key.id]} />
                       <ModelsCell models={apiKey.models} />
                       <CreatedAtCell value={apiKey.createdAt} />
                       <LastUsedCell value={lastUsed[apiKey.key.id]} />
@@ -292,26 +306,60 @@ export function ApiKeysView({
 }
 
 function quotaWindowLabelKey(limits: ApiKeyLimitConfig): string {
+  // 「总共」窗口(20261129_01):quotaLifetime,不限时间、持久累计
+  if (limits.quotaLifetime) return "All time";
   const preset = quotaWindowPresetFromMs(limits.quotaWindowMs);
   if (preset) return `per ${preset}`;
   const custom = formatQuotaWindowDuration(limits.quotaWindowMs);
   return custom ? `per ${custom}` : "per day";
 }
 
-function QuotaCell({ limits }: { limits?: ApiKeyLimitConfig }) {
+/** 金额限额的录入币种文本(¥100 / $10;不换算展示币种,保持录入语义) */
+function quotaCostLabel(limits: ApiKeyLimitConfig): string {
+  return `${limits.maxCostCurrency === "USD" ? "$" : "¥"}${limits.maxCost}`;
+}
+
+function QuotaCell({ limits, usage }: { limits?: ApiKeyLimitConfig; usage?: ApiKeyQuotaUsageEntry }) {
   const t = useAppText();
-  if (!limits?.maxTokens) {
+  const { format: formatCost } = useCostFormatter();
+  if (!limits?.maxTokens && !limits?.maxCost) {
     return <div className="min-w-0 truncate text-center text-data text-muted-foreground">{t("Unlimited")}</div>;
   }
-  const compact = formatCompactTokenCount(limits.maxTokens);
   const windowLabel = quotaWindowLabelKey(limits);
+  const titleParts: string[] = [];
+  if (limits.maxTokens) {
+    titleParts.push(`${formatCompactTokenCount(limits.maxTokens)} ${t("tokens")}`);
+  }
+  if (limits.maxCost) {
+    titleParts.push(quotaCostLabel(limits));
+  }
+  titleParts.push(t(windowLabel));
+  // 「已用」行:同窗口的实际累计(RPC getApiKeyQuotaUsage);旧后端/读失败
+  // 无数据 → 只显示限额。
+  const usedParts: string[] = [];
+  if (usage && limits.maxTokens) {
+    usedParts.push(`${formatCompactTokenCount(usage.totalTokens)} ${t("tokens")}`);
+  }
+  if (usage && limits.maxCost) {
+    usedParts.push(formatCost(usage.costUsd));
+  }
   return (
-    <div className="flex min-w-0 justify-center">
-      <Badge title={`${compact} ${t("tokens")} ${t(windowLabel)}`} variant="outline">
-        <span className="font-semibold">{compact}</span>
-        <span className="text-muted-foreground">{t("tokens")}</span>
+    <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
+      <Badge title={titleParts.join(" ")} variant="outline">
+        {limits.maxTokens ? (
+          <>
+            <span className="font-semibold">{formatCompactTokenCount(limits.maxTokens)}</span>
+            <span className="text-muted-foreground">{t("tokens")}</span>
+          </>
+        ) : null}
+        {limits.maxCost ? <span className="font-semibold">{quotaCostLabel(limits)}</span> : null}
         <span className="text-muted-foreground">{t(windowLabel)}</span>
       </Badge>
+      {usedParts.length ? (
+        <div className="max-w-full truncate px-1 text-caption leading-none text-muted-foreground" title={usedParts.join(" · ")}>
+          {t("Used")} {usedParts.join(" · ")}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -522,7 +570,8 @@ export function AddApiKeyDialog({
   modelOptions,
   onChange,
   onClose,
-  onSubmit
+  onSubmit,
+  usdCnyRate
 }: {
   canSubmit: boolean;
   draft: AddApiKeyDraft;
@@ -531,6 +580,7 @@ export function AddApiKeyDialog({
   onChange: (patch: Partial<AddApiKeyDraft>) => void;
   onClose: () => void;
   onSubmit: () => void;
+  usdCnyRate: number;
 }) {
   const t = useAppText();
 
@@ -548,7 +598,7 @@ export function AddApiKeyDialog({
 
         <DialogBody>
           <motion.div layout transition={disclosureSpringTransition}>
-            <ApiKeyFormFields draft={draft} modelOptions={modelOptions} onChange={onChange} />
+            <ApiKeyFormFields draft={draft} modelOptions={modelOptions} onChange={onChange} usdCnyRate={usdCnyRate} />
           </motion.div>
 
           {error ? <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-body text-destructive flex items-start gap-2"><CircleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" /><span>{error}</span></div> : null}
@@ -649,7 +699,8 @@ export function EditApiKeyDialog({
   modelOptions,
   onChange,
   onClose,
-  onSubmit
+  onSubmit,
+  usdCnyRate
 }: {
   canSubmit: boolean;
   draft: AddApiKeyDraft;
@@ -659,6 +710,7 @@ export function EditApiKeyDialog({
   onChange: (patch: Partial<AddApiKeyDraft>) => void;
   onClose: () => void;
   onSubmit: () => void;
+  usdCnyRate: number;
 }) {
   const t = useAppText();
 
@@ -675,7 +727,7 @@ export function EditApiKeyDialog({
         </DialogHeader>
 
         <DialogBody>
-          <ApiKeyFormFields defaultAdvancedOpen draft={draft} modelOptions={modelOptions} onChange={onChange} />
+          <ApiKeyFormFields defaultAdvancedOpen draft={draft} modelOptions={modelOptions} onChange={onChange} usdCnyRate={usdCnyRate} />
 
           {error ? <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-body text-destructive flex items-start gap-2"><CircleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" /><span>{error}</span></div> : null}
         </DialogBody>
@@ -710,14 +762,30 @@ function ApiKeyFormFields({
   defaultAdvancedOpen = false,
   draft,
   modelOptions,
-  onChange
+  onChange,
+  usdCnyRate
 }: {
   defaultAdvancedOpen?: boolean;
   draft: AddApiKeyDraft;
   modelOptions: string[];
   onChange: (patch: Partial<AddApiKeyDraft>) => void;
+  usdCnyRate: number;
 }) {
   const t = useAppText();
+  // 切换录入币种时按当前汇率换算已填金额(同模型定价 switchPriceCurrency:
+  // CNY→USD ÷ rate,USD→CNY × rate;保留 6 位小数),空值/非法值只切符号。
+  function switchQuotaCostCurrency(currency: ApiKeyCostCurrency) {
+    if (currency === draft.quotaCostCurrency) {
+      return;
+    }
+    const amount = Number(draft.quotaCost);
+    if (Number.isFinite(amount) && amount > 0 && Number.isFinite(usdCnyRate) && usdCnyRate > 0) {
+      const converted = currency === "USD" ? amount / usdCnyRate : amount * usdCnyRate;
+      onChange({ quotaCost: String(Number(converted.toFixed(6))), quotaCostCurrency: currency });
+      return;
+    }
+    onChange({ quotaCostCurrency: currency });
+  }
 
   return (
     <div className="space-y-5">
@@ -769,11 +837,11 @@ function ApiKeyFormFields({
         </AnimatePresence>
       </DialogSection>
 
-      <DialogSection description={t("Set the token quota for this key")} title={t("Quota settings")}>
+      <DialogSection description={t("Set the token or cost quota for this key")} title={t("Quota settings")}>
         <label className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/20 px-3 py-3">
           <span className="min-w-0">
             <span className="block text-data font-medium">{t("Unlimited quota")}</span>
-            <span className="mt-0.5 block text-caption text-muted-foreground">{t("Enable unlimited token quota for this routing key")}</span>
+            <span className="mt-0.5 block text-caption text-muted-foreground">{t("Enable unlimited quota for this routing key")}</span>
           </span>
           <Switch checked={draft.quotaUnlimited} onCheckedChange={(quotaUnlimited) => onChange({ quotaUnlimited })} />
         </label>
@@ -805,6 +873,31 @@ function ApiKeyFormFields({
                         : [])
                     ]}
                   />
+                </Field>
+                {/* 金额限额(20261129_01):与 Token 共用统计窗口;按实际费用累计执行 */}
+                <Field label={t("Cost quota")}>
+                  <div className="flex gap-2">
+                    <Input
+                      className="min-w-0 flex-1"
+                      min={0}
+                      placeholder={t("Enter the cost quota amount")}
+                      step="any"
+                      title={t("Enforced against actual cost accumulated in the statistics window")}
+                      type="number"
+                      value={draft.quotaCost}
+                      onChange={(event) => onChange({ quotaCost: event.target.value })}
+                    />
+                    <SelectControl
+                      aria-label={t("Currency")}
+                      className="w-[76px] shrink-0"
+                      value={draft.quotaCostCurrency}
+                      onChange={(value) => switchQuotaCostCurrency(value as ApiKeyCostCurrency)}
+                      options={[
+                        { label: "¥ CNY", value: "CNY" },
+                        { label: "$ USD", value: "USD" }
+                      ]}
+                    />
+                  </div>
                 </Field>
               </div>
             </AnimatedDisclosure>

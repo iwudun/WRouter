@@ -230,8 +230,8 @@ pub async fn forward_json(
     }
 
     // --- precheck 限流 / 预算(R4.8)------------------------------------
-    let extra_rules =
-        limits::api_key_limits_to_rules(api_key_limits(&snapshot, &identity.key_id).as_ref());
+    let key_limits = api_key_limits(&snapshot, &identity.key_id);
+    let extra_rules = limits::api_key_limits_to_rules(key_limits.as_ref());
     if let limits::PrecheckResult::Rejected(failure) = deps.prechecker.evaluate(
         &limits::extract_identity(&headers),
         Some(estimate_usage(&payload)),
@@ -264,6 +264,52 @@ pub async fn forward_json(
             },
             RequestLogExtra {
                 extra: precheck_extra,
+                ..failure_log_extra(deps, &snapshot, identity, &headers, &payload, None, None)
+            },
+        );
+        return Ok(ForwardJsonResult {
+            status: failure.status,
+            body: failure.to_body(),
+            headers: Vec::new(),
+            raw_body: None,
+        });
+    }
+
+    // --- 持久额度门(20261129_01:金额限额 / 「总共」Token)--------------
+    // 实际用量口径(usage_rollup 按密钥 SUM),与上面的内存估算预扣互补;
+    // 快路径(未配 maxCost/quotaLifetime)不查库。
+    if let Some(failure) = quota::quota_gate(
+        deps.usage_store.as_ref(),
+        key_limits.as_ref(),
+        &identity.key_id,
+        quota::now_ms(),
+        snapshot.config.cost.usd_cny_rate,
+    )
+    .await
+    {
+        let mut quota_extra = serde_json::Map::new();
+        quota_extra.insert("error".to_owned(), json!(failure.message));
+        quota_extra.insert("quota".to_owned(), Value::Object(failure.details.clone()));
+        deps.record_log_extra(
+            &snapshot,
+            request_id,
+            &RequestLogEvent {
+                protocol: protocol.to_owned(),
+                model: model.clone(),
+                status: failure.status,
+                stream: false,
+                duration_ms: elapsed_ms(started),
+                provider_attempts: trail_provider_ids(&attempts),
+                retry_attempts: trail_values(&attempts),
+                end_reason: "quota_exceeded",
+                provider: None,
+                account: None,
+                api_key_id: Some(identity.key_id.clone()),
+                first_byte_ms: None,
+                error: Some(failure.message.clone()),
+            },
+            RequestLogExtra {
+                extra: quota_extra,
                 ..failure_log_extra(deps, &snapshot, identity, &headers, &payload, None, None)
             },
         );
