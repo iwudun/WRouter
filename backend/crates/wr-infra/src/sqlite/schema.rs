@@ -17,7 +17,7 @@ use wr_app::ports::PortError;
 
 /// 用量小时卷积 DDL(20261108_01 §13:列名收敛为 `decode_ms_sum` /
 /// `decode_tokens`,解码样本按 `decode_source` 分维度)。
-pub(crate) const USAGE_ROLLUP_DDL: &str = "CREATE TABLE IF NOT EXISTS usage_rollup (bucket_epoch INTEGER NOT NULL,model TEXT NOT NULL,upstream_model TEXT NOT NULL DEFAULT '',requested_model TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL,client TEXT NOT NULL,api_key_id TEXT NOT NULL,api_key_name TEXT NOT NULL DEFAULT '',request_count INTEGER NOT NULL DEFAULT 0,error_count INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,cache_tokens INTEGER NOT NULL DEFAULT 0,cost_usd REAL NOT NULL DEFAULT 0,duration_ms_sum REAL NOT NULL DEFAULT 0,first_byte_ms_sum REAL NOT NULL DEFAULT 0,first_byte_count INTEGER NOT NULL DEFAULT 0,decode_ms_sum REAL NOT NULL DEFAULT 0,decode_tokens INTEGER NOT NULL DEFAULT 0,decode_source TEXT NOT NULL DEFAULT '',PRIMARY KEY (bucket_epoch, model, upstream_model, requested_model, provider, client, api_key_id, api_key_name, decode_source))";
+pub(crate) const USAGE_ROLLUP_DDL: &str = "CREATE TABLE IF NOT EXISTS usage_rollup (bucket_epoch INTEGER NOT NULL,model TEXT NOT NULL,upstream_model TEXT NOT NULL DEFAULT '',requested_model TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL,client TEXT NOT NULL,api_key_id TEXT NOT NULL,api_key_name TEXT NOT NULL DEFAULT '',request_count INTEGER NOT NULL DEFAULT 0,error_count INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,cache_tokens INTEGER NOT NULL DEFAULT 0,cost_usd REAL NOT NULL DEFAULT 0,duration_ms_sum REAL NOT NULL DEFAULT 0,first_byte_ms_sum REAL NOT NULL DEFAULT 0,first_byte_count INTEGER NOT NULL DEFAULT 0,decode_ms_sum REAL NOT NULL DEFAULT 0,decode_tokens INTEGER NOT NULL DEFAULT 0,decode_source TEXT NOT NULL DEFAULT '',unpriced_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (bucket_epoch, model, upstream_model, requested_model, provider, client, api_key_id, api_key_name, decode_source))";
 pub(crate) const USAGE_ROLLUP_INDEX_DDL: &str =
     "CREATE INDEX IF NOT EXISTS idx_usage_rollup_bucket ON usage_rollup(bucket_epoch)";
 
@@ -138,8 +138,11 @@ pub fn bootstrap(connection: &Connection, default_payload: &str) -> Result<(), P
 /// 完成 —— 失败回滚会保留旧表,读取侧(`usage_summary`)检测到旧列后
 /// 自动退回原始行聚合(raw-fallback),不影响数值正确性。
 fn upgrade_usage_derived(connection: &Connection) -> Result<(), PortError> {
+    // 20261126_01 §6.4:unpriced_count(未定价计数)也是派生列 —— 旧库
+    // 缺列即整表重建并从 request_logs 重放(派生表,无迁移)。
     if table_has_column(connection, "usage_rollup", "decode_tokens")?
         && table_has_column(connection, "usage_rollup_hist", "decode_source")?
+        && table_has_column(connection, "usage_rollup", "unpriced_count")?
     {
         return Ok(());
     }

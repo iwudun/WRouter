@@ -773,6 +773,7 @@ mod endpoint_tests {
             credential_strategy: crate::provider::ProviderCredentialStrategy::default(),
             pinned_account_id: None,
             context_windows: Default::default(),
+            model_prices: Default::default(),
             proxy: None,
             client_fingerprint: None,
         }

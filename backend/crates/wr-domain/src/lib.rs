@@ -45,6 +45,7 @@ pub mod gateway;
 pub mod json_py;
 pub mod observability;
 pub mod policy;
+pub mod pricing;
 pub mod protocol;
 pub mod provider;
 pub mod proxy;

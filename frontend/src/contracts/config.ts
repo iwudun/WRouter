@@ -167,6 +167,15 @@ export type SavingsRuntimeConfig = {
   sticky: SavingsStickyConfig;
 };
 
+/** 全局费用配置(20261126_01 §5.4):展示币种 + USD/CNY 汇率。后端用
+ *  汇率把人民币定价折算成 USD(写入时冻结),前端用它做展示换算。 */
+export type CostRuntimeConfig = {
+  /** 展示币种,默认 CNY;只影响前端金额格式,不影响后端入账。 */
+  displayCurrency: "CNY" | "USD";
+  /** 1 USD 折合多少 CNY,默认 7.2;非法(非有限/≤0)时展示回退 USD。 */
+  usdCnyRate: number;
+};
+
 export type GatewayRuntimeConfig = {
   enabled: boolean;
   generatedConfigFile: string;
@@ -341,6 +350,8 @@ export type AppConfig = {
   routerEndpoint: string;
   /** 成本节省全局配置(20260905_03;旧配置缺失 → 默认全关)。 */
   savings: SavingsRuntimeConfig;
+  /** 全局费用配置(20261126_01 §5.4;缺失/坏值 → CNY / 7.2)。 */
+  cost: CostRuntimeConfig;
   theme: "system" | "light" | "dark";
 };
 
@@ -467,6 +478,8 @@ export type UsageTotals = {
   requestCount: number;
   successRate: number;
   totalTokens: number;
+  /** 未定价请求数(20261126_01 §6.4;旧后端/旧行缺失 → undefined 视为 0)。 */
+  unpricedRequests?: number;
 };
 
 export type UsageSeriesPoint = UsageTotals & {

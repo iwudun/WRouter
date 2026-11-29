@@ -8,6 +8,7 @@ import {
   formatCompactNumber, formatDuration, formatPercent,
   UsageStatsRange, UsageStatsSnapshot, useAppText
 } from "../../../shared/index";
+import { useCostFormatter } from "../../../shared/cost-display";
 import { USAGE_PANEL_HEIGHT_PX } from "../usage-stats-health";
 
 export function UsageStatsCardHeader({
@@ -81,6 +82,7 @@ export function DataOverviewSection({
   stats: UsageStatsSnapshot;
 }) {
   const t = useAppText();
+  const { format } = useCostFormatter();
   const totals = stats.totals;
   const compression = savings?.compression;
   const responseCache = savings?.responseCache;
@@ -103,7 +105,19 @@ export function DataOverviewSection({
       style={{ height: USAGE_PANEL_HEIGHT_PX }}
     >
       <UsageStatsCardHeader
-        badge={<Badge variant="outline">{t("Range")}: {range}</Badge>}
+        badge={(
+          <>
+            <Badge variant="outline">{t("Range")}: {range}</Badge>
+            {/* 20261126_01 §7.4:费用徽标(展示币种);未定价条数内联显示
+                (目标 6:未定价可见,magpie GUI 同款直出条数)。 */}
+            <Badge variant="outline">
+              {t("Total cost")} {format(totals.costUsd)}
+              {(totals.unpricedRequests ?? 0) > 0
+                ? ` · ${t("Unpriced")} ${totals.unpricedRequests}`
+                : null}
+            </Badge>
+          </>
+        )}
         controls={totals.p95FirstByteMs != null && totals.p95FirstByteMs > 0 ? (
           // 阶段四 C-8:首字延迟的分位数(均值会被长尾污染,排障看 P95)。
           <span className="whitespace-nowrap text-caption text-muted-foreground">

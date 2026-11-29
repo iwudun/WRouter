@@ -89,6 +89,10 @@ pub struct RequestLogExtra {
     /// 有值即写五个 usage 键(R4.6 的「入账」)。
     pub usage: Option<Usage>,
     pub cost_usd: Option<f64>,
+    /// 费用明细(20261126_01 §6.3):专用字段而非 extra map,从根上消除
+    /// 「必须在 with_extra 之后调用」的顺序约束;build_payload 在 extra
+    /// 之后统一追加 `costSource` / `costUnpriced` / `costBreakdown`。
+    pub cost: Option<wr_domain::pricing::CostOutcome>,
     /// `transformed_payload_preview`。
     pub preview: Option<Value>,
     /// 分支专属字段(如 `precheck` 的 details)。
@@ -169,6 +173,14 @@ impl RequestLogExtra {
     pub fn with_usage(mut self, usage: Usage, cost_usd: f64) -> Self {
         self.usage = Some(usage);
         self.cost_usd = Some(cost_usd);
+        self
+    }
+
+    /// 费用明细挂上(20261126_01 §6.3)。与 [`Self::with_usage`] 同用:
+    /// `usd` 写顶层 `cost_usd`,明细写 `costSource` / `costUnpriced` /
+    /// `costBreakdown` 三键。缓存命中行不调用(没有取价动作,三键不写)。
+    pub fn with_cost(mut self, cost: wr_domain::pricing::CostOutcome) -> Self {
+        self.cost = Some(cost);
         self
     }
 
@@ -670,6 +682,73 @@ fn build_payload(event: &RequestLogEvent, extra: &RequestLogExtra) -> Value {
     if !extra.extra.is_empty() {
         builder = builder.extra(&extra.extra);
     }
+    // 20261126_01 §6.3:费用三键追加在 extra 之后(键序靠后,不影响
+    // 键序 parity);缓存命中行的 extra.cost 为 None,三键不写(命中与否
+    // 看已有的 `cacheSource: "hit"`)。
+    if let Some(cost) = &extra.cost {
+        let mut cost_keys = Map::new();
+        cost_keys.insert(
+            "costSource".to_owned(),
+            Value::String(cost.source.as_str().to_owned()),
+        );
+        if cost.unpriced {
+            cost_keys.insert("costUnpriced".to_owned(), Value::Bool(true));
+        }
+        if cost.source != wr_domain::pricing::PriceSource::None {
+            let [p_input, p_output, p_cache_read, p_cache_write] = cost.unit_prices.as_f64();
+            let mut breakdown = Map::new();
+            breakdown.insert(
+                "unitPrices".to_owned(),
+                serde_json::json!({
+                    "input": p_input,
+                    "output": p_output,
+                    "cacheRead": p_cache_read,
+                    "cacheWrite": p_cache_write,
+                }),
+            );
+            breakdown.insert(
+                "inputUsd".to_owned(),
+                serde_json::json!(cost.parts.input_usd),
+            );
+            breakdown.insert(
+                "outputUsd".to_owned(),
+                serde_json::json!(cost.parts.output_usd),
+            );
+            breakdown.insert(
+                "cacheReadUsd".to_owned(),
+                serde_json::json!(cost.parts.cache_read_usd),
+            );
+            breakdown.insert(
+                "cacheWriteUsd".to_owned(),
+                serde_json::json!(cost.parts.cache_write_usd),
+            );
+            breakdown.insert(
+                "billableInputTokens".to_owned(),
+                serde_json::json!(cost.parts.billable_input_tokens),
+            );
+            breakdown.insert(
+                "billableOutputTokens".to_owned(),
+                serde_json::json!(cost.parts.billable_output_tokens),
+            );
+            breakdown.insert(
+                "cacheInInput".to_owned(),
+                Value::Bool(cost.parts.cache_in_input),
+            );
+            breakdown.insert(
+                "priceCurrency".to_owned(),
+                Value::String(cost.currency.as_str().to_owned()),
+            );
+            if let Some(tier) = cost.tier {
+                breakdown.insert("tierAboveTokens".to_owned(), serde_json::json!(tier));
+            }
+            breakdown.insert("rate".to_owned(), serde_json::json!(cost.rate));
+            if cost.clamped {
+                breakdown.insert("clamped".to_owned(), Value::Bool(true));
+            }
+            cost_keys.insert("costBreakdown".to_owned(), Value::Object(breakdown));
+        }
+        builder = builder.extra(&cost_keys);
+    }
     builder = builder.capture_sizes(
         extra
             .bodies
@@ -742,7 +821,7 @@ mod tests {
     #[tokio::test]
     async fn calllogs_gating_skips_row_but_keeps_metrics() {
         let (store, recorder, dir) = harness("gate").await;
-        let snapshot = snapshot_with(json!({"callLogs": false}));
+        let snapshot = snapshot_with(serde_json::json!({"callLogs": false}));
         recorder.enqueue(
             &snapshot,
             "req-off",
@@ -760,7 +839,7 @@ mod tests {
         );
         assert_eq!(
             recorder.core.metrics.render_json()["http"][0]["count"],
-            json!(1),
+            serde_json::json!(1),
             "指标链路不受 callLogs 影响"
         );
         recorder.shutdown();
@@ -772,7 +851,7 @@ mod tests {
     #[tokio::test]
     async fn persists_row_with_usage() {
         let (store, recorder, dir) = harness("usage").await;
-        let snapshot = snapshot_with(json!({}));
+        let snapshot = snapshot_with(serde_json::json!({}));
         recorder.enqueue_extra(
             &snapshot,
             "req-1",
@@ -797,17 +876,17 @@ mod tests {
         let rows = store.list_request_logs(10).await.unwrap();
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
-        assert_eq!(row["request_id"], json!("req-1"));
-        assert_eq!(row["account_id"], json!("acct-1"), "命中账号必须补记");
-        assert_eq!(row["input_tokens"], json!(7), "usage 必须入账");
-        assert_eq!(row["cache_write_tokens"], json!(1));
-        assert_eq!(row["reasoning_tokens"], json!(3), "Rust 新增推理计数");
-        assert_eq!(row["total_tokens"], json!(12));
-        assert_eq!(row["cost_usd"], json!(0.25));
-        assert_eq!(row["api_key_name"], json!("golden"));
-        assert_eq!(row["requested_model"], json!("prov/m1"));
-        assert_eq!(row["stream_end_reason"], json!("completed"));
-        assert_eq!(row["method"], json!("POST"));
+        assert_eq!(row["request_id"], serde_json::json!("req-1"));
+        assert_eq!(row["account_id"], serde_json::json!("acct-1"), "命中账号必须补记");
+        assert_eq!(row["input_tokens"], serde_json::json!(7), "usage 必须入账");
+        assert_eq!(row["cache_write_tokens"], serde_json::json!(1));
+        assert_eq!(row["reasoning_tokens"], serde_json::json!(3), "Rust 新增推理计数");
+        assert_eq!(row["total_tokens"], serde_json::json!(12));
+        assert_eq!(row["cost_usd"], serde_json::json!(0.25));
+        assert_eq!(row["api_key_name"], serde_json::json!("golden"));
+        assert_eq!(row["requested_model"], serde_json::json!("prov/m1"));
+        assert_eq!(row["stream_end_reason"], serde_json::json!("completed"));
+        assert_eq!(row["method"], serde_json::json!("POST"));
         recorder.shutdown();
         store.close().await;
         std::fs::remove_dir_all(&dir).ok();
@@ -818,7 +897,7 @@ mod tests {
     #[tokio::test]
     async fn log_pipeline_stats_flow_into_metrics() {
         let (store, recorder, dir) = harness("pipeline").await;
-        let snapshot = snapshot_with(json!({}));
+        let snapshot = snapshot_with(serde_json::json!({}));
         recorder.enqueue(
             &snapshot,
             "req-p1",
@@ -831,14 +910,14 @@ mod tests {
         );
         assert_eq!(recorder.dropped_jobs(), 0);
         let pipeline = &recorder.core.metrics.render_json()["log_pipeline"];
-        assert_eq!(pipeline["enqueued_total"], json!(1));
+        assert_eq!(pipeline["enqueued_total"], serde_json::json!(1));
         assert!(pipeline["queue_depth"].as_u64().unwrap() >= 1, "入队后水位至少为 1");
         recorder.flush().await;
         let pipeline = &recorder.core.metrics.render_json()["log_pipeline"];
-        assert_eq!(pipeline["flushed_batches_total"], json!(1));
-        assert_eq!(pipeline["flushed_rows_total"], json!(1));
-        assert_eq!(pipeline["flush_failures_total"], json!(0));
-        assert_eq!(pipeline["last_batch_rows"], json!(1));
+        assert_eq!(pipeline["flushed_batches_total"], serde_json::json!(1));
+        assert_eq!(pipeline["flushed_rows_total"], serde_json::json!(1));
+        assert_eq!(pipeline["flush_failures_total"], serde_json::json!(0));
+        assert_eq!(pipeline["last_batch_rows"], serde_json::json!(1));
         assert!(
             pipeline["flush_ms_max"].as_f64().unwrap() >= 0.0,
             "落库耗时应已记录"
@@ -859,6 +938,7 @@ mod tests {
                 cache_read_tokens: 2,
                 cache_write_tokens: 1,
                 reasoning_tokens: 3,
+                ..Usage::empty()
             }),
             cost_usd: Some(0.25),
             method: Some("POST".to_owned()),
@@ -869,17 +949,17 @@ mod tests {
 
     #[test]
     fn preview_helper_redacts() {
-        let preview = preview_for(&json!({"model": "m", "api_key": "sk-x"})).unwrap();
+        let preview = preview_for(&serde_json::json!({"model": "m", "api_key": "sk-x"})).unwrap();
         assert_eq!(preview["sha256"].as_str().unwrap().len(), 64);
         assert!(!preview["preview"].as_str().unwrap().contains("sk-x"));
-        assert!(preview_for(&json!("not an object")).is_none());
+        assert!(preview_for(&serde_json::json!("not an object")).is_none());
     }
 
     /// 20261016_01 B-1:callLogs 关闭时 `with_preview(false, …)` 不构造
     /// 预览(脱敏克隆与截断全跳过);开启时行为不变。
     #[test]
     fn preview_gate_skips_construction_when_disabled() {
-        let payload = json!({"model": "m", "api_key": "sk-x", "messages": ["x"]});
+        let payload = serde_json::json!({"model": "m", "api_key": "sk-x", "messages": ["x"]});
         let off = RequestLogExtra::default().with_preview(false, &payload);
         assert!(off.preview.is_none(), "门关时不构造预览");
         let on = RequestLogExtra::default().with_preview(true, &payload);
@@ -892,7 +972,7 @@ mod tests {
         let off = RequestLogExtra::default().with_capture(
             false,
             1024,
-            Some(&json!({"a": 1})),
+            Some(&serde_json::json!({"a": 1})),
             Some("b"),
             None,
         );
@@ -900,7 +980,7 @@ mod tests {
         let on = RequestLogExtra::default().with_capture(
             true,
             1024,
-            Some(&json!({"a": 1})),
+            Some(&serde_json::json!({"a": 1})),
             Some("body"),
             None,
         );
@@ -919,17 +999,17 @@ mod tests {
         let captured = RequestLogExtra::default().with_capture(
             true,
             4096,
-            Some(&json!({"messages":[{"content":"ok","api_key":"sk-nested"}]})),
+            Some(&serde_json::json!({"messages":[{"content":"ok","api_key":"sk-nested"}]})),
             Some(r#"data: {"authorization":"Bearer secret"}\n\n"#),
-            Some(json!({"Authorization":"Bearer secret","content-type":"text/event-stream"}).as_object().unwrap().clone()),
+            Some(serde_json::json!({"Authorization":"Bearer secret","content-type":"text/event-stream"}).as_object().unwrap().clone()),
         ).with_request_headers(&[("x-api-key".to_owned(), "key-secret".to_owned()), ("accept".to_owned(), "application/json".to_owned())]);
         let bodies = captured.bodies.unwrap();
         let request = bodies.request_body.unwrap();
         assert!(!request.contains("sk-nested"));
         let response = bodies.response_body.unwrap();
         assert!(!response.contains("Bearer secret"));
-        assert_eq!(bodies.response_headers.unwrap()["Authorization"], json!("***"));
-        assert_eq!(bodies.request_headers.unwrap()["x-api-key"], json!("***"));
+        assert_eq!(bodies.response_headers.unwrap()["Authorization"], serde_json::json!("***"));
+        assert_eq!(bodies.request_headers.unwrap()["x-api-key"], serde_json::json!("***"));
     }
 
     /// D9:逐 attempt 采集复用同一套脱敏(敏感键/敏感 header 不得外泄),
@@ -940,7 +1020,7 @@ mod tests {
         capture.set_request(
             true,
             4096,
-            &json!({"model": "m", "api_key": "sk-secret", "nested": {"access_token": "tok"}}),
+            &serde_json::json!({"model": "m", "api_key": "sk-secret", "nested": {"access_token": "tok"}}),
         );
         capture.set_headers(
             true,
@@ -956,10 +1036,10 @@ mod tests {
         // 键名本身含 token 是允许的;被脱敏的是它的值。
         assert!(!request_text.contains("\"access_token\": \"tok\""), "{request_text}");
         assert!(request_text.contains("\"access_token\": \"***\""), "{request_text}");
-        assert_eq!(capture.upstream_headers.as_ref().unwrap()["Authorization"], json!("***"));
+        assert_eq!(capture.upstream_headers.as_ref().unwrap()["Authorization"], serde_json::json!("***"));
         assert_eq!(
             capture.upstream_headers.as_ref().unwrap()["content-type"],
-            json!("application/json")
+            serde_json::json!("application/json")
         );
         let response = capture.upstream_response.clone().unwrap();
         assert!(!response.contains("sk-secret"), "{response}");
@@ -1015,7 +1095,7 @@ mod tests {
     #[test]
     fn attempt_capture_disabled_writes_nothing() {
         let mut capture = super::super::forward::AttemptCapture::default();
-        capture.set_request(false, 4096, &json!({"model": "m"}));
+        capture.set_request(false, 4096, &serde_json::json!({"model": "m"}));
         capture.set_headers(false, &[("authorization".to_owned(), "Bearer x".to_owned())]);
         capture.set_response(false, 4096, "secret body");
         assert!(capture.upstream_request.is_none());
@@ -1030,10 +1110,10 @@ mod tests {
     #[test]
     fn attempt_capture_take_into_consumes_response_fields() {
         let mut capture = super::super::forward::AttemptCapture::default();
-        capture.set_request(true, 4096, &json!({"model": "m"}));
+        capture.set_request(true, 4096, &serde_json::json!({"model": "m"}));
         capture.set_request_headers(
             true,
-            &json_map(json!({"content-type": "application/json"})),
+            &json_map(serde_json::json!({"content-type": "application/json"})),
         );
         capture.set_conversion(&wr_domain::semantic::ConversionReport::passthrough());
         capture.set_headers(true, &[("content-type".to_owned(), "application/json".to_owned())]);
@@ -1092,12 +1172,12 @@ mod tests {
     fn attempt_capture_request_headers_redact_credentials() {
         let mut capture = super::super::forward::AttemptCapture::default();
         // 采集关闭:不写键(未捕获 ≠ 空值)。
-        capture.set_request_headers(false, &json_map(json!({"authorization": "Bearer sk-1"})));
+        capture.set_request_headers(false, &json_map(serde_json::json!({"authorization": "Bearer sk-1"})));
         assert!(capture.upstream_request_headers.is_none());
         // 开启:认证键打码,普通键保真。
         capture.set_request_headers(
             true,
-            &json_map(json!({
+            &json_map(serde_json::json!({
                 "content-type": "application/json",
                 "authorization": "Bearer sk-secret",
                 "x-api-key": "sk-anthropic",
@@ -1148,7 +1228,7 @@ mod tests {
             stream: true,
             duration_ms: 12.0,
             provider_attempts: vec!["p1".to_owned()],
-            retry_attempts: vec![json!({"provider": "p1", "status": 0})],
+            retry_attempts: vec![serde_json::json!({"provider": "p1", "status": 0})],
             end_reason: "completed",
             provider: Some("p1".to_owned()),
             account: Some("acct-1".to_owned()),

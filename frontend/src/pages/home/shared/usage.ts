@@ -151,7 +151,8 @@ export function emptyUsageTotals(): UsageTotals {
     outputTokens: 0,
     requestCount: 0,
     successRate: 0,
-    totalTokens: 0
+    totalTokens: 0,
+    unpricedRequests: 0
   };
 }
 

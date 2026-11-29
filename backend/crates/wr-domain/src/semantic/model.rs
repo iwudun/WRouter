@@ -633,6 +633,10 @@ impl IncompleteReason {
 /// 用量:全 Option + 来源标注(方案决策 #5:未知 ≠ 缺失 ≠ 0)。
 /// **计费口径不变更**:日志计费仍按现有 0 缺省计算,仅语义层区分
 /// Reported 缺失与真实 0(契约 §3.7)。
+///
+/// 两个计费布尔标记(20261126_01 §4.2)`#[serde(skip)]`:只参与计费、
+/// 不落盘,不影响事件 JSON 形状与 golden。反序列化时
+/// `output_includes_reasoning` 回落 true(多数协议已含)。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Usage {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -647,6 +651,16 @@ pub struct Usage {
     pub cache_read: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache_write: Option<i64>,
+    /// `input` 是否已含缓存读 / 写(流式解码器按协议落定)。
+    #[serde(skip, default)]
+    pub input_includes_cache: bool,
+    /// `output` 是否已含推理 token(Gemini 方言为 false)。
+    #[serde(skip, default = "default_output_includes_reasoning")]
+    pub output_includes_reasoning: bool,
+}
+
+fn default_output_includes_reasoning() -> bool {
+    true
 }
 
 impl Usage {
@@ -658,6 +672,8 @@ impl Usage {
             reasoning: None,
             cache_read: None,
             cache_write: None,
+            input_includes_cache: false,
+            output_includes_reasoning: true,
         }
     }
 
@@ -670,7 +686,7 @@ impl Usage {
     ///
     /// 未知字段按 0;`total` 缺失或为 0 时回退 `input + output`,与
     /// [`crate::usage::normalize_usage`] 的「0 即缺失」口径一致。
-    /// `total` 显式非零时保留上游原值。
+    /// `total` 显式非零时保留上游原值。两个计费标记随之传递。
     pub fn to_domain(self) -> crate::usage::Usage {
         let input = self.input.unwrap_or(0);
         let output = self.output.unwrap_or(0);
@@ -685,6 +701,8 @@ impl Usage {
             cache_write_tokens: self.cache_write.unwrap_or(0),
             total_tokens: total,
             reasoning_tokens: self.reasoning.unwrap_or(0),
+            input_includes_cache: self.input_includes_cache,
+            output_includes_reasoning: self.output_includes_reasoning,
         }
     }
 }

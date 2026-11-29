@@ -6,18 +6,65 @@ use super::*;
 ///
 /// P4-5:转换失败返回显式错误,调用方必须转成 502,不能把上游原对象
 /// 当成功响应发给客户端。
+///
+/// 20261126_01 §4.2:成功解码同时带回**上游语义**用量(`upstream_usage`)
+/// —— 转换分支取 `ConversionReport.source_usage`(decode 阶段按上游
+/// 协议解码的语义用量),透传分支对上游原始 JSON 归一;计费与日志的
+/// token 列都消费它,不读转换后的客户端 body。
+pub(super) struct DecodedUpstream {
+    /// 客户端协议形态的响应体(转换分支)或上游原对象(透传分支)。
+    pub body: Value,
+    pub report: Option<wr_domain::semantic::ConversionReport>,
+    /// 上游语义用量(计费用量;标记由解码侧按协议落定)。
+    pub upstream_usage: wr_domain::usage::Usage,
+}
+
+/// 按上游协议定位 usage 对象(方案 §4.2/§6.6):Gemini 家族在顶层
+/// `usageMetadata`(兼容 `usage_metadata` / `usage` 混用方言),其余协议
+/// 取 `usage`。响应缓存命中行(存的是客户端协议 JSON)复用同一函数。
+pub(super) fn usage_object<'a>(value: &'a Value, wire_protocol: &str) -> Option<&'a Value> {
+    if wire_protocol.starts_with("gemini") {
+        value
+            .get("usageMetadata")
+            .or_else(|| value.get("usage_metadata"))
+            .or_else(|| value.get("usage"))
+    } else {
+        value.get("usage")
+    }
+}
+
 pub(super) fn decode_upstream_json(
     protocol: &str,
     provider: &Provider,
     response: &UpstreamResponse,
-) -> Result<
-    (Value, Option<wr_domain::semantic::ConversionReport>),
-    wr_domain::protocol::ConversionFailure,
-> {
+) -> Result<DecodedUpstream, wr_domain::protocol::ConversionFailure> {
     let text = String::from_utf8_lossy(&response.body).into_owned();
     let value = serde_json::from_str::<Value>(&text)
         .unwrap_or_else(|_| json!({ "error": { "message": text } }));
-    domain_protocol::try_decode_response_with_report(response.status, &value, protocol, provider)
+    let (body, report) = domain_protocol::try_decode_response_with_report(
+        response.status,
+        &value,
+        protocol,
+        provider,
+    )?;
+    let upstream_usage = if response.status < 400 {
+        match report.as_ref().and_then(|report| report.source_usage) {
+            // 转换分支:decode 阶段已按上游协议解出语义用量。
+            Some(usage) => usage.to_domain(),
+            // 透传分支(body == 上游原对象)与未知形态:对上游原始 JSON
+            // 归一,方言链照旧容忍中转站混用键名。
+            None => {
+                wr_domain::usage::normalize_usage(usage_object(&value, provider.protocol.as_str()))
+            }
+        }
+    } else {
+        wr_domain::usage::Usage::empty()
+    };
+    Ok(DecodedUpstream {
+        body,
+        report,
+        upstream_usage,
+    })
 }
 
 pub(super) fn parse_error_body(body: &[u8]) -> Value {
@@ -215,18 +262,17 @@ pub(super) fn py_repr_len(value: &Value) -> usize {
     }
 }
 
-/// 单请求成本(镜像 `cost_usage.cost`):按 provider.billing 的百万 token 单价。
-pub fn cost_of(provider: &wr_domain::provider::Provider, usage: &wr_domain::usage::Usage) -> f64 {
-    let per_million = |key: &str| -> f64 {
-        provider
-            .billing
-            .get(key)
-            .and_then(wr_domain::python_semantics::py_float)
-            .unwrap_or(0.0)
-    };
-    let raw = (usage.input_tokens as f64) * per_million("input_per_million")
-        + (usage.output_tokens as f64) * per_million("output_per_million");
-    ((raw / 1_000_000.0) * 1e10).round_ties_even() / 1e10
+/// 单请求成本(20261126_01 §4/§6.2):委托 wr-domain `pricing::cost`。
+/// `model` 是**实际发给上游的模型名**(聚合展开后的目标模型);`rate`
+/// 取快照 `config.cost.usd_cny_rate`。返回完整 `CostOutcome`(明细进
+/// payload `costBreakdown`),`usd` 顶替旧返回值。
+pub fn cost_of(
+    provider: &wr_domain::provider::Provider,
+    model: &str,
+    usage: &wr_domain::usage::Usage,
+    usd_cny_rate: f64,
+) -> wr_domain::pricing::CostOutcome {
+    wr_domain::pricing::cost(provider, model, usage, usd_cny_rate)
 }
 
 /// 取该 API key 的 `limits` 对象(per-key 限流规则源)。

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProviderModelInputType } from "@/contracts/app";
+import type { ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
 import { LoaderCircle, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,7 +68,8 @@ export function ProviderDraftPanel({
   onClose,
   onOpenProxySettings,
   onSubmit,
-  proxyPresets
+  proxyPresets,
+  usdCnyRate
 }: {
   canSubmit: boolean;
   connectivityLoading: boolean;
@@ -83,6 +84,8 @@ export function ProviderDraftPanel({
   onOpenProxySettings: () => void;
   onSubmit: () => Promise<boolean>;
   proxyPresets: ProxyPreset[];
+  /** 全局汇率(币种切换换算;透传给 ModelFormDialog)。 */
+  usdCnyRate?: number;
 }) {
   const t = useAppText();
   const [submitting, setSubmitting] = useState(false);
@@ -97,7 +100,9 @@ export function ProviderDraftPanel({
         modelsText: mergeProviderModelLists(splitLines(draft.modelsText), [name]).join("\n"),
         ...modelInputTypesPatch(draft.modelInputTypes, name, fields.inputTypes),
         ...(fields.contextWindow !== undefined ? { modelContextWindow: { ...(draft.modelContextWindow ?? {}), [name]: fields.contextWindow } } : {}),
-        ...(fields.maxOutputTokens !== undefined ? { modelMaxOutputTokens: { ...(draft.modelMaxOutputTokens ?? {}), [name]: fields.maxOutputTokens } } : {})
+        ...(fields.maxOutputTokens !== undefined ? { modelMaxOutputTokens: { ...(draft.modelMaxOutputTokens ?? {}), [name]: fields.maxOutputTokens } } : {}),
+        // 20261126_01 §7.1:表单价格作为新模型价格(全空 = 不写键)。
+        ...(fields.price !== undefined ? { modelPrices: { ...(draft.modelPrices ?? {}), [name]: fields.price } } : {})
       },
       true
     );
@@ -131,6 +136,10 @@ export function ProviderDraftPanel({
           : {}),
         ...(fields.maxOutputTokens !== undefined
           ? { modelMaxOutputTokens: { ...(draft.modelMaxOutputTokens ?? {}), ...Object.fromEntries(fresh.map((name) => [name, fields.maxOutputTokens as number])) } }
+          : {}),
+        // 20261126_01 §7.1:批量添加把表单价格应用到全部选中模型;全空不写。
+        ...(fields.price !== undefined
+          ? { modelPrices: { ...(draft.modelPrices ?? {}), ...Object.fromEntries(fresh.map((name) => [name, fields.price as ProviderModelPrice])) } }
           : {})
       },
       true
@@ -168,7 +177,8 @@ export function ProviderDraftPanel({
         modelContextWindow: deleteModelKey(draft.modelContextWindow, model),
         modelInputTypes: deleteModelKey(draft.modelInputTypes, model),
         modelMaxOutputTokens: deleteModelKey(draft.modelMaxOutputTokens, model),
-        modelDisplayNames: deleteModelKey(draft.modelDisplayNames, model)
+        modelDisplayNames: deleteModelKey(draft.modelDisplayNames, model),
+        modelPrices: deleteModelKey(draft.modelPrices, model)
       },
       true
     );
@@ -186,6 +196,7 @@ export function ProviderDraftPanel({
       patch.modelsText = splitLines(draft.modelsText).map((line) => (line === original ? name : line)).join("\n");
       patch.selectedModels = draft.selectedModels.map((item) => (item === original ? name : item));
       patch.modelDisplayNames = renameModelKey(draft.modelDisplayNames, original, name);
+      patch.modelPrices = renameModelKey(draft.modelPrices, original, name);
     }
 
     const inputBase = renamed ? (renameModelKey(draft.modelInputTypes, original, name) ?? {}) : { ...(draft.modelInputTypes ?? {}) };
@@ -212,6 +223,15 @@ export function ProviderDraftPanel({
       delete maxBase[name];
     }
     patch.modelMaxOutputTokens = Object.keys(maxBase).length > 0 ? maxBase : undefined;
+
+    // 20261126_01 §7.1:价格随编辑全量提交(undefined = 清价 = 摘键)。
+    const priceBase = renamed ? (renameModelKey(draft.modelPrices, original, name) ?? {}) : { ...(draft.modelPrices ?? {}) };
+    if (fields.price !== undefined) {
+      priceBase[name] = fields.price;
+    } else {
+      delete priceBase[name];
+    }
+    patch.modelPrices = Object.keys(priceBase).length > 0 ? priceBase : undefined;
 
     onChange(patch, true);
     setEditingModel(undefined);
@@ -289,6 +309,7 @@ export function ProviderDraftPanel({
         onSave={saveAddModel}
         onSaveMany={saveAddManyModels}
         open={addModelOpen}
+        usdCnyRate={usdCnyRate}
       />
       <ModelFormDialog
         existingModels={checkModels}
@@ -296,7 +317,8 @@ export function ProviderDraftPanel({
           contextWindow: draft.modelContextWindow?.[editingModel],
           inputTypes: draft.modelInputTypes?.[editingModel] ?? ["text"],
           maxOutputTokens: draft.modelMaxOutputTokens?.[editingModel],
-          name: editingModel
+          name: editingModel,
+          price: draft.modelPrices?.[editingModel]
         } : undefined}
         mode="edit"
         onClose={() => setEditingModel(undefined)}

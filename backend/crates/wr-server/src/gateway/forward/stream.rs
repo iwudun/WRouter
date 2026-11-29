@@ -1395,7 +1395,7 @@ pub(super) async fn run_stream_pipeline(
                                 headers: stream.headers.clone(),
                                 body,
                             };
-                            let (mut decoded, response_report) =
+                            let mut decoded =
                                 match decode_upstream_json(protocol, provider, &synthetic) {
                                     Ok(decoded) => decoded,
                                     Err(failure) => {
@@ -1413,20 +1413,21 @@ pub(super) async fn run_stream_pipeline(
                                 };
                             record_response_conversion_metrics(
                                 deps,
-                                &response_report,
+                                &decoded.report,
                                 protocol,
                                 provider,
                             );
                             if let Some(aggregate_name) = &aggregate_name {
                                 wr_domain::protocol::rewrite_json_model_fields(
-                                    &mut decoded,
+                                    &mut decoded.body,
                                     aggregate_name,
                                 );
                             }
-                            let stream_usage =
-                                wr_domain::usage::normalize_usage(decoded.get("usage"));
+                            // 20261126_01 §4.2:计费/日志用量取上游语义
+                            // (decode_upstream_json 带回),不读转换后的 body。
+                            let stream_usage = decoded.upstream_usage;
                             let frames = match wr_domain::semantic::synthesis::synthesize_client_response_frames(
-                                protocol, &decoded,
+                                protocol, &decoded.body,
                             ) {
                                 Ok(frames) => frames,
                                 Err(error) => {
@@ -1563,14 +1564,22 @@ pub(super) async fn run_stream_pipeline(
                             );
                             let synthesized_body =
                                 String::from_utf8_lossy(&synthetic.body).into_owned();
+                            // 20261126_01 §6.2:按候选实际模型与当前汇率计费;
+                            // 明细同时喂缓存写入与日志三键。
+                            let cost_outcome = cost_of(
+                                provider,
+                                candidate_model,
+                                &stream_usage,
+                                snapshot.config.cost.usd_cny_rate,
+                            );
                             if resolved_savings.response_cache
                                 && let Some(cache_key) = &response_cache_key
                             {
                                 response_cache_store_entry(
                                     deps,
                                     cache_key,
-                                    &decoded,
-                                    cost_of(provider, &stream_usage),
+                                    &decoded.body,
+                                    cost_outcome.usd,
                                     &model,
                                     &snapshot.config.savings.response_cache,
                                 )
@@ -1616,7 +1625,8 @@ pub(super) async fn run_stream_pipeline(
                                     let mut extra_builder = RequestLogExtra::default()
                                         .with_identity(&identity.key_name)
                                         .with_preview(logs_enabled, payload)
-                                        .with_usage(stream_usage, cost_of(provider, &stream_usage))
+                                        .with_usage(stream_usage, cost_outcome.usd)
+                                        .with_cost(cost_outcome)
                                         .with_extra(log_extra)
                                         .with_flow_ms(pump.flow_ms())
                                         // 20261108_01 §5.2:答案段计时键
@@ -2385,6 +2395,14 @@ pub(super) async fn run_stream_pipeline(
                                 account_id.as_deref(),
                                 candidate_model,
                             );
+                            // 20261126_01 §6.2:按候选实际模型与当前汇率
+                            // 计费;明细同时喂缓存写入与日志三键。
+                            let cost_outcome = cost_of(
+                                provider,
+                                candidate_model,
+                                &observer.usage(),
+                                snapshot.config.cost.usd_cny_rate,
+                            );
                             if resolved_savings.response_cache
                                 && let Some(cache_key) = &response_cache_key
                                 && let Some(aggregator) = cache_aggregator.take()
@@ -2410,7 +2428,7 @@ pub(super) async fn run_stream_pipeline(
                                             deps,
                                             cache_key,
                                             &encoded,
-                                            cost_of(provider, &observer.usage()),
+                                            cost_outcome.usd,
                                             &model,
                                             &snapshot.config.savings.response_cache,
                                         )
@@ -2474,7 +2492,8 @@ pub(super) async fn run_stream_pipeline(
                                     let mut extra_builder = RequestLogExtra::default()
                                         .with_identity(&identity.key_name)
                                         .with_preview(logs_enabled, payload)
-                                        .with_usage(stream_usage, cost_of(provider, &stream_usage))
+                                        .with_usage(stream_usage, cost_outcome.usd)
+                                        .with_cost(cost_outcome)
                                         .with_extra(log_extra)
                                         .with_flow_ms(pump.flow_ms())
                                         // 20261108_01 §5.2:答案段计时键

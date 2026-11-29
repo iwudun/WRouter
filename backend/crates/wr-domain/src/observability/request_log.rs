@@ -346,6 +346,7 @@ mod tests {
                     cache_read_tokens: 1,
                     cache_write_tokens: 0,
                     reasoning_tokens: 0,
+                    ..Usage::empty()
                 })
                 .cost_usd(0.5)
                 .build();
@@ -399,6 +400,7 @@ mod tests {
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
                 reasoning_tokens: 5,
+                ..Usage::empty()
             })
             .build();
         let keys: Vec<&str> = payload

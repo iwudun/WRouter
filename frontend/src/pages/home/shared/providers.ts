@@ -9,6 +9,7 @@ import type {
   ProviderCredentialConfig,
   ProviderModelInputType,
   ProviderModelMetadata,
+  ProviderModelPrice,
   ProviderProxyOverride,
 } from "@/contracts/app";
 import { providerUrlWithDefaultScheme } from "@/lib/url";
@@ -84,6 +85,7 @@ export function createProviderDraft(providers: GatewayProviderConfig[]): AddProv
     modelInputTypes: undefined,
     modelMaxOutputTokens: undefined,
     modelMetadata: undefined,
+    modelPrices: undefined,
     modelSearch: "",
     modelsText: "",
     name: "",
@@ -132,6 +134,9 @@ export function createProviderDraftFromProvider(provider: GatewayProviderConfig)
     modelInputTypes: modelInputTypesForModels(provider.modelInputTypes, provider.models),
     modelMaxOutputTokens: modelMaxOutputTokensForModels(provider.modelMaxOutputTokens, provider.models),
     modelMetadata: modelMetadataForModels(provider.modelMetadata, provider.models),
+    // 20261126_01 §7.1:编辑路径必须播种价格目录 —— 提交对象是固定键
+    // 集合的新字面量,漏播种会在保存一次后把已配置的价格静默抹掉。
+    modelPrices: modelPricesForModels(provider.modelPrices, provider.models),
     modelSearch: "",
     modelsText: provider.models.join("\n"),
     name: provider.name,
@@ -388,6 +393,98 @@ export function modelMaxOutputTokensForModels(
     .map(([rawModel, rawValue]) => [rawModel.trim(), rawValue] as const)
     .filter(([model, tokens]) => model && Number.isFinite(tokens) && tokens > 0 && modelIds.has(model));
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// 每模型价格目录(20261126_01 §5.1/§7.1)
+// ---------------------------------------------------------------------------
+
+/** 条目是否值得落库:input/output 必填且非负有限;分档按后端同规则校验。
+ *  价格全空的条目丢弃(批量添加时避免把误填价格盖到几十个模型上)。 */
+export function isValidModelPriceEntry(value: unknown): value is ProviderModelPrice {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const price = value as ProviderModelPrice;
+  const nonNegative = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1_000_000;
+  if (!nonNegative(price.inputPerMillion) || !nonNegative(price.outputPerMillion)) {
+    return false;
+  }
+  if (price.currency !== undefined && price.currency !== "CNY" && price.currency !== "USD") {
+    return false;
+  }
+  if (price.cacheReadPerMillion !== undefined && !nonNegative(price.cacheReadPerMillion)) {
+    return false;
+  }
+  if (price.cacheWritePerMillion !== undefined && !nonNegative(price.cacheWritePerMillion)) {
+    return false;
+  }
+  if (price.tiers !== undefined) {
+    if (!Array.isArray(price.tiers)) {
+      return false;
+    }
+    let previous = 0;
+    for (const tier of price.tiers) {
+      if (!tier || typeof tier !== "object") {
+        return false;
+      }
+      const above = tier.aboveTokens;
+      if (typeof above !== "number" || !Number.isFinite(above) || above <= 0 || above <= previous) {
+        return false;
+      }
+      previous = above;
+      // 档位没有任何单价覆盖 = 坏档(与后端 validate_model_prices 同规则)。
+      let covered = false;
+      for (const field of ["inputPerMillion", "outputPerMillion", "cacheReadPerMillion", "cacheWritePerMillion"] as const) {
+        const raw = tier[field];
+        if (raw !== undefined && !nonNegative(raw)) {
+          return false;
+        }
+        if (raw !== undefined) {
+          covered = true;
+        }
+      }
+      if (!covered) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** 过滤出仍在 ``models`` 里的有效价格条目;空则 undefined(不落键)。
+ *  照 ``modelContextWindowForModels`` 的口径:丢掉不在 models 里的键与
+ *  非法条目,全空不写字段。 */
+export function modelPricesForModels(
+  value: Record<string, ProviderModelPrice> | undefined,
+  models: string[]
+): Record<string, ProviderModelPrice> | undefined {
+  const modelIds = new Set(models);
+  const entries = Object.entries(value ?? {})
+    .map(([rawModel, price]) => [rawModel.trim(), price] as const)
+    .filter(([model, price]) => model && modelIds.has(model) && isValidModelPriceEntry(price));
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
+/** 录入币种换算(20261126_01 §7.1 切币种即换数值):CNY↔USD 按当前汇率,
+ *  保留 6 位小数去掉尾零。 */
+export function convertPriceValue(value: number, from: "CNY" | "USD", to: "CNY" | "USD", rate: number): number {
+  if (!Number.isFinite(value) || from === to) {
+    return value;
+  }
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 7.2;
+  const converted = from === "CNY" ? value / safeRate : value * safeRate;
+  const rounded = Number(converted.toFixed(6));
+  return rounded;
+}
+
+/** 读某模型的价格条目(缺省 = undefined,UI 显示「未定价」)。 */
+export function providerModelPrice(
+  provider: GatewayProviderConfig,
+  model: string
+): ProviderModelPrice | undefined {
+  const price = provider.modelPrices?.[model];
+  return isValidModelPriceEntry(price) ? price : undefined;
 }
 
 // Formats a token count as a compact context label: 128000 -> "128K", 1M -> "1M".

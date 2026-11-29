@@ -64,6 +64,7 @@ fn semantic_response_synthesizes_client_stream_frames() {
         reasoning: None,
         cache_read: None,
         cache_write: None,
+        ..Usage::reported()
     });
 
     let frames = synthesize_client_frames(SourceProtocol::OpenAi, &response).unwrap();

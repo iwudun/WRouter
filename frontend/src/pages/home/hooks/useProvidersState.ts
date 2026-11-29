@@ -9,7 +9,7 @@ import {
   GatewayProviderConfig, GatewayProviderProbeResult, GatewayProviderProtocol,
   isProviderNameDuplicate, isProviderProbeCandidateReady, isReservedProviderName,
   mergeProviderModelLists, modelContextWindowForModels, modelDescriptionsForModels, modelDisplayNamesForModels,
-  modelInputTypesForModels, modelMaxOutputTokensForModels, modelMetadataForModels, normalizeModelInputTypes,
+  modelInputTypesForModels, modelMaxOutputTokensForModels, modelMetadataForModels, modelPricesForModels, normalizeModelInputTypes,
   normalizeProviderBaseUrl,
   ProviderConnectivityCheckReport,
   ProviderCredentialConfig, ProviderKeyMode,
@@ -25,7 +25,7 @@ import {
   uniqueProviderId
 } from "../shared/index";
 import { api, hasBridge } from "@/lib/api";
-import type { ProviderClientFingerprintOverride, ProviderModelInputType, ProviderUrlMode } from "@/contracts/app";
+import type { ProviderClientFingerprintOverride, ProviderModelInputType, ProviderModelPrice, ProviderUrlMode } from "@/contracts/app";
 import {
   applyProviderAccounts, applyProviderCredentialMode, applyProviderFixedKey,
   applyProviderLegacyKeyMigration,
@@ -263,6 +263,9 @@ export function useProvidersState({
     const modelInputTypes = modelInputTypesForModels(providerDraft.modelInputTypes, models);
     const modelMaxOutputTokens = modelMaxOutputTokensForModels(providerDraft.modelMaxOutputTokens, models);
     const modelMetadata = modelMetadataForModels(providerDraft.modelMetadata, models);
+    // 20261126_01 §7.1:价格目录随草稿提交(过滤非法/不在 models 里的条目;
+    // 全空 = undefined 摘键,避免把误填价格落库)。
+    const modelPrices = modelPricesForModels(providerDraft.modelPrices, models);
 
     const existingProvider = providerEditIndex !== undefined ? draftConfig.Providers[providerEditIndex] : undefined;
     let providerId = existingProvider?.id ?? providerNameSlug(providerName);
@@ -304,6 +307,7 @@ export function useProvidersState({
       modelInputTypes,
       modelMaxOutputTokens,
       modelMetadata,
+      modelPrices,
       models,
       name: providerName,
       pinnedAccountId: usePool
@@ -378,7 +382,7 @@ export function useProvidersState({
     void persistConfig(next, setActionError);
   }
 
-  function updateModel(providerIndex: number, model: string, patch: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string }) {
+  function updateModel(providerIndex: number, model: string, patch: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice }) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const models = provider ? mergeProviderModelLists(provider.models) : [];
@@ -395,6 +399,7 @@ export function useProvidersState({
         provider.modelInputTypes = renameRecordKey(provider.modelInputTypes, model, newName);
         provider.modelMaxOutputTokens = renameRecordKey(provider.modelMaxOutputTokens, model, newName);
         provider.modelMetadata = renameRecordKey(provider.modelMetadata, model, newName);
+        provider.modelPrices = renameRecordKey(provider.modelPrices, model, newName);
         key = newName;
       }
       if (patch.contextWindow !== undefined) {
@@ -415,6 +420,16 @@ export function useProvidersState({
         }
         provider.modelMaxOutputTokens = modelMaxOutputTokensForModels(limits, provider.models);
       }
+      // 20261126_01 §7.1:价格随编辑全量提交 —— undefined = 表单里已清空
+      // = 删价(摘键)。唯一调用方是模型表单保存,不存在「不编辑价格」的
+      // 部分提交;编辑已定价模型时 initial.price 会播种,清空是主动行为。
+      const prices = { ...(provider.modelPrices ?? {}) };
+      if (patch.price) {
+        prices[key] = patch.price;
+      } else {
+        delete prices[key];
+      }
+      provider.modelPrices = modelPricesForModels(prices, provider.models);
       if (patch.inputTypes !== undefined) {
         // 与默认一致(仅文本)时归一为 undefined → 摘键,配置不留噪声。
         const inputTypes = { ...(provider.modelInputTypes ?? {}) };
@@ -657,7 +672,7 @@ export function useProvidersState({
     setProviderConnectivityLoading(false);
   }
 
-  function addModel(providerIndex: number, name: string, fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number }) {
+  function addModel(providerIndex: number, name: string, fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice }) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const trimmed = name.trim();
@@ -670,6 +685,11 @@ export function useProvidersState({
         const windows = { ...(provider.modelContextWindow ?? {}) };
         windows[trimmed] = fields.contextWindow;
         provider.modelContextWindow = modelContextWindowForModels(windows, models);
+      }
+      // 20261126_01 §7.1:表单价格作为新模型价格(全空 = 不落键)。
+      if (fields.price !== undefined) {
+        const prices = { ...(provider.modelPrices ?? {}), [trimmed]: fields.price };
+        provider.modelPrices = modelPricesForModels(prices, models);
       }
       if (fields.maxOutputTokens !== undefined) {
         const limits = { ...(provider.modelMaxOutputTokens ?? {}) };
@@ -692,7 +712,7 @@ export function useProvidersState({
   // 20261017_01:批量添加(获取模型面板多选)。单次 buildConfigUpdate +
   // 单次 persist(循环 addModel 会写 N 次库);已存在的模型跳过,不覆盖
   // 既有元数据;元数据值作为批量默认值。全部已存在 = 无操作不落库。
-  function addModels(providerIndex: number, names: string[], fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number }) {
+  function addModels(providerIndex: number, names: string[], fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice }) {
     let changed = false;
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
@@ -721,6 +741,15 @@ export function useProvidersState({
           limits[name] = fields.maxOutputTokens;
         }
         provider.modelMaxOutputTokens = modelMaxOutputTokensForModels(limits, models);
+      }
+      // 20261126_01 §7.1:批量添加把表单价格应用到全部选中模型;全空则
+      // 什么都不写(避免把误填价格盖到几十个模型上)。
+      if (fields.price !== undefined) {
+        const prices = { ...(provider.modelPrices ?? {}) };
+        for (const name of fresh) {
+          prices[name] = fields.price;
+        }
+        provider.modelPrices = modelPricesForModels(prices, models);
       }
       const inputTypes = normalizeModelInputTypes(fields.inputTypes);
       if (inputTypes) {
@@ -764,6 +793,9 @@ export function useProvidersState({
       }
       if (provider.modelMetadata) {
         provider.modelMetadata = modelMetadataForModels(provider.modelMetadata, models);
+      }
+      if (provider.modelPrices) {
+        provider.modelPrices = modelPricesForModels(provider.modelPrices, models);
       }
       return config;
     });

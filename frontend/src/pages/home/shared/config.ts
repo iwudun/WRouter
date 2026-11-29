@@ -40,7 +40,22 @@ export function normalizeConfig(config: AppConfig): AppConfig {
     observability: normalizeObservabilityConfig(config.observability),
     proxy: normalizeProxyConfig(config.proxy),
     savings: normalizeSavingsConfig(config.savings),
+    cost: normalizeCostConfig(config.cost),
     theme: normalizeThemePreference(config.theme),
+  };
+}
+
+/** 全局费用配置归一(20261126_01 §5.4):与后端 CostConfig 同口径宽松
+ *  解析 —— 非 dict/键缺失/坏值回退默认(CNY / 7.2),不阻塞配置加载。 */
+export function normalizeCostConfig(config: Partial<AppConfig["cost"]> | undefined): AppConfig["cost"] {
+  const fallback = fallbackConfig.cost;
+  const displayCurrency = config?.displayCurrency === "USD" || config?.displayCurrency === "CNY"
+    ? config.displayCurrency
+    : fallback.displayCurrency;
+  const rate = Number(config?.usdCnyRate);
+  return {
+    displayCurrency,
+    usdCnyRate: Number.isFinite(rate) && rate > 0 ? rate : fallback.usdCnyRate
   };
 }
 

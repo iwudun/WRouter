@@ -20,6 +20,7 @@ import {
 } from "./shared/index";
 import { availableGatewayModelIds } from "@/contracts/app";
 import { api, hasBridge } from "@/lib/api";
+import { CostDisplayProvider } from "./shared/cost-display";
 import { queryClient } from "@/lib/queryClient";
 import { queryKeys } from "@/lib/queryKeys";
 import { applyWindowTheme, readPageBackground } from "@/lib/tauri-window";
@@ -379,6 +380,9 @@ function AppCore() {
 
   return (
     <AppI18nContext.Provider value={copy}>
+      {/* 20261126_01 §7.5:全局费用展示上下文(设置页 cost 块投影;
+          设置页改动即全站预览,自动保存后持久化)。 */}
+      <CostDisplayProvider cost={draftConfig.cost}>
       <LayoutGroup id="home-shell">
         <div className="relative flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-background text-foreground max-[720px]:flex-col">
           {servicePhase !== "normal" ? (
@@ -509,6 +513,8 @@ function AppCore() {
                     onOpenProxySettings: () => openSettingsView("general"),
                     proxyPresets: draftConfig.proxy.presets ?? [],
                     proxyUpstream: draftConfig.proxy.upstream,
+                    // 全局费用(20261126_01):展示币种与汇率(模型弹窗币种切换换算)。
+                    usdCnyRate: draftConfig.cost.usdCnyRate,
                     // 聚合模型(20260905_04 M6)
                     modelGroups,
                     modelGroupDraft,
@@ -605,6 +611,7 @@ function AppCore() {
           <LightToast toast={toast} />
         </div>
       </LayoutGroup>
+      </CostDisplayProvider>
     </AppI18nContext.Provider>
   );
 }

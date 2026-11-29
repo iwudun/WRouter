@@ -360,7 +360,7 @@ fn load_rollup_rows(
             "SELECT bucket_epoch, model, upstream_model, requested_model, provider, client, \
              api_key_id, api_key_name, request_count, error_count, input_tokens, output_tokens, \
              total_tokens, cache_tokens, cost_usd, duration_ms_sum, first_byte_ms_sum, \
-             first_byte_count, decode_ms_sum, decode_tokens, decode_source \
+             first_byte_count, decode_ms_sum, decode_tokens, decode_source, unpriced_count \
              FROM usage_rollup WHERE bucket_epoch >= ?1 AND bucket_epoch < ?2 \
              ORDER BY bucket_epoch DESC, rowid DESC",
         )
@@ -405,6 +405,7 @@ fn load_rollup_rows(
                         .get::<_, Option<String>>(20)?
                         .as_deref()
                         .and_then(DecodeSource::parse),
+                    unpriced_count: row.get(21)?,
                 },
             })
         })
@@ -626,6 +627,8 @@ pub(crate) struct UsageSums {
     pub(crate) first_byte_count: i64,
     pub(crate) decode_ms_sum: f64,
     pub(crate) decode_tokens: i64,
+    /// 未定价请求数(20261126_01 §6.4):payload `costUnpriced == true` 的行。
+    pub(crate) unpriced_count: i64,
     /// 本行解码样本的分母来源;`None` = 无解码样本。
     pub(crate) decode_source: Option<DecodeSource>,
 }
@@ -644,6 +647,7 @@ impl UsageSums {
         self.first_byte_count = -self.first_byte_count;
         self.decode_ms_sum = -self.decode_ms_sum;
         self.decode_tokens = -self.decode_tokens;
+        self.unpriced_count = -self.unpriced_count;
         self
     }
 }
@@ -900,6 +904,9 @@ pub(crate) fn usage_sums_from_item(item: &Map<String, Value>, is_error: bool) ->
         first_byte_count: i64::from(first_byte_counted),
         decode_ms_sum,
         decode_tokens,
+        // 未定价计数(20261126_01 §6.4):只有显式 `costUnpriced: true` 才算;
+        // 历史行/缓存命中行没有该键 → 已定价口径(重建后的预期行为)。
+        unpriced_count: i64::from(item.get("costUnpriced").and_then(Value::as_bool) == Some(true)),
         decode_source: decode.map(|sample| sample.source),
     }
 }
@@ -969,6 +976,8 @@ struct Accumulator {
     // legacy_decode_window 分母语义不同,单独排除,避免均值混合分母。
     decode_seconds_sum: f64,
     decode_tokens: i64,
+    /// 未定价请求数(20261126_01 §6.4)。
+    unpriced_count: i64,
     /// 阶段四 C-8:分位数用的直方图(TTFT / 解码速度的桶计数)。
     hist: Histogram,
 }
@@ -992,6 +1001,7 @@ impl Accumulator {
             self.decode_seconds_sum += sums.decode_ms_sum / 1000.0;
             self.decode_tokens += sums.decode_tokens;
         }
+        self.unpriced_count += sums.unpriced_count;
     }
 
     /// 阶段四 C-8:并入直方图桶(分位数用)。
@@ -2096,6 +2106,7 @@ impl UsageStore for SqliteStore {
                     ("cacheTokens", Value::from(totals.cache_tokens)),
                     ("costUsd", number(round_even(totals.cost_usd, 10))),
                     ("errorCount", Value::from(totals.error_count)),
+                    ("unpricedRequests", Value::from(totals.unpriced_count)),
                     ("inputTokens", Value::from(totals.input_tokens)),
                     ("outputTokens", Value::from(totals.output_tokens)),
                     ("requestCount", Value::from(totals.request_count)),

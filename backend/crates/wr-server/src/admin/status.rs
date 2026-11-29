@@ -239,6 +239,12 @@ pub async fn rest_upsert_provider(
     if let Err(message) = super::config::validate_client_fingerprint_raw(&data, "provider") {
         return (StatusCode::BAD_REQUEST, Json(json!({"detail": message}))).into_response();
     }
+    // 模型价格目录保存期校验(20261126_01 §5.2;与 saveConfig 同闸)。
+    if let Err(message) =
+        super::config::validate_model_prices_raw(data.get("modelPrices"), "modelPrices")
+    {
+        return (StatusCode::BAD_REQUEST, Json(json!({"detail": message}))).into_response();
+    }
     config
         .providers
         .retain(|r| r.raw.get("id").and_then(Value::as_str) != Some(provider_id.as_str()));

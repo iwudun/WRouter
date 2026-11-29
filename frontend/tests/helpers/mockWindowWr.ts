@@ -51,7 +51,8 @@ const fallbackUsageStats: UsageStatsSnapshot = {
     outputTokens: 0,
     requestCount: 0,
     successRate: 1,
-    totalTokens: 0
+    totalTokens: 0,
+    unpricedRequests: 0
   }
 };
 

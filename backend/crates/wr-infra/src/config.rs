@@ -727,6 +727,66 @@ impl SavingsConfig {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 全局费用配置(20261126_01 §5.4;Rust 新增,无 Python 镜像)
+// ---------------------------------------------------------------------------
+
+/// 语义决策(方案 §5.4,写进代码即契约):
+/// - `displayCurrency` ∈ CNY / USD,默认 **CNY**(与模型弹窗录入默认一致);
+///   只影响前端金额格式,不影响后端入账;
+/// - `usdCnyRate` = 1 USD 折合 CNY,默认 **7.2**;后端用它把人民币定价
+///   折算成 USD(写入时冻结),前端用它做展示换算。
+///
+/// 解析与 `savings` 同款:非 dict / 键缺失 / 坏值一律回退默认,不阻塞
+/// 配置加载;保存期严格校验(见 admin 侧 validate)。
+#[derive(Debug, Clone, PartialEq)]
+pub struct CostConfig {
+    /// "CNY" | "USD"(读路径宽容:非法值回退 CNY)。
+    pub display_currency: String,
+    /// 1 USD 折合 CNY;非有限 / 非正回退默认。
+    pub usd_cny_rate: f64,
+}
+
+impl Default for CostConfig {
+    fn default() -> Self {
+        Self {
+            display_currency: "CNY".to_owned(),
+            usd_cny_rate: wr_domain::pricing::DEFAULT_USD_CNY_RATE,
+        }
+    }
+}
+
+impl CostConfig {
+    fn from_object(value: Option<&Value>) -> Self {
+        let mut config = Self::default();
+        let Some(m) = value.and_then(Value::as_object) else {
+            return config;
+        };
+        if let Some(Value::String(text)) = m.get("displayCurrency") {
+            let upper = text.trim().to_ascii_uppercase();
+            if upper == "CNY" || upper == "USD" {
+                config.display_currency = upper;
+            }
+        }
+        if let Some(rate) = m.get("usdCnyRate").and_then(Value::as_f64) {
+            if rate.is_finite() && rate > 0.0 {
+                config.usd_cny_rate = rate;
+            }
+        }
+        config
+    }
+
+    fn to_dict(&self) -> Value {
+        let mut out = Map::new();
+        out.insert(
+            "displayCurrency".to_owned(),
+            Value::String(self.display_currency.clone()),
+        );
+        out.insert("usdCnyRate".to_owned(), json!(self.usd_cny_rate));
+        Value::Object(out)
+    }
+}
+
 /// Provider 条目:全量 raw dict + 常用键的类型化访问器。最新格式只认
 /// `api_base_url` / `api_key` / `accounts`;其余键(含前端扩展字段)原样保留,
 /// 旧别名不再读取也不在加载时改写。
@@ -765,6 +825,8 @@ pub struct AppConfig {
     pub reliability: ReliabilityConfig,
     /// 20260905_03 成本节省全局配置(压缩/响应缓存/粘性 TTL)。
     pub savings: SavingsConfig,
+    /// 20261126_01 §5.4 全局费用配置(展示币种 + USD/CNY 汇率)。
+    pub cost: CostConfig,
     /// 20260905_04 自定义模型聚合(`modelGroups` 数组原始 JSON;解析与
     /// 校验在 wr-domain `parse_model_groups`,存储侧原样往返保真)。
     pub model_groups: Vec<Value>,
@@ -791,6 +853,7 @@ impl Default for AppConfig {
             policies: PolicyConfig::default(),
             reliability: ReliabilityConfig::default(),
             savings: SavingsConfig::default(),
+            cost: CostConfig::default(),
             model_groups: Vec::new(),
             theme: "system".to_owned(),
             launch_at_login: false,
@@ -885,6 +948,8 @@ impl AppConfig {
             reliability: ReliabilityConfig::from_object(root.get("reliability"), "reliability")?,
             // 20260905_03:缺失/非 dict → 全默认(压缩 off、响应缓存关)。
             savings: SavingsConfig::from_object(root.get("savings")),
+            // 20261126_01 §5.4:缺失/非 dict/坏值 → 默认(CNY / 7.2)。
+            cost: CostConfig::from_object(root.get("cost")),
             model_groups,
             theme,
             launch_at_login,
@@ -943,6 +1008,9 @@ impl AppConfig {
             "modelGroups".to_owned(),
             Value::Array(self.model_groups.clone()),
         );
+        // 20261126_01 §5.4:必须显式写键,否则重演 launchAtLogin 被
+        // to_dict 丢弃的问题;插在 modelGroups 之后、theme 之前。
+        root.insert("cost".to_owned(), self.cost.to_dict());
         root.insert("theme".to_owned(), json!(self.theme));
         // 20261102_01 P4-3:开机自启开关(此前无此键 → 开关不落盘)。
         root.insert("launchAtLogin".to_owned(), json!(self.launch_at_login));
@@ -1291,9 +1359,22 @@ fn warn_retired_config_keys(root: &Map<String, Value>, providers: &[Value]) {
 }
 
 /// provider 条目必须是对象;其余键原样保留(前端扩展字段不属于版本兼容面)。
+///
+/// 20261126_01 §5.2:`modelPrices` 的坏条目在读路径**只告警不拒绝**
+/// (wr-domain 解析侧宽容跳过,不让手改配置把应用搞挂;跳过必须可见,
+/// 与 `config_retired_keys_ignored` 同款事件风格)。
 fn normalize_provider(item: &Value, idx: usize) -> Result<ProviderRecord, ConfigError> {
     let path = format!("providers[{idx}]");
     let source = as_object(item, &path)?;
+    if let Some(prices) = source.get("modelPrices") {
+        for bad in wr_domain::pricing::validate_model_prices(prices) {
+            tracing::warn!(
+                target: "wrouter.infra.config",
+                path = %format!("{path}.modelPrices.{bad}"),
+                "config_model_price_invalid"
+            );
+        }
+    }
     Ok(ProviderRecord {
         raw: source.clone(),
     })

@@ -361,7 +361,7 @@ async fn save_config(state: &AdminState, args: &[Value]) -> Result<Value, String
         .unwrap_or_default();
     let config = AppConfig::from_json(&Value::Object(payload))
         .map_err(|e| format!("saveConfig invalid payload: {e}"))?;
-    validate_persist_config(state, &config)?;
+    validate_persist_config(state, &config, args.first().unwrap_or(&Value::Null))?;
     persist_and_reload(state, &config, "config").await?;
     Ok(get_config(state).await)
 }
@@ -370,15 +370,88 @@ async fn save_config(state: &AdminState, args: &[Value]) -> Result<Value, String
 ///
 /// 只在**保存**时生效:加载侧([`AppConfig::from_json`])保持宽松,避免
 /// 手改/跨版本配置让应用起不来(与决策 #7 同源)。当前只有代理预设规则
-/// (id/name 唯一、端口与 scheme 合法、拒绝指向网关自身端口的自指代理)
-/// 与客户端指纹协议配对门禁(20261016_03 §3.5)。
-fn validate_persist_config(state: &AdminState, config: &AppConfig) -> Result<(), String> {
+/// (id/name 唯一、端口与 scheme 合法、拒绝指向网关自身端口的自指代理)、
+/// 客户端指纹协议配对门禁(20261016_03 §3.5),以及 20261126_01 §5.2 的
+/// 模型价格目录与全局费用块。
+fn validate_persist_config(
+    state: &AdminState,
+    config: &AppConfig,
+    raw: &Value,
+) -> Result<(), String> {
     wr_infra::config::validate_proxy_presets(&config.proxy, state.settings.gateway_port)
         .map_err(|e| e.to_string())?;
+    validate_cost_raw(raw.get("cost"))?;
     for (index, record) in config.providers.iter().enumerate() {
         validate_client_fingerprint_raw(&record.raw, &format!("providers[{index}]"))?;
+        validate_model_prices_raw(
+            record.raw.get("modelPrices"),
+            &format!("providers[{index}].modelPrices"),
+        )?;
     }
     Ok(())
+}
+
+/// 全局 `cost` 块保存期校验(20261126_01 §5.2):对**原始 JSON** 校验 ——
+/// 读路径([`AppConfig::from_json`])会把非法值宽松回退成默认,解析后再查
+/// 形同虚设。`displayCurrency` 只接受 CNY / USD;`usdCnyRate` 须为
+/// 0.01 ~ 100 的有限数。
+pub fn validate_cost_raw(cost: Option<&Value>) -> Result<(), String> {
+    let Some(Value::Object(map)) = cost else {
+        return Ok(());
+    };
+    match map.get("displayCurrency") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(text)) => {
+            let upper = text.trim().to_ascii_uppercase();
+            if upper != "CNY" && upper != "USD" {
+                return Err(format!(
+                    "cost.displayCurrency: 只接受 CNY / USD,收到 '{text}'"
+                ));
+            }
+        }
+        Some(other) => {
+            return Err(format!("cost.displayCurrency: 必须是字符串,收到 {other}"));
+        }
+    }
+    match map.get("usdCnyRate") {
+        None | Some(Value::Null) => {}
+        Some(value) => {
+            let Some(rate) = value.as_f64() else {
+                return Err(format!("cost.usdCnyRate: 必须是数字,收到 {value}"));
+            };
+            if !rate.is_finite() || !(0.01..=100.0).contains(&rate) {
+                return Err(format!(
+                    "cost.usdCnyRate: 必须在 0.01 ~ 100 之间,收到 {rate}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `modelPrices` 保存期校验(20261126_01 §5.2):坏条目/坏字段 400 且带
+/// 字段路径;与读路径 [`wr_domain::pricing::validate_model_prices`] 共用
+/// 同一套规则(读路径宽容丢弃 + 告警,写路径拒绝)。
+pub fn validate_model_prices_raw(prices: Option<&Value>, label: &str) -> Result<(), String> {
+    let Some(prices) = prices else {
+        return Ok(());
+    };
+    let bad = wr_domain::pricing::validate_model_prices(prices);
+    if bad.is_empty() {
+        return Ok(());
+    }
+    let paths = bad
+        .into_iter()
+        .map(|path| {
+            if path.is_empty() {
+                label.to_owned()
+            } else {
+                format!("{label}.{path}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(format!("{paths}: 非法价格条目(检查必填四价、币种与分档)"))
 }
 
 /// 客户端指纹协议配对门禁(20261016_03 §3.5,单条;saveConfig 与
@@ -503,7 +576,7 @@ pub async fn rest_get_config(State(state): State<AdminState>) -> Json<Value> {
 pub async fn rest_put_config(State(state): State<AdminState>, Json(body): Json<Value>) -> Response {
     match AppConfig::from_json(&body) {
         Ok(config) => {
-            if let Err(e) = validate_persist_config(&state, &config) {
+            if let Err(e) = validate_persist_config(&state, &config, &body) {
                 tracing::warn!(target: "wrouter.admin", %e, "rest_put_config_validation_failed");
                 return plain_500();
             }
@@ -529,11 +602,11 @@ pub async fn rest_import_config(
         Some(Value::Object(map)) => map.clone(),
         _ => body.as_object().cloned().unwrap_or_default(),
     };
-    let config = match AppConfig::from_json(&Value::Object(payload)) {
+    let config = match AppConfig::from_json(&Value::Object(payload.clone())) {
         Ok(config) => config,
         Err(_) => return plain_500(),
     };
-    if let Err(e) = validate_persist_config(&state, &config) {
+    if let Err(e) = validate_persist_config(&state, &config, &Value::Object(payload.clone())) {
         tracing::warn!(target: "wrouter.admin", %e, "rest_import_config_validation_failed");
         return plain_500();
     }

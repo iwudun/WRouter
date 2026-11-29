@@ -382,6 +382,9 @@ pub struct Provider {
     /// {模型名: token 数};仅上下文预检消费。宽容解析只收数字值,
     /// 缺窗口 = 不设限 —— 预检宁缺勿错)。
     pub context_windows: Map<String, Value>,
+    /// 20261126_01 §5:每模型价格目录(`modelPrices`:{模型名: 价格条目};
+    /// 计费消费。宽容解析坏条目跳过,告警由 wr-infra 读路径发)。
+    pub model_prices: crate::pricing::ModelPrices,
     /// 20260906_01 B1:供应商级出站代理覆盖;`None` = 沿用全局
     /// `config.proxy.upstream`(与 `failure_threshold` 的 None 惯例一致)。
     pub proxy: Option<ProviderProxyOverride>,
@@ -575,6 +578,9 @@ impl Provider {
             // 20260906_01 B1:代理覆盖宽松解析(非法结构 → None = inherit,
             // 不走 Err;告警由 wr-infra 决策侧发出,本 crate 保持零日志依赖)。
             proxy: ProviderProxyOverride::from_value(raw.get("proxy")),
+            // 20261126_01 §5:每模型价格目录(宽容解析:非 dict/坏条目跳过,
+            // 告警由 wr-infra 读路径经 validate_model_prices 发出)。
+            model_prices: crate::pricing::ModelPrices::from_raw(raw.get("modelPrices")),
             // 20261016_03:客户端指纹宽松解析(非法结构 → None = off)。
             client_fingerprint: ClientFingerprintOverride::from_value(
                 raw.get("clientFingerprint").or_else(|| raw.get("client_fingerprint")),
@@ -689,6 +695,10 @@ impl Provider {
         // 20261016_03:客户端指纹仅在显式设置时出站(None = off 省略)。
         if let Some(fingerprint) = &self.client_fingerprint {
             m.insert("clientFingerprint".to_owned(), fingerprint.to_value());
+        }
+        // 20261126_01 §5:每模型价格目录仅在非空时出站(REST 形状零变化)。
+        if !self.model_prices.is_empty() {
+            m.insert("modelPrices".to_owned(), self.model_prices.to_value());
         }
         Value::Object(m)
     }

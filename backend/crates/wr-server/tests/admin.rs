@@ -560,3 +560,135 @@ async fn providers_list_masks_secrets() {
     // 注水发生在 to_dict 之前,故掩码为 ***(非空密钥被掩)。
     assert_eq!(items[0]["api_key"], "***");
 }
+
+// ---------------------------------------------------------------------------
+// 20261126_01 §5.2:模型价格目录与 cost 块保存期校验
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn save_config_rejects_invalid_model_prices() {
+    let (app, _store, _deps) = build_app("price-invalid").await;
+    let args = json!([{
+        "version": 2,
+        "Providers": [{
+            "id": "p1", "name": "P1",
+            "api_base_url": "https://api.test.com", "protocol": "openai",
+            "modelPrices": {
+                "m-a": {"currency": "USD", "inputPerMillion": 1.0, "outputPerMillion": 2.0},
+                "m-b": {"currency": "USD", "inputPerMillion": -3.0, "outputPerMillion": 2.0},
+            },
+        }],
+    }]);
+    let (status, _) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body("saveConfig", args)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "坏价格条目保存被拒"
+    );
+}
+
+#[tokio::test]
+async fn save_config_rejects_invalid_cost_block() {
+    let (app, _store, _deps) = build_app("cost-invalid").await;
+    // 汇率超出 0.01 ~ 100。
+    let (status, _) = send_json(
+        app.clone(),
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body(
+            "saveConfig",
+            json!([{"cost": {"displayCurrency": "CNY", "usdCnyRate": 500}}]),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "汇率超界被拒");
+    // 非法展示币种。
+    let (status, _) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body(
+            "saveConfig",
+            json!([{"cost": {"displayCurrency": "EUR", "usdCnyRate": 7.2}}]),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "非法币种被拒");
+}
+
+#[tokio::test]
+async fn save_config_roundtrips_cost_and_model_prices() {
+    let (app, _store, _deps) = build_app("cost-roundtrip").await;
+    let args = json!([{
+        "version": 2,
+        "Providers": [{
+            "id": "p1", "name": "P1",
+            "api_base_url": "https://api.test.com", "protocol": "openai",
+            "modelPrices": {
+                "m-a": {
+                    "currency": "CNY",
+                    "inputPerMillion": 9.0,
+                    "outputPerMillion": 72.0,
+                    "cacheReadPerMillion": 0.9,
+                    "cacheWritePerMillion": 9.0,
+                    "tiers": [{"aboveTokens": 272000, "inputPerMillion": 18.0, "outputPerMillion": 108.0}],
+                },
+            },
+        }],
+        "cost": {"displayCurrency": "USD", "usdCnyRate": 7.35},
+    }]);
+    let (status, body) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body("saveConfig", args)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let value = &body["value"];
+    // cost 块往返(防 to_dict 丢键)。
+    assert_eq!(value["cost"]["displayCurrency"], json!("USD"));
+    assert_eq!(value["cost"]["usdCnyRate"], json!(7.35));
+    // modelPrices 原样往返(Providers 是 raw dict 直存)。
+    let prices = &value["Providers"][0]["modelPrices"]["m-a"];
+    assert_eq!(prices["currency"], json!("CNY"));
+    assert_eq!(prices["inputPerMillion"], json!(9.0));
+    assert_eq!(prices["tiers"][0]["aboveTokens"], json!(272_000));
+}
+
+#[tokio::test]
+async fn provider_upsert_rejects_invalid_model_prices_with_detail() {
+    let (app, _store, _deps) = build_app("prov-price-400").await;
+    let (status, body) = send_json(
+        app,
+        "PUT",
+        "/api/v1/providers/p1",
+        Some("test-admin-token"),
+        Some(json!({
+            "id": "p1", "name": "P1", "api_base_url": "https://api.test.com", "protocol": "openai",
+            "modelPrices": {
+                "m-a": {"currency": "USD", "outputPerMillion": 2.0},
+            },
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let detail = body
+        .get("detail")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        detail.contains("m-a") && detail.contains("inputPerMillion"),
+        "400 detail 应带字段路径: {detail}"
+    );
+}

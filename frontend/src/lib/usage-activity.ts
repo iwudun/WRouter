@@ -180,6 +180,9 @@ function mergeDayPoint(first: UsageSeriesPoint, second: UsageSeriesPoint): Usage
   const totalTokens = first.totalTokens + second.totalTokens;
   const cacheTokens = first.cacheTokens + second.cacheTokens;
   const costUsd = (first.costUsd ?? 0) + (second.costUsd ?? 0);
+  // 未定价计数必须显式相加(20261126_01 §6.4):类型检查抓不到缺失,
+  // 漏了会让按天聚合只保留最后一个小时桶的值。
+  const unpricedRequests = (first.unpricedRequests ?? 0) + (second.unpricedRequests ?? 0);
   const durationUsd = (first.avgDurationMs ?? 0) * first.requestCount + (second.avgDurationMs ?? 0) * second.requestCount;
   return {
     ...second,
@@ -193,6 +196,7 @@ function mergeDayPoint(first: UsageSeriesPoint, second: UsageSeriesPoint): Usage
     successRate: count > 0 ? (count - errors) / count : 0,
     totalTokens,
     cacheTokens,
+    unpricedRequests,
   };
 }
 

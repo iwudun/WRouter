@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CircleAlert, Copy, Layers3, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { ProxyPreset, ProviderModelInputType } from "@/contracts/app";
+import type {
+  ProviderModelPrice, ProxyPreset, ProviderModelInputType } from "@/contracts/app";
 import {
   AddProviderDraft, Field, FieldLabelHint, ProviderKeyMode,
   copyTextToClipboard,
@@ -318,6 +319,7 @@ export function AddProviderForm({
                       fullName={fullName}
                       key={model}
                       model={model}
+                      prices={draft.modelPrices}
                       supportsVision={supportsVision}
                       onCopy={() => void copyTextToClipboard(fullName)}
                       onEdit={() => onEditModel(model)}
@@ -364,10 +366,29 @@ export function AddProviderForm({
 // 草稿态模型行(2026-09-10):全称「供应商/模型名」一行 + 紧随的复制按钮 +
 // 视觉/上下文窗口徽标,与详情面板 ProviderModelRow 同一交互范式。复制成功
 // 反馈走行内图标切换(Copy→Check,1.5s 复位),不弹 toast。
+/** 20261126_01 §7.2:草稿行价格徽标(与详情面板 ProviderModelRow 同款)。 */
+function DraftModelPriceBadge({ model, prices }: { model: string; prices?: Record<string, ProviderModelPrice> }) {
+  const t = useAppText();
+  const price = prices?.[model];
+  if (!price || typeof price.inputPerMillion !== "number" || typeof price.outputPerMillion !== "number") {
+    return (
+      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption leading-none text-muted-foreground/70">{t("Unpriced")}</span>
+    );
+  }
+  const symbol = price.currency === "USD" ? "$" : "¥";
+  const amount = (value: number) => `${symbol}${Number(value.toFixed(2))}`;
+  return (
+    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground">
+      {amount(price.inputPerMillion)} / {amount(price.outputPerMillion)}
+    </span>
+  );
+}
+
 function DraftModelRow({
   contextWindow,
   fullName,
   model,
+  prices,
   supportsVision,
   onCopy,
   onEdit,
@@ -376,6 +397,7 @@ function DraftModelRow({
   contextWindow?: number;
   fullName: string;
   model: string;
+  prices?: Record<string, ProviderModelPrice>;
   supportsVision: boolean;
   onCopy: () => void;
   onEdit: () => void;
@@ -417,6 +439,8 @@ function DraftModelRow({
       {contextWindow ? (
         <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground">{formatContextWindow(contextWindow)}</span>
       ) : null}
+      {/* 20261126_01 §7.2:草稿行同款价格徽标。 */}
+      <DraftModelPriceBadge model={model} prices={prices} />
       <div className="flex shrink-0 items-center gap-0.5">
         <Button
           aria-label={`${t("Edit model")} ${model}`}

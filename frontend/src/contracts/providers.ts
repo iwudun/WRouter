@@ -75,7 +75,10 @@ export type GatewayProviderConfig = {
   /** ``null`` is the explicit "clear the stored key" marker sent to the
    * backend (empty string / absent leave the stored secret untouched). */
   api_key?: string | null;
-  billing?: unknown;
+  /** 供应商级兜底单价(20261126_01 §5.5):只认 `input_per_million` /
+   *  `output_per_million`(新增 `cache_read_per_million` /
+   *  `cache_write_per_million` 也可读),后端恒按 USD 解释。 */
+  billing?: Record<string, number>;
   capabilities?: GatewayProviderCapability[];
   /** K1:凭据池选号策略(缺省 "first");仅 pinned 消费 ``pinnedAccountId``。 */
   credentialStrategy?: ProviderCredentialStrategy;
@@ -105,6 +108,11 @@ export type GatewayProviderConfig = {
    *  原样保留未知键;等于默认值时前端直接摘键不落库。 */
   modelInputTypes?: Record<string, ProviderModelInputType[]>;
   modelMaxOutputTokens?: Record<string, number>;
+  /** 每模型价格目录(20261126_01 §5.1):键 = 实际发给上游的模型名。
+   *  ``currency`` 缺省 CNY;缓存两项缺省回退输入价;``tiers`` 按
+   *  ``aboveTokens`` 升序(整单命中一档,严格大于)。后端计费消费,
+   *  raw dict 原样往返;价格全空的模型不写键。 */
+  modelPrices?: Record<string, ProviderModelPrice>;
   modelMetadata?: Record<string, ProviderModelMetadata>;
   models: string[];
   name: string;
@@ -125,6 +133,28 @@ export type GatewayProviderConfig = {
 export type ProviderReasoningLevel = {
   description: string;
   effort: string;
+};
+
+/** 长上下文分档(20261126_01 §5.1):全量 prompt 严格大于 ``aboveTokens``
+ *  即命中,未覆盖的价格字段回退基础价。 */
+export type ProviderModelPriceTier = {
+  aboveTokens: number;
+  cacheReadPerMillion?: number;
+  cacheWritePerMillion?: number;
+  inputPerMillion?: number;
+  outputPerMillion?: number;
+};
+
+/** 单模型价格条目(20261126_01 §5.1)。单位一律「每百万 token」;
+ *  ``inputPerMillion`` / ``outputPerMillion`` 必填。 */
+export type ProviderModelPrice = {
+  cacheReadPerMillion?: number;
+  cacheWritePerMillion?: number;
+  /** 录入币种,缺省 CNY;同一模型的基础价与分档价共用。 */
+  currency?: "CNY" | "USD";
+  inputPerMillion: number;
+  outputPerMillion: number;
+  tiers?: ProviderModelPriceTier[];
 };
 
 /** 模型输入类型(2026-09-10):「文本」恒选(表单里锁定),勾选「图片」即

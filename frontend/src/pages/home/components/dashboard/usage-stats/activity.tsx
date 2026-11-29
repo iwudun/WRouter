@@ -10,9 +10,10 @@ import { cn } from "@/lib/utils";
 import { activityDateKey, buildTokenActivity, type TokenActivityCell } from "@/lib/usage-activity";
 
 import {
-  formatCompactNumber, formatDuration, formatPercent, formatUsdCost,
+  formatCompactNumber, formatDuration, formatPercent,
   useAppNumberLocale, useAppText
 } from "../../../shared/index";
+import { useCostFormatter } from "../../../shared/cost-display";
 import { ChartEmptyState, MODEL_PALETTE } from "../list-charts";
 import type { UsageStatsSnapshot } from "../../../shared/index";
 
@@ -231,6 +232,7 @@ function UsageStatsDayDialog({
 }) {
   const t = useAppText();
   const locale = useAppNumberLocale();
+  const { format } = useCostFormatter();
   const point = cell.point;
   if (!point) {
     return null;
@@ -250,7 +252,7 @@ function UsageStatsDayDialog({
     { label: t("Output tokens"), value: formatActivityCount(point.outputTokens) },
     { label: t("Cached tokens"), value: formatActivityCount(point.cacheTokens) },
     { label: t("Cache hit rate"), value: formatPercent(point.cacheRatio) },
-    { label: t("Cost"), value: formatUsdCost(point.costUsd ?? 0) },
+    { label: t("Cost"), value: format(point.costUsd ?? 0) },
     { label: t("Duration"), value: formatDuration(point.avgDurationMs ?? 0) },
   ];
 

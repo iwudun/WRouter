@@ -64,6 +64,11 @@ pub struct ConversionReport {
     /// 请求面转换耗时(微秒;调用方测量后回填,日志与 metrics 共用)。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elapsed_us: Option<u64>,
+    /// 源侧(上游协议)语义用量(20261126_01 §4.2):响应面转换时由
+    /// `convert_response` 填入,计费/日志据此取**上游语义**用量,不读
+    /// 转换后的客户端 body。`#[serde(skip)]` —— 诊断序列化形状不变。
+    #[serde(skip, default)]
+    pub source_usage: Option<super::model::Usage>,
 }
 
 impl ConversionReport {
@@ -72,6 +77,7 @@ impl ConversionReport {
             strategy: Some(ConversionStrategy::Semantic),
             diagnostics: Vec::new(),
             elapsed_us: None,
+            source_usage: None,
         }
     }
 
@@ -80,6 +86,7 @@ impl ConversionReport {
             strategy: Some(ConversionStrategy::NativePassthrough),
             diagnostics: Vec::new(),
             elapsed_us: None,
+            source_usage: None,
         }
     }
 
@@ -88,15 +95,16 @@ impl ConversionReport {
             strategy: Some(ConversionStrategy::Unsupported),
             diagnostics: Vec::new(),
             elapsed_us: None,
+            source_usage: None,
         }
     }
 
-    /// 有损转换:必须有至少一条诊断说明损失内容。
     pub fn lossy() -> Self {
         Self {
             strategy: Some(ConversionStrategy::Lossy),
             diagnostics: Vec::new(),
             elapsed_us: None,
+            source_usage: None,
         }
     }
 

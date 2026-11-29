@@ -26,9 +26,10 @@ import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
   callLogPageSizeOptions, callLogStatusChips, copyTextToClipboard,
-  credentialSelectOptions, formatCompactNumber, formatDuration, formatExactNumber, formatLogDateTime, formatUsdCost,
+  credentialSelectOptions, formatCompactNumber, formatDuration, formatExactNumber, formatLogDateTime,
   logSelectOptions, RefreshButton, translateOptions, useAppNumberLocale, useAppText
 } from "../shared/index";
+import { CostBreakdownRows, useCostFormatter } from "../shared/cost-display";
 
 // 调用日志列按内容设置最小宽度；小视口下由列表容器横向滚动承载全部字段。
 // (请求方式 / 密钥 / 状态 / 输入输出推理 / 缓存读写 / 命中率 / 耗时)。
@@ -533,6 +534,8 @@ function RequestIdCopyButton({ requestId }: { requestId: string }) {
 }
 
 function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; onOpenDetail: (item: CallLogEntry) => void }) {
+  // 20261126_01 §7.3:金额一律经展示币种格式化(设置页 cost 块投影)。
+  const { format } = useCostFormatter();
   const t = useAppText();
   const numberLocale = useAppNumberLocale();
   const modelChain = item.requestedModel && item.requestedModel !== item.modelLabel
@@ -644,11 +647,22 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
         <section className="min-w-0 border-t border-border/60 pt-4 2xl:border-l 2xl:border-t-0 2xl:pl-5 2xl:pt-0">
           <CallLogSectionTitle icon={Info} label={t("费用与结果")} />
           <dl className="mt-2 divide-y divide-border/50">
-            <CallLogTokenRow label={t("成本")} value={item.costUsd != null ? formatUsdCost(item.costUsd) : "-"} />
+            {/* 20261126_01 §7.3 三档:未定价 / 金额 / -(无用量、缓存命中、旧行)。 */}
+            <CallLogTokenRow
+              label={t("成本")}
+              value={
+                item.costUnpriced
+                  ? t("Unpriced")
+                  : item.costUsd != null
+                    ? format(item.costUsd)
+                    : "-"
+              }
+            />
+            {item.costBreakdown ? <CostBreakdownRows breakdown={item.costBreakdown} t={t} /> : null}
             <CallLogTokenRow label={t("流式请求")} value={item.isStream ? t("Yes") : t("No")} />
             {item.reasoningEffort ? <CallLogTokenRow label={t("Reasoning effort")} value={item.reasoningEffort} /> : null}
             <CallLogTokenRow label={t("结束原因")} mono value={item.endReason || "-"} />
-            {item.cacheSource === "hit" ? <CallLogTokenRow label={t("响应缓存")} value={`${t("命中")} · ${t("节省")} ${formatUsdCost(item.costSavedUsd ?? 0)}`} /> : null}
+            {item.cacheSource === "hit" ? <CallLogTokenRow label={t("响应缓存")} value={`${t("命中")} · ${t("节省")} ${format(item.costSavedUsd ?? 0)}`} /> : null}
           </dl>
         </section>
       </div>

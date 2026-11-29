@@ -544,5 +544,10 @@ fn merge_usage(old: Usage, update: Usage) -> Usage {
         reasoning: update.reasoning.or(old.reasoning),
         cache_read: update.cache_read.or(old.cache_read),
         cache_write: update.cache_write.or(old.cache_write),
+        // 计费标记合并(20261126_01 §4.2):含缓存取「或」,推理已含取
+        // 「与」(任一 Gemini 来源都要把 thoughts 并回计费输出)。
+        input_includes_cache: update.input_includes_cache || old.input_includes_cache,
+        output_includes_reasoning: update.output_includes_reasoning
+            && old.output_includes_reasoning,
     }
 }

@@ -10,6 +10,7 @@ import type {
   ProviderCredentialStrategy,
   ProviderModelInputType,
   ProviderModelMetadata,
+  ProviderModelPrice,
   ProviderProxyOverride,
   ProviderUrlMode
 } from "@/contracts/app";
@@ -55,6 +56,8 @@ export type AddProviderDraft = {
   modelInputTypes?: Record<string, ProviderModelInputType[]>;
   modelMaxOutputTokens?: Record<string, number>;
   modelMetadata?: Record<string, ProviderModelMetadata>;
+  /** 每模型价格目录(20261126_01 §7.1;undefined = 未配置,不落键)。 */
+  modelPrices?: Record<string, ProviderModelPrice>;
   modelSearch: string;
   modelsText: string;
   name: string;

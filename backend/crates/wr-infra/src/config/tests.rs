@@ -521,3 +521,92 @@ fn validate_presets_enforces_identity_and_shape() {
     let proxy = json!({"upstream": {"mode": "none"}}).as_object().unwrap().clone();
     assert!(super::validate_proxy_presets(&proxy, 3460).is_ok());
 }
+
+// ---- 20261126_01:cost 全局配置块 ---------------------------------------
+
+#[test]
+fn cost_defaults_to_cny_and_default_rate() {
+    // 缺失 / 非 dict / 坏值 → 默认(CNY / 7.2),不阻塞配置加载。
+    for raw in [json!({}), json!({"cost": "bogus"}), json!({"cost": null})] {
+        let cfg = AppConfig::from_json(&raw).unwrap();
+        assert_eq!(cfg.cost, super::CostConfig::default());
+    }
+    let cfg = AppConfig::from_json(&json!({})).unwrap();
+    assert_eq!(cfg.cost.display_currency, "CNY");
+    assert!((cfg.cost.usd_cny_rate - 7.2).abs() < 1e-12);
+}
+
+#[test]
+fn cost_parses_authoritative_keys_and_falls_back_leniently() {
+    let cfg = AppConfig::from_json(&json!({
+        "cost": { "displayCurrency": "USD", "usdCnyRate": 7.35 }
+    }))
+    .unwrap();
+    assert_eq!(cfg.cost.display_currency, "USD");
+    assert!((cfg.cost.usd_cny_rate - 7.35).abs() < 1e-12);
+    // 非法币种 / 非正汇率 / 非数值汇率 → 逐项回退默认。
+    let cfg = AppConfig::from_json(&json!({
+        "cost": { "displayCurrency": "EUR", "usdCnyRate": -1 }
+    }))
+    .unwrap();
+    assert_eq!(cfg.cost.display_currency, "CNY");
+    assert!((cfg.cost.usd_cny_rate - 7.2).abs() < 1e-12);
+}
+
+#[test]
+fn cost_block_round_trips_through_to_dict() {
+    // to_dict 必须写出 cost 键(防 launchAtLogin 式丢键);插在 modelGroups
+    // 之后、theme 之前。
+    let cfg = AppConfig::from_json(&json!({
+        "cost": { "displayCurrency": "USD", "usdCnyRate": 7.35 }
+    }))
+    .unwrap();
+    let out = cfg.to_dict(true);
+    let keys: Vec<&str> = out
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let cost_pos = keys.iter().position(|k| *k == "cost").expect("cost key");
+    let groups_pos = keys
+        .iter()
+        .position(|k| *k == "modelGroups")
+        .expect("modelGroups");
+    let theme_pos = keys.iter().position(|k| *k == "theme").expect("theme");
+    assert!(groups_pos < cost_pos && cost_pos < theme_pos);
+    let cost = out.get("cost").unwrap();
+    assert_eq!(
+        cost.get("displayCurrency").and_then(|v| v.as_str()),
+        Some("USD")
+    );
+    assert!((cost.get("usdCnyRate").and_then(|v| v.as_f64()).unwrap() - 7.35).abs() < 1e-12);
+    // 往返稳定。
+    let reparsed = AppConfig::from_json(&out).unwrap();
+    assert_eq!(reparsed.cost, cfg.cost);
+}
+
+#[test]
+fn invalid_model_prices_warn_but_do_not_block_load() {
+    // 坏价格条目:读路径不拒绝(from_raw 宽容丢弃),由 normalize_provider
+    // 发 config_model_price_invalid 告警 —— 这里只断言加载成功与实体解析
+    // 丢条目;告警本身由日志断言覆盖(tracing 无断言设施,行为由
+    // validate_model_prices 单测钉住)。
+    let raw = json!({
+        "Providers": [{
+            "id": "p", "api_base_url": "https://x.example", "protocol": "openai",
+            "modelPrices": {
+                "good": { "currency": "USD", "inputPerMillion": 1.0, "outputPerMillion": 2.0 },
+                "bad": { "outputPerMillion": 2.0 },
+            },
+        }],
+    });
+    let cfg = AppConfig::from_json(&raw).unwrap();
+    // 原样往返:坏条目仍在 raw 里(写路径才洗净)。
+    let provider_raw = &cfg.providers[0].raw;
+    assert!(provider_raw.get("modelPrices").is_some());
+    // 实体解析丢坏条目、留好条目。
+    let provider = wr_domain::provider::Provider::from_raw(provider_raw).unwrap();
+    assert!(provider.model_prices.lookup("good").is_some());
+    assert!(provider.model_prices.lookup("bad").is_none());
+}

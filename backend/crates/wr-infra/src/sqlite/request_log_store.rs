@@ -704,9 +704,9 @@ fn upsert_usage_rollup(
              provider, client, api_key_id, api_key_name, request_count, error_count, \
              input_tokens, output_tokens, total_tokens, cache_tokens, cost_usd, \
              duration_ms_sum, first_byte_ms_sum, first_byte_count, decode_ms_sum, \
-             decode_tokens, decode_source) \
+             decode_tokens, decode_source, unpriced_count) \
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-             ?17, ?18, ?19, ?20, ?21) \
+             ?17, ?18, ?19, ?20, ?21, ?22) \
              ON CONFLICT(bucket_epoch, model, upstream_model, requested_model, provider, \
              client, api_key_id, api_key_name, decode_source) DO UPDATE SET \
              request_count = request_count + excluded.request_count, \
@@ -720,7 +720,8 @@ fn upsert_usage_rollup(
              first_byte_ms_sum = first_byte_ms_sum + excluded.first_byte_ms_sum, \
              first_byte_count = first_byte_count + excluded.first_byte_count, \
              decode_ms_sum = decode_ms_sum + excluded.decode_ms_sum, \
-             decode_tokens = decode_tokens + excluded.decode_tokens",
+             decode_tokens = decode_tokens + excluded.decode_tokens, \
+             unpriced_count = unpriced_count + excluded.unpriced_count",
             params![
                 bucket_epoch,
                 dims.model,
@@ -747,6 +748,7 @@ fn upsert_usage_rollup(
                 sums.decode_ms_sum,
                 sums.decode_tokens,
                 decode_source,
+                sums.unpriced_count,
             ],
         )
         .context("upsert usage_rollup")?;
@@ -1793,6 +1795,12 @@ fn call_log_entry(
         }
     };
     let cost = round_even(float_or(row.get("cost_usd"), 0.0), 10);
+    // 20261126_01 §6.4 三档口径:cost_usd != 0 → 金额;== 0 且行内
+    // costSource 为 model/billing → 0(显式配 0 的免费模型);其余(无用量、
+    // 缓存命中、本功能之前的旧行)→ null。未定价行的「未定价」由
+    // costUnpriced 键表达,金额位保持 null。
+    let cost_unpriced = row.get("costUnpriced").and_then(Value::as_bool) == Some(true);
+    let cost_source = str_or_empty(row.get("costSource"));
     let first_byte = positive_int(row.get("first_byte_ms"), 0, None);
     // 阶段四 C-4:耗时分解三键 + 阶段四 C-7:实测 flow。缺失/为零 → null
     // (前端据此区分「没这个量」与「量是 0」)。
@@ -1891,11 +1899,34 @@ fn call_log_entry(
         ),
         (
             "costUsd",
-            if cost == 0.0 {
+            if cost != 0.0 {
+                number(cost)
+            } else if !cost_unpriced && (cost_source == "model" || cost_source == "billing") {
+                number(0.0)
+            } else {
+                Value::Null
+            },
+        ),
+        // 20261126_01 §6.3:费用标记三键(有值才写;历史行形态零变化)。
+        (
+            "costSource",
+            if cost_source.is_empty() {
                 Value::Null
             } else {
-                number(cost)
+                Value::String(cost_source.clone())
             },
+        ),
+        (
+            "costUnpriced",
+            if cost_unpriced {
+                Value::Bool(true)
+            } else {
+                Value::Null
+            },
+        ),
+        (
+            "costBreakdown",
+            row.get("costBreakdown").cloned().unwrap_or(Value::Null),
         ),
         (
             "durationMs",

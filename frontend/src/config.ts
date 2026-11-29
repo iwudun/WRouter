@@ -45,6 +45,10 @@ export function createDefaultAppConfig(options: DefaultAppConfigOptions): AppCon
       captureBodies: false
     },
     preferredProvider: "",
+    cost: {
+      displayCurrency: "CNY",
+      usdCnyRate: 7.2
+    },
     savings: {
       compression: {
         mode: "off",

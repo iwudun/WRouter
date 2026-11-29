@@ -189,6 +189,29 @@ export type CallLogListFilter = {
   status?: CallLogStatusFilter;
 };
 
+/** 费用分项(20261126_01 §6.3):``unitPrices`` 是选档、折算后的 USD/1M
+ *  单价(四项「token × 单价」即四个小计);命中分档时带阈值;计费输入被
+ *  钳到 0(上游计数不自洽)时带 ``clamped``。 */
+export type CallLogCostBreakdown = {
+  billableInputTokens: number;
+  billableOutputTokens: number;
+  cacheInInput: boolean;
+  cacheReadUsd: number;
+  cacheWriteUsd: number;
+  clamped?: boolean;
+  inputUsd: number;
+  outputUsd: number;
+  priceCurrency: "CNY" | "USD";
+  rate: number;
+  tierAboveTokens?: number;
+  unitPrices: {
+    cacheRead: number;
+    cacheWrite: number;
+    input: number;
+    output: number;
+  };
+};
+
 export type CallLogEntry = {
   apiKeyId?: string;
   apiKeyName?: string;
@@ -200,6 +223,13 @@ export type CallLogEntry = {
   // 压缩明细(方案 20260905_03 §4.3):管线进过才携带(含全 skip 形态)。
   compression?: CallLogCompressionReport;
   conversionChain?: string;
+  /** 费用取价来源(20261126_01 §6.3):model / billing / none;缓存命中
+   *  行不写(命中与否看 ``cacheSource``)。 */
+  costSource?: "model" | "billing" | "none";
+  /** 未定价标记(20261126_01 §6.3):仅 true 时写。 */
+  costUnpriced?: boolean;
+  /** 费用分项(20261126_01 §6.3):已定价行才写;四项小计相加 == costUsd。 */
+  costBreakdown?: CallLogCostBreakdown;
   costSavedUsd?: number;
   costUsd?: number;
   createdAt: string;

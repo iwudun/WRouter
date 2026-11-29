@@ -549,6 +549,8 @@ export function providerModelRowEqual(
     // 视觉徽标数据源:输入类型映射引用变化必须重绘(2026-09-10)。
     a.provider.modelInputTypes === b.provider.modelInputTypes &&
     a.provider.modelContextWindow === b.provider.modelContextWindow &&
+    // 20261126_01 §7.2:价格徽标数据源(漏了改价后徽标不重渲染)。
+    a.provider.modelPrices === b.provider.modelPrices &&
     a.provider.models === b.provider.models
   );
 }
@@ -561,6 +563,35 @@ type ProviderModelRowProps = {
   provider: GatewayProviderConfig;
   removeModel: (providerIndex: number, model: string) => void;
 };
+
+/** 20261126_01 §7.2:模型行价格徽标 —— 有价按录入币种显示「输入 / 输出」
+ *  (tooltip 给四价与分档),无价显示弱色「未定价」。 */
+function ProviderModelPriceBadge({ model, provider }: { model: string; provider: GatewayProviderConfig }) {
+  const t = useAppText();
+  const price = provider.modelPrices?.[model];
+  if (!price || typeof price.inputPerMillion !== "number" || typeof price.outputPerMillion !== "number") {
+    return (
+      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption leading-none text-muted-foreground/70">{t("Unpriced")}</span>
+    );
+  }
+  const symbol = price.currency === "USD" ? "$" : "¥";
+  const amount = (value: number) => `${symbol}${Number(value.toFixed(2))}`;
+  const tierHint = (price.tiers ?? [])
+    .map((tier) => `>${tier.aboveTokens}: ${amount(tier.inputPerMillion ?? price.inputPerMillion)}/${amount(tier.outputPerMillion ?? price.outputPerMillion)}`)
+    .join(", ");
+  const title = [
+    `${t("Input price")} ${amount(price.inputPerMillion)}`,
+    `${t("Output price")} ${amount(price.outputPerMillion)}`,
+    price.cacheReadPerMillion !== undefined ? `${t("Cache read price")} ${amount(price.cacheReadPerMillion)}` : `${t("Cache read price")} ${t("= input price")}`,
+    price.cacheWritePerMillion !== undefined ? `${t("Cache write price")} ${amount(price.cacheWritePerMillion)}` : `${t("Cache write price")} ${t("= input price")}`,
+    tierHint || undefined
+  ].filter(Boolean).join("\n");
+  return (
+    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground" title={title}>
+      {amount(price.inputPerMillion)} / {amount(price.outputPerMillion)}
+    </span>
+  );
+}
 
 export const ProviderModelRow = memo(function ProviderModelRow({
   index,
@@ -611,6 +642,8 @@ export const ProviderModelRow = memo(function ProviderModelRow({
       {contextWindow ? (
         <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground">{formatContextWindow(contextWindow)}</span>
       ) : null}
+      {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}
+      <ProviderModelPriceBadge model={model} provider={provider} />
       <div className="flex shrink-0 items-center gap-0.5">
         <Button
           aria-label={`${t("Edit model")} ${fullName}`}

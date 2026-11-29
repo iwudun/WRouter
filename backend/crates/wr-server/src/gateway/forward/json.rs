@@ -409,8 +409,9 @@ pub async fn forward_json(
             response_cache_lookup(deps, cache_key, &snapshot.config.savings.response_cache).await
     {
         // 命中:计费 $0,节省金额单列(x-wr-cost-saved),日志照记
-// (cacheSource 标记,方案 §4.4)。
-        let usage = wr_domain::usage::normalize_usage(hit.payload.get("usage"));
+        // (cacheSource 标记,方案 §4.4)。用量对象按协议定位(Gemini 在
+        // usageMetadata,§6.6)。
+        let usage = wr_domain::usage::normalize_usage(usage_object(&hit.payload, protocol));
         let cost_saved = hit.cost_usd;
         record_cache_hit_savings(deps, request_id, &usage);
         let mut hit_extra = savings_extra.clone();
@@ -557,15 +558,27 @@ pub async fn forward_json(
                 .and_then(|exchange| exchange.select_executor(Some(response.content_type()))),
             Ok(ResponseExecutor::Json)
         );
-    let (body, raw_body) = if native_raw {
-        let mut value = serde_json::from_slice::<Value>(&response.body).unwrap_or_else(|_| {
-            decode_upstream_json(protocol, &provider, &response)
-                .map(|(value, _)| value)
-                .unwrap_or_else(|failure| {
+    // 20261126_01 §4.2:计费/日志用量取上游语义 —— native_raw 直解分支
+    // (body 即上游原对象)按协议定位 usage 对象归一;decode 分支用
+    // decode_upstream_json 带回的 upstream_usage。
+    let (body, raw_body, upstream_usage) = if native_raw {
+        let parsed = serde_json::from_slice::<Value>(&response.body).ok();
+        let (mut value, usage) = match parsed {
+            Some(value) => {
+                let usage = wr_domain::usage::normalize_usage(usage_object(
+                    &value,
+                    provider.protocol.as_str(),
+                ));
+                (value, usage)
+            }
+            None => match decode_upstream_json(protocol, &provider, &response) {
+                Ok(decoded) => (decoded.body, decoded.upstream_usage),
+                Err(failure) => {
                     let (_, envelope) = failure.envelope(protocol, None);
-                    envelope
-                })
-        });
+                    (envelope, wr_domain::usage::Usage::empty())
+                }
+            },
+        };
         let raw = if let Some(name) = &aggregate_name {
             let (changed, _outcome) =
                 wr_domain::protocol::correction::apply_model_alias(&mut value, name);
@@ -577,48 +590,48 @@ pub async fn forward_json(
         } else {
             response.body.clone()
         };
-        (value, Some(raw))
+        (value, Some(raw), usage)
     } else {
-        let (mut decoded, response_report) =
-            match decode_upstream_json(protocol, &provider, &response) {
-                Ok(decoded) => decoded,
-                Err(failure) => {
-                    let (status, body) = failure.envelope(protocol, None);
-                    deps.record_log_extra(
-                        &snapshot,
-                        request_id,
-                        &RequestLogEvent {
-                            protocol: protocol.to_owned(),
-                            model: model.clone(),
-                            status,
-                            stream: false,
-                            duration_ms: elapsed_ms(started),
-                            provider_attempts: trail_provider_ids(&attempts),
-                            retry_attempts: trail_values(&attempts),
-                            end_reason: "conversion_failed",
-                            provider: Some(provider.id.clone()),
-                            account: hit_account.clone(),
-                            api_key_id: Some(identity.key_id.clone()),
-                            first_byte_ms: None,
-                            error: Some(failure.message().to_owned()),
-                        },
-                        failure_log_extra(
-                            deps, &snapshot, identity, &headers, &payload, None, None,
-                        ),
-                    );
-                    return Ok(ForwardJsonResult {
+        let mut decoded = match decode_upstream_json(protocol, &provider, &response) {
+            Ok(decoded) => decoded,
+            Err(failure) => {
+                let (status, body) = failure.envelope(protocol, None);
+                deps.record_log_extra(
+                    &snapshot,
+                    request_id,
+                    &RequestLogEvent {
+                        protocol: protocol.to_owned(),
+                        model: model.clone(),
                         status,
-                        body,
-                        headers: Vec::new(),
-                        raw_body: None,
-                    });
-                }
-            };
-        record_response_conversion_metrics(deps, &response_report, protocol, &provider);
+                        stream: false,
+                        duration_ms: elapsed_ms(started),
+                        provider_attempts: trail_provider_ids(&attempts),
+                        retry_attempts: trail_values(&attempts),
+                        end_reason: "conversion_failed",
+                        provider: Some(provider.id.clone()),
+                        account: hit_account.clone(),
+                        api_key_id: Some(identity.key_id.clone()),
+                        first_byte_ms: None,
+                        error: Some(failure.message().to_owned()),
+                    },
+                    failure_log_extra(
+                        deps, &snapshot, identity, &headers, &payload, None, None,
+                    ),
+                );
+                return Ok(ForwardJsonResult {
+                    status,
+                    body,
+                    headers: Vec::new(),
+                    raw_body: None,
+                });
+            }
+        };
+        record_response_conversion_metrics(deps, &decoded.report, protocol, &provider);
         if let Some(name) = &aggregate_name {
-            wr_domain::protocol::correction::apply_model_alias(&mut decoded, name);
+            wr_domain::protocol::correction::apply_model_alias(&mut decoded.body, name);
         }
-        (decoded, None)
+        let usage = decoded.upstream_usage;
+        (decoded.body, None, usage)
     };
     let attempts_now = trail_provider_ids(&attempts);
     let mut routing_headers = Vec::new();
@@ -645,8 +658,16 @@ pub async fn forward_json(
         routing_headers.push(("x-wr-account".to_owned(), account_id.clone()));
     }
     // --- R4.5/R4.6:日志落库带用量与成本(C3 正文捕获按门开)------------
-    let usage = wr_domain::usage::normalize_usage(body.get("usage"));
-    let cost_usd = cost_of(&provider, &usage);
+    // 20261126_01:用量取上游语义(§4.2),计费按实际调用模型与当前汇率
+    // (§6.2),明细 outcome 同时喂缓存写入与日志三键。
+    let usage = upstream_usage;
+    let cost_outcome = cost_of(
+        &provider,
+        &actual_model,
+        &usage,
+        snapshot.config.cost.usd_cny_rate,
+    );
+    let cost_usd = cost_outcome.usd;
     // S6:成功响应入缓存(只由成功响应写入;存解码后的客户端协议 JSON)。
     if response.status < 400
         && let Some(cache_key) = &response_cache_key
@@ -691,6 +712,7 @@ pub async fn forward_json(
         .with_identity(&identity.key_name)
         .with_preview(RequestLogRecorder::call_logs_enabled(&snapshot), &payload)
         .with_usage(usage, cost_usd)
+        .with_cost(cost_outcome)
         .with_requested_model(requested_model.as_deref().unwrap_or_default(), &model)
         .with_request_meta(
             Some(&client_label(&headers)),

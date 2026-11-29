@@ -84,6 +84,10 @@ pub fn convert_request(
 }
 
 /// 上游非流响应 JSON → 客户端协议形态:Outbound decode → Inbound encode。
+///
+/// 报告带 `source_usage`(20261126_01 §4.2):decode 阶段按**上游协议**
+/// 解出的语义用量连同计费标记一并返回,计费/日志据此取上游语义,
+/// 不读转换后的客户端 body。
 pub fn convert_response(
     source: SourceProtocol,
     target: ProviderProtocol,
@@ -97,10 +101,28 @@ pub fn convert_response(
         native_responses,
         kind: source.request_kind(),
     };
-    let decoded_response: Decoded<SemanticResponse> =
+    let mut decoded_response: Decoded<SemanticResponse> =
         outbound_adapter(target, native_responses).decode_response(upstream, &ctx)?;
-    let encoded = inbound.encode_response(&decoded_response.value)?;
+    // 上游语义的计费归属在解码侧按协议落定(与流式解码器同一口径):
+    // openai 系 / gemini 的输入计数含缓存;anthropic 互斥;gemini 的
+    // candidatesTokenCount 不含 thoughts。
+    if let Some(usage) = decoded_response.value.usage.as_mut() {
+        match target {
+            ProviderProtocol::Anthropic => {
+                usage.input_includes_cache = false;
+            }
+            ProviderProtocol::Gemini => {
+                usage.input_includes_cache = true;
+                usage.output_includes_reasoning = false;
+            }
+            _ => {
+                usage.input_includes_cache = true;
+            }
+        }
+    }
     let mut report = decoded_response.report;
+    report.source_usage = decoded_response.value.usage;
+    let encoded = inbound.encode_response(&decoded_response.value)?;
     report.diagnostics.extend(encoded.report.diagnostics);
     report.mark_lossy_if_needed();
     Ok((encoded.value, report))

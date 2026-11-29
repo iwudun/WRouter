@@ -8,14 +8,16 @@ import { cn } from "@/lib/utils";
 import {
   formatDuration,
   formatExactNumber,
-  formatUsdCost,
   useAppNumberLocale,
   useAppText,
 } from "../../shared";
+import { useCostFormatter } from "../../shared/cost-display";
 
 export function OverviewCard({ item }: { item: CallLogEntry }) {
   const t = useAppText();
   const numberLocale = useAppNumberLocale();
+  // 20261126_01 §7.5:金额经展示币种格式化。
+  const { format } = useCostFormatter();
   // 20261108_01 §13:解码/输出双指标由后端统一计算,前端只展示。
   const decodeTps = item.decodeTps ?? undefined;
   const outputTps = item.outputTps ?? undefined;
@@ -119,7 +121,14 @@ export function OverviewCard({ item }: { item: CallLogEntry }) {
         />
         <OverviewStat
           label={t("总计")}
-          sub={item.costUsd != null ? formatUsdCost(item.costUsd) : undefined}
+          // 20261126_01 §7.3 三档:未定价 / 金额 / -(旧行/无用量)。
+          sub={
+            item.costUnpriced
+              ? t("Unpriced")
+              : item.costUsd != null
+                ? format(item.costUsd)
+                : undefined
+          }
           value={formatExactNumber(item.totalTokens, numberLocale)}
         />
       </CardContent>

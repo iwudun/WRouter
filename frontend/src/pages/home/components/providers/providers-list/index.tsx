@@ -5,7 +5,7 @@ import { Blend, Box, CircleAlert, Layers3, Plus, Search, Server, Trash2, X } fro
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { GatewayProviderConfig, ProviderModelInputType } from "@/contracts/app";
+import type { GatewayProviderConfig, ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
 import {
   AddProviderDraft, GatewayProviderProtocol, GatewayProviderProbeResult, ModelGroupConfig,
   ProviderConnectivityCheckReport, ProviderCredentialConfig, ProviderKeyMode,
@@ -38,7 +38,7 @@ export function ProvidersView({
   setProviderUrlMode,
   setProviderEnabled, setProviderFixedKey, migrateProviderLegacyKey, setProviderAccounts,
   setProviderProtocol, setProviderProxy, setProviderName, submitProviderDraft, updateModel, canSubmitProvider,
-  onOpenProxySettings, proxyPresets, proxyUpstream,
+  onOpenProxySettings, proxyPresets, proxyUpstream, usdCnyRate,
   modelGroups, modelGroupDraft, temporaryModelGroupDraft, modelGroupError, modelGroupCreatedId, setModelGroupCreatedId,
   openAddModelGroup, selectTemporaryModelGroup, openEditModelGroup,
   closeModelGroupDraft, submitModelGroupDraft, updateModelGroupDraft, updateModelGroupTarget, addModelGroupTarget,
@@ -89,6 +89,8 @@ export function ProvidersView({
   /** 20260906_01 验收 #5:预设列表为空时跳转设置页代理分区。 */
   onOpenProxySettings: () => void;
   proxyPresets: ProxyPreset[];
+  /** 全局汇率(模型弹窗币种切换换算;20261126_01)。 */
+  usdCnyRate: number;
   proxyUpstream: ProxyUpstreamConfig;
   submitProviderDraft: () => Promise<boolean>;
   updateModel: (providerIndex: number, model: string, patch: ModelFormFields & { name?: string }) => void;
@@ -298,6 +300,7 @@ export function ProvidersView({
     inputTypes: ProviderModelInputType[];
     maxOutputTokens?: number;
     model: string;
+    price?: ProviderModelPrice;
     providerIndex: number;
   }>();
 
@@ -307,6 +310,7 @@ export function ProvidersView({
       inputTypes: providerModelInputTypes(provider, model),
       maxOutputTokens: provider.modelMaxOutputTokens?.[model],
       model,
+      price: provider.modelPrices?.[model],
       providerIndex
     });
   }
@@ -548,6 +552,7 @@ export function ProvidersView({
             onOpenProxySettings={onOpenProxySettings}
             onSubmit={submitProviderDraft}
             proxyPresets={proxyPresets}
+            usdCnyRate={usdCnyRate}
           />
         ) : modelGroupDraft.draft && (showGroupPanel || showGroupNewPanel) ? (
           <ModelGroupPanel
@@ -613,6 +618,7 @@ export function ProvidersView({
         onSave={saveAddModel}
         onSaveMany={saveAddManyModels}
         open={addModelOpen}
+        usdCnyRate={usdCnyRate}
       />
       <ModelFormDialog
         existingModels={selected?.provider.models ?? []}
@@ -621,11 +627,13 @@ export function ProvidersView({
           contextWindow: editTarget.contextWindow,
           inputTypes: editTarget.inputTypes,
           maxOutputTokens: editTarget.maxOutputTokens,
-          name: editTarget.model
+          name: editTarget.model,
+          price: editTarget.price
         } : undefined}
         onClose={closeEditModel}
         onSave={saveEditModel}
         open={Boolean(editTarget)}
+        usdCnyRate={usdCnyRate}
       />
       {groupDeleteItem ? (
         <DeleteModelGroupDialog

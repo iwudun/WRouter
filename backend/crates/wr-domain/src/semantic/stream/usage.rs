@@ -6,6 +6,9 @@ use crate::semantic::model::Usage;
 
 pub(super) fn openai_usage(value: &Value) -> Usage {
     let mut usage = Usage::reported();
+    // 计费归属(20261126_01 §4.2):Chat 的 prompt_tokens 定义为含缓存;
+    // 推理含在 completion_tokens。
+    usage.input_includes_cache = true;
     usage.input = nn(value.get("prompt_tokens").and_then(Value::as_i64));
     usage.output = nn(value.get("completion_tokens").and_then(Value::as_i64));
     usage.total = nn(value.get("total_tokens").and_then(Value::as_i64));
@@ -34,6 +37,8 @@ pub(super) fn openai_usage(value: &Value) -> Usage {
 }
 pub(super) fn openai_responses_usage(value: &Value) -> Usage {
     let mut usage = Usage::reported();
+    // Responses 的 input_tokens 已含缓存(input_tokens_details 桶)。
+    usage.input_includes_cache = true;
     usage.input = nn(value.get("input_tokens").and_then(Value::as_i64));
     usage.output = nn(value.get("output_tokens").and_then(Value::as_i64));
     usage.total = nn(value.get("total_tokens").and_then(Value::as_i64));
@@ -63,6 +68,8 @@ fn nn(v: Option<i64>) -> Option<i64> {
 }
 pub(super) fn anthropic_usage(value: &Value) -> Usage {
     let mut usage = Usage::reported();
+    // Anthropic 互斥语义:input_tokens 不含缓存读/写(reported 缺省即
+    // false),推理已计入 output。
     usage.input = nn(value.get("input_tokens").and_then(Value::as_i64));
     usage.output = nn(value.get("output_tokens").and_then(Value::as_i64));
     usage.cache_read = nn(value.get("cache_read_input_tokens").and_then(Value::as_i64));
@@ -73,6 +80,10 @@ pub(super) fn anthropic_usage(value: &Value) -> Usage {
 }
 pub(super) fn gemini_usage(value: &Value) -> Usage {
     let mut usage = Usage::reported();
+    // Gemini:promptTokenCount 含缓存;candidatesTokenCount 不含
+    // thoughts(计费时须加回,§4.4)。
+    usage.input_includes_cache = true;
+    usage.output_includes_reasoning = false;
     usage.input = nn(value.get("promptTokenCount").and_then(Value::as_i64));
     usage.output = nn(value.get("candidatesTokenCount").and_then(Value::as_i64));
     usage.total = nn(value.get("totalTokenCount").and_then(Value::as_i64));

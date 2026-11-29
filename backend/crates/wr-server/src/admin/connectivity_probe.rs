@@ -634,6 +634,7 @@ pub async fn probe_model_protocol(
         credential_strategy: wr_domain::provider::ProviderCredentialStrategy::default(),
         pinned_account_id: None,
         context_windows: Default::default(),
+        model_prices: Default::default(),
         // 20260906_01:探针的代理来自载荷 `proxy` 字段(见 proxy_for),
         // 不经实体字段传递。
         proxy: None,
