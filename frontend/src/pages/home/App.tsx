@@ -10,11 +10,10 @@ import {
     formatAppError,
   GatewayStatus,
   isMacPlatform, isWindowsPlatform,
-    mergeProviderModelLists,
   NavigationId,
    readLanguagePreference,   ResolvedLanguage,
   ResolvedTheme,
-  splitLines, translateAppErrorMessage, translateText,
+  translateAppErrorMessage, translateText,
    SettingsPageId,
    ViewId,
 } from "./shared/index";
@@ -92,7 +91,6 @@ function AppCore() {
   });
   const {
     draftConfig,
-    configLoaded,
     updateConfig,
     buildConfigUpdate,
     setConfigDraft,
@@ -203,21 +201,12 @@ function AppCore() {
     draftConfig, updateConfig, setLanguagePreference, setSystemLanguage, setSystemTheme
   });
   const {
-    providerTemporary,
     providerDeleteIndex,
     setProviderDeleteIndex,
     providerCreatedIndex,
     setProviderCreatedIndex,
-    providerDraft,
-    providerConnectivityProbe,
-    providerConnectivityLoading,
-    providerProbeError,
-    openAddProviderDialog,
-    updateProviderDraft,
-    checkProviderDraft,
+    addProvider,
     checkProviderConnectivity,
-    closeProviderDraft,
-    submitProviderDraft,
     reorderProviders,
     updateModel,
     setProviderEnabled,
@@ -237,30 +226,23 @@ function AppCore() {
     removeModel,
     confirmProviderDelete,
   } = useProvidersState({
-    draftConfig, configLoaded, copy,
-    showToast, t, formatError,
+    draftConfig, t,
     buildConfigUpdate, setConfigDraft, persistConfig, setActionError
   });
 
-  // 聚合模型(20260905_04 M6):草稿编辑 + 保存/删除走同一配置链路。
+  // 聚合模型(20260905_04 M6):点击添加即落库 + 编辑即时保存/删除走同一配置链路。
   const {
     modelGroups,
     groupDraft: modelGroupDraft,
-    temporaryModelGroupDraft,
     groupDraftError: modelGroupError,
-    modelGroupCreatedId,
-    setModelGroupCreatedId,
-    openAddModelGroup,
-    selectTemporaryModelGroup,
+    addModelGroup,
     openEditModelGroup,
-    closeModelGroupDraft,
     updateModelGroupDraft,
     updateModelGroupTarget,
     addModelGroupTarget,
     addModelGroupTargetsForModelName,
     removeModelGroupTarget,
     reorderModelGroupTargets,
-    submitModelGroupDraft,
     setModelGroupEnabled,
     reorderModelGroups,
     removeModelGroup
@@ -340,11 +322,6 @@ function AppCore() {
   const isWindows = isWindowsPlatform(appInfo.platform);
   // 左下角「开发」入口仅桌面 dev 构建可见(打包构建不再提供 DevTools 快捷入口)。
   const isDevShell = Boolean(window.wr?.isDev);
-  const providerTypedModels = splitLines(providerDraft.modelsText);
-  const providerDialogModels = mergeProviderModelLists(providerDraft.selectedModels, providerTypedModels);
-  const canSubmitProvider =
-    Boolean(providerDraft.name.trim() && providerDraft.baseUrl.trim()) &&
-    providerDialogModels.length > 0;
 
   function showToast(message: string) {
     if (toastTimer.current !== undefined) {
@@ -476,19 +453,11 @@ function AppCore() {
                   providers: {
                     addModel,
                     addModels,
-                    addProvider: openAddProviderDialog,
-                    canSubmitProvider,
+                    addModelGroup,
+                    addProvider,
                     checkProviderConnectivity,
-                    closeProviderDraft,
-                    draft: providerDraft,
                     notify: showToast,
-                    onCheckProviderDraft: checkProviderDraft,
-                    onUpdateProviderDraft: updateProviderDraft,
-                    providerTemporary,
-                    providerConnectivityLoading,
-                    providerConnectivityProbe,
                     providerCreatedIndex,
-                    providerDraftError: providerProbeError,
                     providers,
                     removeModel,
                     removeProvider: setProviderDeleteIndex,
@@ -506,7 +475,6 @@ function AppCore() {
                     setProviderProtocol,
                     setProviderProxy,
                     setProviderAccounts,
-                    submitProviderDraft,
                     updateModel,
                     // 供应商级网络代理(20260906_01 F3):预设在设置页集中管理,
                     // 供应商页只做选择;预设列表为空时跳设置页 general 分区。
@@ -518,15 +486,8 @@ function AppCore() {
                     // 聚合模型(20260905_04 M6)
                     modelGroups,
                     modelGroupDraft,
-                    temporaryModelGroupDraft,
                     modelGroupError,
-                    modelGroupCreatedId,
-                    setModelGroupCreatedId,
-                    openAddModelGroup,
-                    selectTemporaryModelGroup,
                     openEditModelGroup,
-                    closeModelGroupDraft,
-                    submitModelGroupDraft,
                     updateModelGroupDraft,
                     updateModelGroupTarget,
                     addModelGroupTarget,

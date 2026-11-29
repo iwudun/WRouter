@@ -3,7 +3,6 @@ import type { AppConfig } from "@/contracts/app";
 import {
   createProviderAccount,
   createProviderAccountId,
-  createProviderDraft,
   createProviderDraftFromProvider,
   createRouteModelOptions,
   formatCooldownRemaining,
@@ -163,23 +162,16 @@ describe("formatCooldownRemaining", () => {
   });
 });
 
-describe("createProviderDraft (K1 default)", () => {
-  it("defaults the credential strategy to first (方案 §3.7)", () => {
-    expect(createProviderDraft([]).credentialStrategy).toBe("first");
-  });
-});
-
 describe("URL 模式(20261014_01)", () => {
-  it("新草稿默认 base;编辑路径按存量播种(漏播种会在提交时被固定键字面量抹掉)", () => {
-    expect(createProviderDraft([]).urlMode).toBe("base");
+  it("编辑路径按存量播种(漏播种会在提交时被固定键字面量抹掉)", () => {
     expect(createProviderDraftFromProvider({ models: [], name: "P", urlMode: "full" }).urlMode).toBe("full");
     // 存量供应商无该键:宽容回落 base(与后端 UrlMode::parse 口径一致)。
     expect(createProviderDraftFromProvider({ models: [], name: "P" }).urlMode).toBe("base");
   });
 
   it("providerProbeCandidates 仅 full 模式透传 urlMode(base 不写键)", () => {
-    expect(providerProbeCandidates(createProviderDraft([]))[0]?.urlMode).toBeUndefined();
-    expect(providerProbeCandidates({ ...createProviderDraft([]), urlMode: "full" })[0]?.urlMode).toBe("full");
+    expect(providerProbeCandidates(createProviderDraftFromProvider({ models: [], name: "P" }))[0]?.urlMode).toBeUndefined();
+    expect(providerProbeCandidates({ ...createProviderDraftFromProvider({ models: [], name: "P" }), urlMode: "full" })[0]?.urlMode).toBe("full");
   });
 });
 

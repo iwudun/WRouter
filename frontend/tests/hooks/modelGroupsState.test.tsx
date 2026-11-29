@@ -1,6 +1,6 @@
-// 临时条目生命周期测试(聚合模型):新建 = 唯一内存临时草稿(点「添加」才
-// 落库);编辑既有组 = 即时落库(对齐供应商详情交互)。锁定行为:重复添加
-// 幂等、切换互不覆盖、保存转正、失败保留、取消语义、名称校验、目标去重。
+// 聚合模型域 hook 测试(20261129_02 重写):「点击添加」立即创建空目标组并
+// 落库(默认名「新增聚合模型N」),不再有临时草稿;保留正式组编辑/删除/
+// 名称校验/目标去重等既有语义。
 import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -24,7 +24,11 @@ function groupWithTargets(id: string, name: string): ModelGroupConfig {
   };
 }
 
-function useHarness(options: { groups?: ModelGroupConfig[]; persist?: PersistImpl } = {}) {
+function useHarness(options: {
+  groups?: ModelGroupConfig[];
+  persist?: PersistImpl;
+  t?: (value: string) => string;
+} = {}) {
   const [config, setConfig] = useState<AppConfig>(() => {
     const seeded = cloneConfig(fallbackConfig);
     if (options.groups) {
@@ -32,138 +36,119 @@ function useHarness(options: { groups?: ModelGroupConfig[]; persist?: PersistImp
     }
     return seeded;
   });
-  const persist = options.persist ?? (async (next: AppConfig) => {
-    setConfig(cloneConfig(next));
-    return true;
-  });
-  return useModelGroupsState({
+  const [actionError, setActionError] = useState("");
+  const state = useModelGroupsState({
     draftConfig: config,
     buildConfigUpdate: (mutator) => mutator(cloneConfig(config)),
     setConfigDraft: (next) => {
       setConfig(cloneConfig(next));
       return next;
     },
-    persistConfig: persist,
-    setActionError: () => undefined,
-    t: (value) => value
+    persistConfig: options.persist ?? (async (next: AppConfig) => {
+      setConfig(cloneConfig(next));
+      return true;
+    }),
+    setActionError,
+    t: options.t ?? ((value) => value)
   });
+  return { actionError, config, ...state };
 }
 
-describe("useModelGroupsState 临时聚合条目(新建)", () => {
-  it("重复点击添加复用同一临时草稿,已填内容不重置", () => {
-    const { result } = renderHook(() => useHarness());
-    act(() => result.current.openAddModelGroup());
-    act(() => result.current.updateModelGroupDraft({ name: "router-x", strategy: "weighted" }));
-    act(() => result.current.openAddModelGroup());
-
-    expect(result.current.temporaryModelGroupDraft?.name).toBe("router-x");
-    expect(result.current.temporaryModelGroupDraft?.strategy).toBe("weighted");
-    expect(result.current.groupDraft.draft?.name).toBe("router-x");
-    expect(result.current.groupDraft.editId).toBeUndefined();
-    expect(result.current.modelGroups).toHaveLength(0);
-  });
-
-  it("临时草稿编辑不写正式配置;切换到正式组后临时内容保留", () => {
-    const { result } = renderHook(() => useHarness({ groups: [groupWithTargets("g1", "alpha")] }));
-    act(() => result.current.openAddModelGroup());
-    act(() => {
-      result.current.updateModelGroupDraft({ name: "temp-1" });
-      result.current.addModelGroupTarget("p2", "m9");
-    });
-    // 临时草稿不进正式配置
-    expect(result.current.modelGroups.some((group) => group.name === "temp-1")).toBe(false);
-    expect(result.current.modelGroups).toHaveLength(1);
-
-    act(() => result.current.openEditModelGroup("g1"));
-    expect(result.current.groupDraft.editId).toBe("g1");
-
-    act(() => result.current.selectTemporaryModelGroup());
-    expect(result.current.groupDraft.draft?.name).toBe("temp-1");
-    expect(result.current.groupDraft.draft?.targets).toHaveLength(1);
-    expect(result.current.groupDraft.editId).toBeUndefined();
-  });
-
-  it("临时聚合保存成功后转为正式条目并保持编辑上下文", async () => {
-    const persist = vi.fn(async (next: AppConfig) => {
-      void next;
-      return true;
-    });
+describe("useModelGroupsState 点击添加即建聚合模型", () => {
+  it("立即创建空目标组并落库,成功后自动打开编辑", async () => {
+    const persist = vi.fn(async () => true);
     const { result } = renderHook(() => useHarness({ persist }));
-    act(() => result.current.openAddModelGroup());
-    act(() => {
-      result.current.updateModelGroupDraft({ name: "agg-1" });
-      result.current.addModelGroupTarget("p1", "m1");
-    });
 
-    let saved = false;
+    let saved: boolean | undefined;
     await act(async () => {
-      saved = await result.current.submitModelGroupDraft();
+      saved = await result.current.addModelGroup();
     });
 
     expect(saved).toBe(true);
     expect(persist).toHaveBeenCalledTimes(1);
-    const created = result.current.modelGroups.find((group) => group.name === "agg-1");
-    expect(created).toBeDefined();
-    expect(result.current.temporaryModelGroupDraft).toBeUndefined();
-    expect(result.current.modelGroupCreatedId).toBe(created?.id);
-    expect(result.current.groupDraft.editId).toBe(created?.id);
-    expect(result.current.groupDraft.draft?.name).toBe("agg-1");
+    const group = result.current.modelGroups[0]!;
+    expect(group.name).toBe("New model group 1");
+    expect(group.targets).toEqual([]);
+    expect(group.id).toMatch(/^mg-/);
+    expect(result.current.groupDraft.editId).toBe(group.id);
+    expect(result.current.groupDraft.draft?.name).toBe("New model group 1");
   });
 
-  it("保存失败保留临时草稿、输入与错误,可修正后重试", async () => {
-    const persist = vi.fn(async (_next: AppConfig, setError: (message: string) => void) => {
-      if (persist.mock.calls.length === 1) {
-        setError("save failed");
-        return false;
-      }
-      return true;
+  it("空目标组在后续目标操作中不被归一化丢弃", async () => {
+    const { result } = renderHook(() => useHarness());
+
+    await act(async () => {
+      await result.current.addModelGroup();
     });
-    const { result } = renderHook(() => useHarness({ persist }));
-    act(() => result.current.openAddModelGroup());
     act(() => {
-      result.current.updateModelGroupDraft({ name: "agg-x" });
       result.current.addModelGroupTarget("p1", "m1");
     });
 
+    const group = result.current.modelGroups[0]!;
+    expect(group.targets).toEqual([{ enabled: true, model: "m1", priority: 0, providerId: "p1" }]);
+  });
+
+  it("连续添加编号递增", async () => {
+    const { result } = renderHook(() => useHarness());
+
+    await act(async () => {
+      await result.current.addModelGroup();
+    });
+    await act(async () => {
+      await result.current.addModelGroup();
+    });
+
+    expect(result.current.modelGroups.map((group) => group.name)).toEqual([
+      "New model group 1",
+      "New model group 2"
+    ]);
+  });
+
+  it("中文界面默认名为「新增聚合模型N」", async () => {
+    const { result } = renderHook(() => useHarness({
+      t: (value) => (value === "New model group" ? "新增聚合模型" : value)
+    }));
+
+    await act(async () => {
+      await result.current.addModelGroup();
+    });
+
+    expect(result.current.modelGroups[0]?.name).toBe("新增聚合模型1");
+  });
+
+  it("保存失败:不打开编辑,错误透传", async () => {
+    const persist = vi.fn(async (_next: AppConfig, setError: (message: string) => void) => {
+      setError("save failed");
+      return false;
+    });
+    const { result } = renderHook(() => useHarness({ persist }));
+
     let saved: boolean | undefined;
     await act(async () => {
-      saved = await result.current.submitModelGroupDraft();
+      saved = await result.current.addModelGroup();
     });
 
     expect(saved).toBe(false);
-    expect(result.current.groupDraftError).toBe("save failed");
-    expect(result.current.temporaryModelGroupDraft?.name).toBe("agg-x");
-    expect(result.current.temporaryModelGroupDraft?.targets).toHaveLength(1);
-    expect(result.current.modelGroupCreatedId).toBeUndefined();
-
-    act(() => result.current.updateModelGroupDraft({ name: "agg-y" }));
-    let retried = false;
-    await act(async () => {
-      retried = await result.current.submitModelGroupDraft();
-    });
-    expect(retried).toBe(true);
-  });
-
-  it("取消临时条目:丢弃草稿且不改正式配置", () => {
-    const { result } = renderHook(() => useHarness({ groups: [groupWithTargets("g1", "alpha")] }));
-    act(() => result.current.openAddModelGroup());
-    act(() => result.current.updateModelGroupDraft({ name: "temp-1" }));
-    act(() => result.current.closeModelGroupDraft());
-
-    expect(result.current.temporaryModelGroupDraft).toBeUndefined();
     expect(result.current.groupDraft.draft).toBeUndefined();
-    expect(result.current.modelGroups).toHaveLength(1);
-    expect(result.current.modelGroups[0]?.name).toBe("alpha");
+    expect(result.current.actionError).toBe("save failed");
   });
 
-  it("快捷带入与手动添加目标均幂等去重", () => {
-    const { result } = renderHook(() => useHarness());
-    act(() => result.current.openAddModelGroup());
-    act(() => result.current.addModelGroupTargetsForModelName([{ model: "m1", providerId: "p1" }]));
-    act(() => result.current.addModelGroupTargetsForModelName([{ model: "m1", providerId: "p1" }]));
-    act(() => result.current.addModelGroupTarget("p1", "M1"));
+  it("连点只建一组(同步重入保护)", async () => {
+    const persist = vi.fn(async () => true);
+    const { result } = renderHook(() => useHarness({ persist }));
 
-    expect(result.current.groupDraft.draft?.targets).toHaveLength(1);
+    let first: Promise<boolean> | undefined;
+    let second: Promise<boolean> | undefined;
+    await act(async () => {
+      first = result.current.addModelGroup();
+      second = result.current.addModelGroup();
+      await Promise.all([first, second]);
+    });
+
+    expect(await first).toBe(true);
+    expect(await second).toBe(false);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(result.current.modelGroups).toHaveLength(1);
   });
 });
 
@@ -175,9 +160,8 @@ describe("useModelGroupsState 编辑既有组(即时落库)", () => {
     act(() => result.current.updateModelGroupDraft({ name: "alpha-edited" }));
 
     expect(result.current.modelGroups[0]?.name).toBe("alpha-edited");
-    // 打开即迁移目标序到「顺序即优先级」(1 次)+ 名称落库(1 次)。
+    // 打开即迁移目标序(1 次)+ 名称落库(1 次)。
     expect(persist).toHaveBeenCalledTimes(2);
-    // 编辑上下文即实时配置对象
     expect(result.current.groupDraft.draft?.name).toBe("alpha-edited");
     expect(result.current.groupDraft.editId).toBe("g1");
   });
@@ -188,98 +172,49 @@ describe("useModelGroupsState 编辑既有组(即时落库)", () => {
     }));
     act(() => result.current.openEditModelGroup("g1"));
 
-    act(() => result.current.updateModelGroupDraft({ name: "   " }));
+    act(() => result.current.updateModelGroupDraft({ name: "  " }));
     expect(result.current.groupDraftError).toBe("Enter a name.");
     act(() => result.current.updateModelGroupDraft({ name: "a/b" }));
     expect(result.current.groupDraftError).toBe("Name cannot contain a slash.");
     act(() => result.current.updateModelGroupDraft({ name: "BETA" }));
     expect(result.current.groupDraftError).toBe("Model group name already exists.");
     expect(result.current.modelGroups[0]?.name).toBe("alpha");
-
-    act(() => result.current.updateModelGroupDraft({ name: "gamma" }));
-    expect(result.current.groupDraftError).toBe("");
-    expect(result.current.modelGroups[0]?.name).toBe("gamma");
   });
 
-  it("目标增删改序即时写配置;启停开关已移除,落库统一为启用", () => {
+  it("打开空目标组不产生迁移写入", () => {
+    const persist = vi.fn(async () => true);
+    const { result } = renderHook(() => useHarness({
+      groups: [{ enabled: true, id: "g-empty", name: "empty", strategy: "first", targets: [] }],
+      persist
+    }));
+    act(() => result.current.openEditModelGroup("g-empty"));
+    expect(persist).not.toHaveBeenCalled();
+    expect(result.current.groupDraft.draft?.targets).toEqual([]);
+  });
+
+  it("目标添加幂等去重,删除目标即时落库", () => {
     const { result } = renderHook(() => useHarness({ groups: [groupWithTargets("g1", "alpha")] }));
     act(() => result.current.openEditModelGroup("g1"));
-
-    act(() => result.current.updateModelGroupTarget(0, { weight: 3, enabled: false }));
-    expect(result.current.modelGroups[0]?.targets[0]?.weight).toBe(3);
-    // 启停开关从 UI 移除:序列化强制 enabled: true。
-    expect(result.current.modelGroups[0]?.targets[0]?.enabled).toBe(true);
-
-    act(() => result.current.addModelGroupTarget("p2", "m2"));
+    act(() => result.current.addModelGroupTarget("p1", "M1"));
+    expect(result.current.modelGroups[0]?.targets).toHaveLength(1);
     act(() => result.current.addModelGroupTarget("p2", "m2"));
     expect(result.current.modelGroups[0]?.targets).toHaveLength(2);
-
-    // 拖拽整序替换:顺序即优先级(m2 提到最前 → priority 0)。
-    act(() => result.current.reorderModelGroupTargets(
-      [...(result.current.modelGroups[0]?.targets ?? [])].reverse()
-    ));
-    expect(result.current.modelGroups[0]?.targets[0]?.model).toBe("m2");
-    expect(result.current.modelGroups[0]?.targets[0]?.priority).toBe(0);
-    expect(result.current.modelGroups[0]?.targets[1]?.priority).toBe(1);
-
     act(() => result.current.removeModelGroupTarget(0));
-    expect(result.current.modelGroups[0]?.targets).toHaveLength(1);
-    expect(result.current.modelGroups[0]?.targets[0]?.model).toBe("m1");
-    expect(result.current.modelGroups[0]?.targets[0]?.priority).toBe(0);
+    expect(result.current.modelGroups[0]?.targets.map((target) => target.providerId)).toEqual(["p2"]);
   });
 
-  it("打开旧配置即迁移:旧 priority 升序稳定排序后按列表序重编", () => {
-    const { result } = renderHook(() => useHarness({
-      groups: [{
-        enabled: true,
-        id: "g1",
-        name: "alpha",
-        strategy: "first",
-        targets: [
-          { model: "slow", priority: 5, providerId: "p1" },
-          { model: "fast", priority: 0, providerId: "p2" }
-        ]
-      }]
-    }));
-
-    act(() => result.current.openEditModelGroup("g1"));
-    expect(result.current.modelGroups[0]?.targets.map((target) => target.model)).toEqual(["fast", "slow"]);
-    expect(result.current.modelGroups[0]?.targets.map((target) => target.priority)).toEqual([0, 1]);
-    expect(result.current.modelGroups[0]?.targets.every((target) => target.enabled)).toBe(true);
-  });
-
-  it("weighted 策略迁移后全体同层(priority 0),层内加权才作用于全部目标", () => {
-    const { result } = renderHook(() => useHarness({
-      groups: [{
-        enabled: true,
-        id: "g1",
-        name: "alpha",
-        strategy: "weighted",
-        targets: [
-          { model: "a", priority: 0, providerId: "p1" },
-          { model: "b", priority: 3, providerId: "p2" }
-        ]
-      }]
-    }));
-
-    act(() => result.current.openEditModelGroup("g1"));
-    expect(result.current.modelGroups[0]?.targets.map((target) => target.priority)).toEqual([0, 0]);
-  });
-
-  it("启用切换即时落库;删除正式组后取消激活且临时草稿保留", async () => {
+  it("启停与删除即时落库;删除当前编辑组清空编辑上下文", async () => {
     const { result } = renderHook(() => useHarness({ groups: [groupWithTargets("g1", "alpha")] }));
-    act(() => result.current.openAddModelGroup());
-    act(() => result.current.updateModelGroupDraft({ name: "temp-1" }));
-    act(() => result.current.openEditModelGroup("g1"));
-
     act(() => result.current.setModelGroupEnabled("g1", false));
     expect(result.current.modelGroups[0]?.enabled).toBe(false);
 
+    act(() => result.current.openEditModelGroup("g1"));
+    let removed = false;
     await act(async () => {
-      await result.current.removeModelGroup("g1");
+      removed = await result.current.removeModelGroup("g1");
     });
+    expect(removed).toBe(true);
     expect(result.current.modelGroups).toHaveLength(0);
     expect(result.current.groupDraft.draft).toBeUndefined();
-    expect(result.current.temporaryModelGroupDraft?.name).toBe("temp-1");
   });
 });

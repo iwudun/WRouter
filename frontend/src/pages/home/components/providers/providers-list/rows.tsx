@@ -1,9 +1,8 @@
 import { memo, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Reorder, useDragControls } from "motion/react";
-import { Blend, Check, Copy, Globe, GripVertical, Plus, Unplug, type LucideIcon } from "lucide-react";
+import { Blend, Check, Copy, Globe, GripVertical, Unplug } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import type { GatewayProviderConfig } from "@/contracts/app";
 import { cn } from "@/lib/utils";
 
@@ -17,68 +16,6 @@ export type ModelGroupDraftView = {
   draft?: ModelGroupConfig;
   editId?: string;
 };
-
-export function TemporaryListRow({
-  className,
-  icon: Icon,
-  name,
-  onSelect,
-  selected
-}: {
-  className?: string;
-  icon: LucideIcon;
-  name: string;
-  onSelect: () => void;
-  selected: boolean;
-}) {
-  const t = useAppText();
-  return (
-    <button
-      aria-current={selected ? "true" : undefined}
-      className={cn(
-        "flex w-full items-center gap-2 rounded-md border border-dashed px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/30",
-        selected ? "border-primary/50 bg-accent/60 text-accent-foreground" : "border-primary/30 bg-primary/5 hover:bg-primary/10",
-        className
-      )}
-      onClick={onSelect}
-      type="button"
-    >
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-        <Icon aria-hidden="true" className="h-4 w-4" />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-body font-medium">{name}</span>
-      <Badge className="shrink-0" variant="outline">{t("Unsaved")}</Badge>
-    </button>
-  );
-}
-
-// 侧栏章节头:图标 + 大写标题 + 右上角新增按钮。供应商与聚合模型两个章节
-// 共用,新增按钮为同一样式(实心方形 Plus,原顶栏「添加供应商」按钮缩小版)。
-export function SidebarSectionHeader({
-  addLabel,
-  className,
-  icon: Icon,
-  onAdd,
-  title
-}: {
-  addLabel: string;
-  className?: string;
-  icon: LucideIcon;
-  onAdd: () => void;
-  title: string;
-}) {
-  return (
-    <div className={cn("flex items-center gap-1 px-1 pb-1 pt-2", className)}>
-      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary/80" />
-      <span className="min-w-0 flex-1 truncate text-caption font-medium uppercase tracking-wide text-muted-foreground">
-        {title}
-      </span>
-      <Button aria-label={addLabel} className="h-7 w-7 p-0" onClick={onAdd} title={addLabel} type="button">
-        <Plus className="h-4 w-4" />
-      </Button>
-    </div>
-  );
-}
 
 // 行级 memo(F4.3):SSE config-changed 失效 → refetch → 新 providers 数组时,
 // 展示面(图标/名称/启停点/选中态)未变的行跳过重渲染。i18n 走 context,

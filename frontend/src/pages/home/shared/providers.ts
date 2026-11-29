@@ -17,7 +17,7 @@ import { providerProtocolOptions } from "./options";
 
 import { normalizeProviderModelSelector } from "./common";
 import { isModelGroupEnabled, RESERVED_PROVIDER_SLUG, type ModelGroupConfig } from "./model-groups";
-import { probeProxyPayload, proxyOverrideFromSelection, proxySelectionFromOverride } from "./proxy-presets";
+import { probeProxyPayload, proxySelectionFromOverride } from "./proxy-presets";
 import type { AddProviderDraft, ProviderProbeCandidate, ProviderProbeCandidateResult, ViewId } from "./types";
 
 export function createRouteModelOptions(
@@ -71,36 +71,13 @@ export function providerDisplayIcon(provider: GatewayProviderConfig): string {
   return provider.icon?.trim() ?? "";
 }
 
-export function createProviderDraft(providers: GatewayProviderConfig[]): AddProviderDraft {
-  return {
-    accounts: [],
-    apiKey: "",
-    baseUrl: "",
-    credentialStrategy: "first",
-    enabled: true,
-    icon: "",
-    modelContextWindow: undefined,
-    modelDescriptions: undefined,
-    modelDisplayNames: undefined,
-    modelInputTypes: undefined,
-    modelMaxOutputTokens: undefined,
-    modelMetadata: undefined,
-    modelPrices: undefined,
-    modelSearch: "",
-    modelsText: "",
-    name: "",
-    protocol: "openai_chat_completions",
-    // 20260906_01:新供应商默认跟随全局代理策略。
-    proxyMode: "inherit",
-    proxyPresetId: "",
-    selectedModels: [],
-    // 20261016_03:新供应商默认关闭客户端指纹(存量行为零变化)。
-    clientFingerprintMode: "off",
-    clientFingerprintPresetId: "",
-    // 20261014_01:新供应商默认基础 URL 模式(自动拼接端点,现状行为)。
-    urlMode: "base"
-  };
-}
+/** 「点击添加」即建供应商的占位 Base URL(20261129_02)。
+ *
+ * 后端 `Provider::from_raw` 要求 `id` 非空且 `api_base_url` 以 http(s)://
+ * 开头;任一 provider 解析失败会让网关快照 `provider_error` 生效,所有转发
+ * 502。新条目在用户填真实地址前必须有合法占位值 —— `.invalid` 是保留
+ * TLD,保证不会把流量打到真实服务;models 为空时该供应商本来也不可路由。 */
+export const NEW_PROVIDER_PLACEHOLDER_BASE_URL = "https://example.invalid/v1";
 
 export function createProviderDraftFromProvider(provider: GatewayProviderConfig): AddProviderDraft {
   const baseUrl = providerBaseUrl(provider);
@@ -622,32 +599,6 @@ export function providerProbeApiKey(provider: ProviderProbeKeySource | undefined
     }
   }
   return providerApiKey(provider);
-}
-
-/** 草稿态探测密钥:添加/编辑面板的密钥列表还落在草稿里(未落库),用同一
- *  解析语义直接作用于草稿形态 —— 单输入期「draft.apiKey 优先」的旧规则
- *  与统一后的多密钥形态冲突,收敛到这一个入口。 */
-export function providerProbeApiKeyFromDraft(draft: Pick<AddProviderDraft, "accounts" | "apiKey" | "credentialStrategy" | "pinnedAccountId">): string {
-  const source: ProviderProbeKeySource = {
-    accounts: draft.accounts,
-    api_key: draft.apiKey,
-    credentialStrategy: draft.credentialStrategy,
-    pinnedAccountId: draft.pinnedAccountId
-  };
-  return providerProbeApiKey(source);
-}
-
-/** 20261017_01:添加模型弹窗「获取模型」的请求拼装。密钥/代理都走探测
- *  同款单入口 —— 测的就是将来的走法;调用侧 await,undefined = 桥缺失。 */
-export async function fetchProviderModelsForDraft(draft: AddProviderDraft): Promise<GatewayProviderModelsFetchResult | undefined> {
-  return await window.wr?.fetchProviderModels({
-    apiKey: providerProbeApiKeyFromDraft(draft),
-    baseUrl: draft.baseUrl.trim(),
-    protocol: draft.protocol,
-    // 20260906_01 决策 #9:代理选择显式随载荷传(inherit → 不带字段)。
-    proxy: probeProxyPayload(proxyOverrideFromSelection(draft.proxyMode, draft.proxyPresetId)),
-    urlMode: draft.urlMode === "full" ? "full" : undefined
-  });
 }
 
 /** 同上,已保存供应商形态(详情页添加模型)。 */

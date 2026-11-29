@@ -26,10 +26,13 @@ describe("normalizeModelGroups", () => {
       "junk",
       null
     ]);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].name).toBe("Agg");
+    // 20261129_02:空 targets 的组保留(点击添加即建的组在选目标前就是空组);
+    // 名称去重仍首见胜出,非法条目仍跳过。
+    expect(groups.map((group) => group.name)).toEqual(["Agg", "empty", "bad-targets"]);
     expect(groups[0].strategy).toBe("weighted");
     expect(groups[0].targets[0]).toEqual({ model: "m1", providerId: "p1", weight: 2 });
+    expect(groups[1].targets).toEqual([]);
+    expect(groups[2].targets).toEqual([]);
   });
 
   it("returns [] for missing/non-array input (zero-migration for old configs)", () => {

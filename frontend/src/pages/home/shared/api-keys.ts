@@ -2,7 +2,10 @@ import type {
   AppConfig,
   ApiKeyConfig,
   ApiKeyLimitConfig,
+  ApiKeyQuotaUsageEntry,
 } from "@/contracts/app";
+
+import { formatCost } from "@/lib/format";
 
 
 import { isPlainRecord, stringValue, uniqueStrings } from "./common";
@@ -348,7 +351,7 @@ export function formatApiKeyQuota(limits: ApiKeyLimitConfig | undefined): string
   return `${parts.join(" + ")} ${windowLabel}`;
 }
 
-function limitWindowLabel(quotaWindowMs: number | undefined): string {
+export function limitWindowLabel(quotaWindowMs: number | undefined): string {
   const preset = quotaWindowPresetFromMs(quotaWindowMs);
   if (preset) return `per ${preset}`;
   const custom = formatQuotaWindowDuration(quotaWindowMs);
@@ -364,6 +367,31 @@ export function formatCompactTokenCount(value: number): string {
     return `${Math.round(value / 1_000)}K`;
   }
   return String(value);
+}
+
+/** 路由密钥列表额度列的「已用 / 总额度」(20261129_02)。
+ *
+ * 已用 = `getApiKeyQuotaUsage` 按该密钥窗口统计的实际累计;金额按**限额
+ * 录入币种**换算(同币对照,避免 ¥ 限额与 $ 已用并排)。旧后端/读失败无
+ * usage 时已用侧显示「—」而不是假装 0。 */
+export function formatQuotaUsageDisplay(
+  limits: ApiKeyLimitConfig | undefined,
+  usage: ApiKeyQuotaUsageEntry | undefined,
+  rate: number,
+  locale?: Intl.LocalesArgument
+): { tokens?: string; cost?: string } {
+  const display: { tokens?: string; cost?: string } = {};
+  if (limits?.maxTokens) {
+    const used = usage ? formatCompactTokenCount(usage.totalTokens) : "—";
+    display.tokens = `${used} / ${formatCompactTokenCount(limits.maxTokens)}`;
+  }
+  if (limits?.maxCost) {
+    const currency = limits.maxCostCurrency === "USD" ? "USD" : "CNY";
+    const symbol = currency === "USD" ? "$" : "¥";
+    const used = usage ? formatCost(usage.costUsd, currency, rate, locale) : "—";
+    display.cost = `${used} / ${symbol}${limits.maxCost}`;
+  }
+  return display;
 }
 
 export type RelativeTimeUnit = "day" | "hour" | "minute" | "month" | "year";

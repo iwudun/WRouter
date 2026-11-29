@@ -1,19 +1,19 @@
 // 聚合模型域(方案 20260905_04 M6):走现有 buildConfigUpdate + persistConfig
 // 配置链路(聚合定义在 config.modelGroups 内,无需新增 RPC)。
 //
-// 2026-09-26 临时条目:新建聚合模型 = 唯一的内存临时草稿(侧栏「添加聚合模
-// 型」行),点「添加」才落库;编辑既有组对齐供应商详情的交互模型 —— 不再有
-// 编辑草稿,名称/策略/目标变更即时写配置并持久化。临时草稿与正式组互不覆
-// 盖:切换只是换 activeKey,临时草稿原样保留。
+// 20261129_02:「点击添加」立即创建并落库一个空目标聚合组(默认名
+// 「新增聚合模型N」),随后在右侧面板里即时编辑 —— 临时草稿(新建态 +
+// 点「添加」转正)已整体删除。空目标组在配置层可持久化,运行期路由编译
+// 跳过它(不可调用、不影响其他组)。
 //
-// 2026-09-26 目标行重设计:排列顺序即优先级 —— 正式组每次落库、临时草稿
-// 转正、打开编辑三种路径都会把 targets 序列化成「列表序 = 尝试序」
-// (serializeTargetsByOrder);打开旧配置时先按旧 priority 迁移(migrateTargetsByOrder)。
-import { useMemo, useState } from "react";
+// 2026-09-26 目标行重设计:排列顺序即优先级 —— 正式组每次落库都会把
+// targets 序列化成「列表序 = 尝试序」(serializeTargetsByOrder);打开旧
+// 配置时先按旧 priority 迁移(migrateTargetsByOrder)。
+import { useMemo, useRef, useState } from "react";
 import {
   AppConfig, AppSaveConfigOptions, ModelGroupConfig,
-  createModelGroupDraft, isDuplicateModelGroupTarget,
-  migrateTargetsByOrder, modelGroupNameConflict, normalizeModelGroups,
+  createModelGroup, isDuplicateModelGroupTarget,
+  migrateTargetsByOrder, modelGroupNameConflict, nextNumberedName, normalizeModelGroups,
   serializeTargetsByOrder
 } from "../shared/index";
 
@@ -28,46 +28,57 @@ export type ModelGroupsStateOptions = {
 
 export type ModelGroupDraftState = {
   draft?: ModelGroupConfig;
-  /** 编辑既有组时为组 id;新建临时条目为 undefined。 */
+  /** 当前打开的正式组 id;未打开任何组时 undefined。 */
   editId?: string;
 };
-
-const TEMPORARY_MODEL_GROUP_KEY = "__temporary_model_group__";
 
 export function useModelGroupsState({
   draftConfig, buildConfigUpdate, setConfigDraft, persistConfig, setActionError, t
 }: ModelGroupsStateOptions) {
-  const [temporaryDraft, setTemporaryDraft] = useState<ModelGroupConfig>();
   const [activeKey, setActiveKey] = useState<string>();
   const [groupDraftError, setGroupDraftError] = useState("");
-  const [modelGroupCreatedId, setModelGroupCreatedId] = useState<string>();
+  // 「点击添加」即时落库:同步 ref 挡住连点,避免基于同一配置快照重复建组。
+  const addingGroupRef = useRef(false);
 
   const modelGroups = draftConfig.modelGroups ?? [];
 
-  // 当前激活编辑器:临时 key → 内存草稿;正式组 id → 配置里的实时对象。
+  // 当前激活编辑器:配置里的实时对象(无单独的编辑草稿)。
   const groupDraft = useMemo<ModelGroupDraftState>(() => {
     if (!activeKey) {
       return {};
     }
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      return temporaryDraft ? { draft: temporaryDraft, editId: undefined } : {};
-    }
     const group = modelGroups.find((item) => item.id === activeKey);
     return group ? { draft: group, editId: activeKey } : {};
-  }, [activeKey, modelGroups, temporaryDraft]);
+  }, [activeKey, modelGroups]);
 
-  function openAddModelGroup() {
-    setGroupDraftError("");
-    setTemporaryDraft((current) => current ?? createModelGroupDraft());
-    setActiveKey(TEMPORARY_MODEL_GROUP_KEY);
-  }
-
-  function selectTemporaryModelGroup() {
-    if (!temporaryDraft) {
-      return;
+  /** 新增聚合模型(20261129_02):立即生成默认名与稳定 id、空目标落库,
+   *  成功后打开该组供用户添加目标;失败由 persistConfig 回滚并报错。 */
+  async function addModelGroup(): Promise<boolean> {
+    if (addingGroupRef.current) {
+      return false;
     }
-    setGroupDraftError("");
-    setActiveKey(TEMPORARY_MODEL_GROUP_KEY);
+    addingGroupRef.current = true;
+    try {
+      const name = nextNumberedName(
+        modelGroups.map((group) => group.name),
+        t("New model group")
+      );
+      const group = createModelGroup(name);
+      const next = buildConfigUpdate((config) => {
+        const groups = normalizeModelGroups(config.modelGroups);
+        groups.push(group);
+        config.modelGroups = groups;
+        return config;
+      });
+      setConfigDraft(next);
+      const saved = await persistConfig(next, setActionError);
+      if (saved) {
+        setActiveKey(group.id);
+      }
+      return saved;
+    } finally {
+      addingGroupRef.current = false;
+    }
   }
 
   function openEditModelGroup(groupId: string) {
@@ -80,7 +91,7 @@ export function useModelGroupsState({
   }
 
   /** 打开编辑即迁移到「顺序即优先级」语义(2026-09-26 目标行重设计):按旧
-   *  priority 升序稳定排序后重新序列化,迁移后配置顺序 = 实际优先序,面板
+   * priority 升序稳定排序后重新序列化,迁移后配置顺序 = 实际优先序,面板
    *  展示/拖拽才不撒谎。幂等:无差异不落库,重复点击行不重复写。 */
   function migrateGroupTargetsOnOpen(groupId: string) {
     const current = modelGroups.find((item) => item.id === groupId);
@@ -103,26 +114,9 @@ export function useModelGroupsState({
     void persistConfig(next, setGroupDraftError);
   }
 
-  function closeModelGroupDraft() {
-    // 临时条目:取消 = 丢弃草稿;正式组:仅取消激活(变更已即时落库)。
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      setTemporaryDraft(undefined);
-    }
-    setActiveKey(undefined);
-    setGroupDraftError("");
-  }
-
-  function mutateTemporaryDraft(mutator: (draft: ModelGroupConfig) => ModelGroupConfig) {
-    setTemporaryDraft((current) => (current ? mutator(current) : current));
-    setGroupDraftError("");
-  }
-
   /** 编辑既有组:直接写正式配置并即时落库(错误进面板错误区)。 */
   function mutateFormalGroup(mutator: (group: ModelGroupConfig) => void) {
-    if (!activeKey || activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      return;
-    }
-    if (!modelGroups.some((item) => item.id === activeKey)) {
+    if (!activeKey || !modelGroups.some((item) => item.id === activeKey)) {
       return;
     }
     const groupId = activeKey;
@@ -144,10 +138,6 @@ export function useModelGroupsState({
 
   function updateModelGroupDraft(patch: Partial<ModelGroupConfig>) {
     if (!activeKey) {
-      return;
-    }
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      mutateTemporaryDraft((draft) => ({ ...draft, ...patch }));
       return;
     }
     // 正式组名称:校验通过才落库(空名/斜杠/重名会让归一化丢组或破坏解析)。
@@ -178,15 +168,6 @@ export function useModelGroupsState({
     if (!activeKey) {
       return;
     }
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      mutateTemporaryDraft((draft) => ({
-        ...draft,
-        targets: draft.targets.map((target, position) =>
-          position === index ? { ...target, ...patch } : target
-        )
-      }));
-      return;
-    }
     mutateFormalGroup((group) => {
       if (group.targets[index]) {
         group.targets[index] = { ...group.targets[index], ...patch };
@@ -199,14 +180,6 @@ export function useModelGroupsState({
       return;
     }
     const target = { model, providerId };
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      mutateTemporaryDraft((draft) =>
-        isDuplicateModelGroupTarget(draft, target)
-          ? draft
-          : { ...draft, targets: [...draft.targets, target] }
-      );
-      return;
-    }
     mutateFormalGroup((group) => {
       if (!isDuplicateModelGroupTarget(group, target)) {
         group.targets = [...group.targets, target];
@@ -219,20 +192,14 @@ export function useModelGroupsState({
     if (!activeKey) {
       return;
     }
-    const appendMissing = (targets: ModelGroupConfig["targets"]) => {
+    mutateFormalGroup((group) => {
+      const targets = [...group.targets];
       for (const pair of pairs) {
         if (!targets.some((item) => item.providerId === pair.providerId && item.model.trim().toLowerCase() === pair.model.trim().toLowerCase())) {
           targets.push({ model: pair.model, providerId: pair.providerId });
         }
       }
-      return targets;
-    };
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      mutateTemporaryDraft((draft) => ({ ...draft, targets: appendMissing([...draft.targets]) }));
-      return;
-    }
-    mutateFormalGroup((group) => {
-      group.targets = appendMissing([...group.targets]);
+      group.targets = targets;
     });
   }
 
@@ -240,78 +207,20 @@ export function useModelGroupsState({
     if (!activeKey) {
       return;
     }
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      mutateTemporaryDraft((draft) => ({
-        ...draft,
-        targets: draft.targets.filter((_, position) => position !== index)
-      }));
-      return;
-    }
     mutateFormalGroup((group) => {
       group.targets = group.targets.filter((_, position) => position !== index);
     });
   }
 
-  /** 目标行拖拽排序(2026-09-26):整序替换,顺序即优先级(正式组落库前由
-   *  mutateFormalGroup 统一序列化,临时草稿在 submit 时序列化)。 */
+  /** 目标行拖拽排序(2026-09-26):整序替换,顺序即优先级(落库前由
+   *  mutateFormalGroup 统一序列化)。 */
   function reorderModelGroupTargets(next: ModelGroupConfig["targets"]) {
     if (!activeKey) {
-      return;
-    }
-    if (activeKey === TEMPORARY_MODEL_GROUP_KEY) {
-      mutateTemporaryDraft((draft) => ({ ...draft, targets: next }));
       return;
     }
     mutateFormalGroup((group) => {
       group.targets = next;
     });
-  }
-
-  /** 仅用于临时条目:校验后写入正式配置,草稿迁移为正式编辑上下文。 */
-  async function submitModelGroupDraft(): Promise<boolean> {
-    const draft = temporaryDraft;
-    if (!draft || activeKey !== TEMPORARY_MODEL_GROUP_KEY) {
-      return false;
-    }
-    const name = draft.name.trim();
-    if (!name) {
-      setGroupDraftError(t("Enter a name."));
-      return false;
-    }
-    if (name.includes("/")) {
-      // `Provider/model` 是显式选择器语法,聚合名带斜杠会破坏解析优先级。
-      setGroupDraftError(t("Name cannot contain a slash."));
-      return false;
-    }
-    if (draft.targets.length === 0) {
-      setGroupDraftError(t("Add at least one target model."));
-      return false;
-    }
-    if (modelGroupNameConflict(name, modelGroups, draft.id)) {
-      setGroupDraftError(t("Model group name already exists."));
-      return false;
-    }
-    const next = buildConfigUpdate((config) => {
-      const groups = normalizeModelGroups(config.modelGroups);
-      groups.push({
-        ...draft,
-        name,
-        // 顺序即优先级:临时草稿转正时按列表序序列化目标。
-        targets: serializeTargetsByOrder(draft.targets, draft.strategy)
-      });
-      config.modelGroups = groups;
-      return config;
-    });
-    setConfigDraft(next);
-    if (await persistConfig(next, setGroupDraftError)) {
-      setTemporaryDraft(undefined);
-      // 草稿转正:激活键切到正式组 id,侧栏行同步从「添加聚合模型」变为
-      // 正式条目,编辑上下文保持不中断。
-      setActiveKey(draft.id);
-      setModelGroupCreatedId(draft.id);
-      return true;
-    }
-    return false;
   }
 
   function setModelGroupEnabled(groupId: string, enabled: boolean) {
@@ -355,22 +264,15 @@ export function useModelGroupsState({
   return {
     modelGroups,
     groupDraft,
-    temporaryModelGroupDraft: temporaryDraft,
     groupDraftError,
-    setGroupDraftError,
-    modelGroupCreatedId,
-    setModelGroupCreatedId,
-    openAddModelGroup,
-    selectTemporaryModelGroup,
+    addModelGroup,
     openEditModelGroup,
-    closeModelGroupDraft,
     updateModelGroupDraft,
     updateModelGroupTarget,
     addModelGroupTarget,
     addModelGroupTargetsForModelName,
     removeModelGroupTarget,
     reorderModelGroupTargets,
-    submitModelGroupDraft,
     setModelGroupEnabled,
     reorderModelGroups,
     removeModelGroup

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, CircleAlert, Copy, KeyRound, Pencil, Plus, Power, Search, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, Copy, KeyRound, Pencil, Plus, Power, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -10,14 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, hasBridge } from "@/lib/api";
-import { useCostFormatter } from "../shared/cost-display";
 import {
   AddApiKeyDraft, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, apiKeyExpirationOptions, ApiKeyExpirationPreset,
   apiKeyExpirationStatus, ApiKeyLimitDraftRow, ApiKeyLimitMetric, apiKeyLimitMetricOptions, ApiKeyListItem, apiKeyMatchesQuery,
   copyTextToClipboard, createApiKeyLimitDraftRow, disclosureSpringTransition, EndpointInfoRow, Field,
-  formatApiKeyExpiration, formatCompactTokenCount, formatQuotaWindowDuration, gatewayBaseUrlFromEndpoint, limitWindowOptions,
-  LimitWindowPreset, loopbackEndpointFromStatus, quotaWindowOptions, quotaWindowPresetFromMs, QuotaWindowChoice, relativeTimeUnitLabel,
+  formatApiKeyExpiration, formatQuotaUsageDisplay, formatQuotaWindowDuration, gatewayBaseUrlFromEndpoint, limitWindowLabel, limitWindowOptions,
+  LimitWindowPreset, loopbackEndpointFromStatus, quotaWindowOptions, QuotaWindowChoice, relativeTimeUnitLabel,
   relativeTimeValue, SelectControl, translateOptions,
+  useAppNumberLocale,
   useAppText
 } from "../shared/index";
 import type { ApiKeyCostCurrency } from "../shared/types";
@@ -85,8 +85,33 @@ export function ApiKeysView({
   const [deleteTarget, setDeleteTarget] = useState<ApiKeyListItem>();
   const [lastUsed, setLastUsed] = useState<Record<string, string>>({});
   // 额度「已用」(20261129_01):按各密钥统计窗口的实际累计;旧后端无此
-  // RPC 时 degrade 成只显示限额。
+  // RPC 时 degrade 成只显示限额。20261129_02:表头提供手动刷新按钮。
   const [quotaUsage, setQuotaUsage] = useState<Record<string, ApiKeyQuotaUsageEntry>>({});
+  const [quotaLoading, setQuotaLoading] = useState(false);
+  const quotaRequestId = useRef(0);
+
+  const loadQuotaUsage = useCallback(async (showLoading = false) => {
+    if (!hasBridge()) {
+      return;
+    }
+    const requestId = quotaRequestId.current + 1;
+    quotaRequestId.current = requestId;
+    if (showLoading) {
+      setQuotaLoading(true);
+    }
+    try {
+      const map = await api.getApiKeyQuotaUsage?.();
+      if (quotaRequestId.current === requestId && map) {
+        setQuotaUsage(map);
+      }
+    } catch {
+      // 读失败静默保留旧值(后端会 warn);已用侧按无数据展示。
+    } finally {
+      if (quotaRequestId.current === requestId) {
+        setQuotaLoading(false);
+      }
+    }
+  }, []);
   const normalizedQuery = query.trim().toLowerCase();
   const visibleApiKeys = useMemo(
     () => apiKeys.filter((apiKey) => apiKeyMatchesQuery(apiKey, normalizedQuery) && matchesStatusFilter(apiKey, statusFilter)),
@@ -125,19 +150,16 @@ export function ApiKeysView({
         }
       })
       .catch(() => undefined);
-    // 额度「已用」(20261129_01)与 last used 同节奏拉取;读失败静默保留
-    // 旧值(列表退化为只显示限额,后端会 warn)。
-    void api.getApiKeyQuotaUsage?.()
-      .then((map) => {
-        if (!cancelled && map) {
-          setQuotaUsage(map);
-        }
-      })
-      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [apiKeys.length]);
+
+  // 额度「已用」:进入页面/密钥增删时自动拉取;之后由表头刷新按钮手动更新
+  // (20261129_02 用户选择 —— 不做实时轮询)。
+  useEffect(() => {
+    void loadQuotaUsage();
+  }, [apiKeys.length, loadQuotaUsage]);
 
   async function copyApiKey(apiKey: ApiKeyListItem) {
     await copyTextToClipboard(apiKey.keyValue);
@@ -215,7 +237,20 @@ export function ApiKeysView({
                   <div className="truncate text-center">{t("Name")}</div>
                   <div className="truncate text-center">{t("Status")}</div>
                   <div className="truncate text-center">{t("Secret")}</div>
-                  <div className="truncate text-center">{t("Quota")}</div>
+                  <div className="flex items-center justify-center gap-1 truncate">
+                    <span className="truncate">{t("Quota")}</span>
+                    <Button
+                      aria-label={t("Refresh quota usage")}
+                      className="h-6 w-6 shrink-0 p-0"
+                      disabled={quotaLoading}
+                      onClick={() => void loadQuotaUsage(true)}
+                      title={t("Refresh quota usage")}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <RefreshCw className={cn("h-3.5 w-3.5", quotaLoading && "animate-spin")} />
+                    </Button>
+                  </div>
                   <div className="truncate text-center">{t("Models")}</div>
                   <div className="truncate text-center">{t("Created")}</div>
                   <div className="truncate text-center">{t("Last used")}</div>
@@ -258,7 +293,7 @@ export function ApiKeysView({
                           </Button>
                         </div>
                       </div>
-                      <QuotaCell limits={apiKey.limits} usage={quotaUsage[apiKey.key.id]} />
+                      <QuotaCell limits={apiKey.limits} usage={quotaUsage[apiKey.key.id]} usdCnyRate={config.cost.usdCnyRate} />
                       <ModelsCell models={apiKey.models} />
                       <CreatedAtCell value={apiKey.createdAt} />
                       <LastUsedCell value={lastUsed[apiKey.key.id]} />
@@ -305,61 +340,41 @@ export function ApiKeysView({
   );
 }
 
-function quotaWindowLabelKey(limits: ApiKeyLimitConfig): string {
-  // 「总共」窗口(20261129_01):quotaLifetime,不限时间、持久累计
-  if (limits.quotaLifetime) return "All time";
-  const preset = quotaWindowPresetFromMs(limits.quotaWindowMs);
-  if (preset) return `per ${preset}`;
-  const custom = formatQuotaWindowDuration(limits.quotaWindowMs);
-  return custom ? `per ${custom}` : "per day";
-}
-
-/** 金额限额的录入币种文本(¥100 / $10;不换算展示币种,保持录入语义) */
-function quotaCostLabel(limits: ApiKeyLimitConfig): string {
-  return `${limits.maxCostCurrency === "USD" ? "$" : "¥"}${limits.maxCost}`;
-}
-
-function QuotaCell({ limits, usage }: { limits?: ApiKeyLimitConfig; usage?: ApiKeyQuotaUsageEntry }) {
+/** 额度列(20261129_02):「已用 / 总额度」并列 + 窗口标签。
+ *  Token 与金额各一行;金额已用按限额录入币种换算(同币对照);无 RPC
+ *  数据时已用侧显示「—」。三行都用紧凑行高以适配 46px 行高。 */
+function QuotaCell({
+  limits,
+  usage,
+  usdCnyRate
+}: {
+  limits?: ApiKeyLimitConfig;
+  usage?: ApiKeyQuotaUsageEntry;
+  usdCnyRate: number;
+}) {
   const t = useAppText();
-  const { format: formatCost } = useCostFormatter();
+  const locale = useAppNumberLocale();
   if (!limits?.maxTokens && !limits?.maxCost) {
     return <div className="min-w-0 truncate text-center text-data text-muted-foreground">{t("Unlimited")}</div>;
   }
-  const windowLabel = quotaWindowLabelKey(limits);
-  const titleParts: string[] = [];
-  if (limits.maxTokens) {
-    titleParts.push(`${formatCompactTokenCount(limits.maxTokens)} ${t("tokens")}`);
-  }
-  if (limits.maxCost) {
-    titleParts.push(quotaCostLabel(limits));
-  }
-  titleParts.push(t(windowLabel));
-  // 「已用」行:同窗口的实际累计(RPC getApiKeyQuotaUsage);旧后端/读失败
-  // 无数据 → 只显示限额。
-  const usedParts: string[] = [];
-  if (usage && limits.maxTokens) {
-    usedParts.push(`${formatCompactTokenCount(usage.totalTokens)} ${t("tokens")}`);
-  }
-  if (usage && limits.maxCost) {
-    usedParts.push(formatCost(usage.costUsd));
-  }
+  const windowLabel = t(limits.quotaLifetime ? "All time" : limitWindowLabel(limits.quotaWindowMs));
+  const display = formatQuotaUsageDisplay(limits, usage, usdCnyRate, locale);
+  const title = [
+    display.tokens ? `${display.tokens} ${t("tokens")}` : "",
+    display.cost ?? "",
+    windowLabel
+  ].filter(Boolean).join(" · ");
   return (
-    <div className="flex min-w-0 flex-col items-center justify-center gap-0.5">
-      <Badge title={titleParts.join(" ")} variant="outline">
-        {limits.maxTokens ? (
-          <>
-            <span className="font-semibold">{formatCompactTokenCount(limits.maxTokens)}</span>
-            <span className="text-muted-foreground">{t("tokens")}</span>
-          </>
-        ) : null}
-        {limits.maxCost ? <span className="font-semibold">{quotaCostLabel(limits)}</span> : null}
-        <span className="text-muted-foreground">{t(windowLabel)}</span>
-      </Badge>
-      {usedParts.length ? (
-        <div className="max-w-full truncate px-1 text-caption leading-none text-muted-foreground" title={usedParts.join(" · ")}>
-          {t("Used")} {usedParts.join(" · ")}
+    <div className="flex min-w-0 flex-col items-center justify-center gap-0.5" title={title}>
+      {display.tokens ? (
+        <div className="max-w-full truncate text-caption font-semibold leading-none">
+          {display.tokens} <span className="font-normal text-muted-foreground">{t("tokens")}</span>
         </div>
       ) : null}
+      {display.cost ? (
+        <div className="max-w-full truncate text-caption font-semibold leading-none">{display.cost}</div>
+      ) : null}
+      <div className="max-w-full truncate text-micro leading-none text-muted-foreground/80">{windowLabel}</div>
     </div>
   );
 }

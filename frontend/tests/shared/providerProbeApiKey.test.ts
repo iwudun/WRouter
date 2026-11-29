@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GatewayProviderConfig } from "@/contracts/app";
-import { providerProbeApiKey, providerProbeApiKeyFromDraft } from "@/pages/home/shared/providers";
+import { providerProbeApiKey } from "@/pages/home/shared/providers";
 
 /**
  * 2026-10-11 根因修复重写:探测密钥解析必须与网关选号同序。
@@ -101,32 +101,5 @@ describe("providerProbeApiKey(探测生效密钥,与网关同序)", () => {
     expect(providerProbeApiKey(makeProvider({ accounts: [{ id: "a", enabled: false, api_key: "sk-off" }] }))).toBe("");
     expect(providerProbeApiKey(makeProvider({}))).toBe("");
     expect(providerProbeApiKey(undefined)).toBe("");
-  });
-});
-
-describe("providerProbeApiKeyFromDraft(草稿态同语义)", () => {
-  it("草稿密钥列表优先,单密钥手输仅作无池回落", () => {
-    expect(providerProbeApiKeyFromDraft({
-      accounts: [{ id: "a", enabled: true, api_key: "sk-draft" }],
-      apiKey: "sk-legacy",
-      credentialStrategy: "first"
-    })).toBe("sk-draft");
-    expect(providerProbeApiKeyFromDraft({
-      accounts: [],
-      apiKey: "sk-legacy",
-      credentialStrategy: "first"
-    })).toBe("sk-legacy");
-  });
-
-  it("草稿固定模式沿用 pinned 记忆", () => {
-    expect(providerProbeApiKeyFromDraft({
-      accounts: [
-        { id: "a", enabled: false, api_key: "sk-off" },
-        { id: "b", enabled: true, api_key: "sk-live" }
-      ],
-      apiKey: "",
-      credentialStrategy: "first",
-      pinnedAccountId: "b"
-    })).toBe("sk-live");
   });
 });

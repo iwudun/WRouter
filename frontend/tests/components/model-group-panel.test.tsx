@@ -36,15 +36,12 @@ function makeProps(draft: ModelGroupConfig = makeDraft()) {
     draft,
     error: "",
     groups: [draft],
-    isEdit: true,
     onChange: vi.fn(),
-    onClose: vi.fn(),
     onDelete: vi.fn(),
     onQuickAdd: vi.fn(),
     onAddTarget: vi.fn(),
     onRemoveTarget: vi.fn(),
     onReorderTargets: vi.fn(),
-    onSubmit: vi.fn(async () => true),
     onToggleEnabled: vi.fn(),
     onUpdateTarget: vi.fn(),
     providers
@@ -264,67 +261,21 @@ describe("ModelGroupPanel 编辑模式(即时落库)", () => {
     expect(props.onChange).not.toHaveBeenCalled();
   });
 
-  it("shows the delete button only in edit mode", async () => {
-    const editProps = makeProps();
-    mountPanel(editProps);
+  it("always shows the delete button (only editing exists now)", async () => {
+    mountPanel(makeProps());
     await waitFor(() => {
       expect(container!.querySelector('button[aria-label="Delete model group"]')).toBeDefined();
     });
-    root!.unmount();
-    container!.remove();
-    const addProps = makeProps(makeDraft({ id: "new" }));
-    addProps.isEdit = false;
-    mountPanel(addProps);
-    await waitFor(() => {
-      expect(container!.querySelector('input[aria-label="Group name"]')).toBeDefined();
-    });
-    expect(container!.querySelector('button[aria-label="Delete model group"]')).toBeNull();
   });
 });
 
-describe("ModelGroupPanel 新建模式(草稿,对齐添加供应商)", () => {
-  function makeAddProps() {
-    const props = makeProps(makeDraft({ id: "new", name: "" }));
-    props.isEdit = false;
-    return props;
-  }
-
-  it("标题为添加聚合模型,头部 = 取消/添加/叉号,无启停与删除", async () => {
-    mountPanel(makeAddProps());
+describe("ModelGroupPanel 空目标组(点击添加即建的组)", () => {
+  it("renders the empty target hint and keeps the editor controls", async () => {
+    mountPanel(makeProps(makeDraft({ targets: [] })));
     await waitFor(() => {
-      expect(queryByText("Add model group")).toBeDefined();
-      expect(findButton("Cancel")).toBeDefined();
-      expect(findButton("Add")).toBeDefined();
-      expect(container!.querySelector('button[aria-label="Close dialog"]')).toBeDefined();
+      expect(queryByText("No target models yet")).toBeDefined();
+      expect(container!.querySelector('button[aria-label="Delete model group"]')).toBeDefined();
+      expect(container!.querySelector('div[aria-label="Status"]')).toBeTruthy();
     });
-    expect(container!.querySelector('div[aria-label="Status"]')).toBeNull();
-    expect(container!.querySelector('button[aria-label="Delete model group"]')).toBeNull();
-  });
-
-  it("添加按钮触发 onSubmit,取消/叉号触发 onClose", async () => {
-    const props = makeAddProps();
-    mountPanel(props);
-    const add = await waitFor(() => {
-      const button = findButton("Add");
-      expect(button).toBeDefined();
-      return button!;
-    });
-    fireEvent.click(add);
-    await waitFor(() => expect(props.onSubmit).toHaveBeenCalledTimes(1));
-    fireEvent.click(container!.querySelector('button[aria-label="Close dialog"]')!);
-    expect(props.onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(findButton("Cancel")!);
-    expect(props.onClose).toHaveBeenCalledTimes(2);
-  });
-
-  it("新建模式名称逐键同步进草稿", async () => {
-    const props = makeAddProps();
-    mountPanel(props);
-    await waitFor(() => {
-      expect(container!.querySelector('input[aria-label="Group name"]')).toBeDefined();
-    });
-    const nameInput = container!.querySelector<HTMLInputElement>('input[aria-label="Group name"]')!;
-    fireEvent.change(nameInput, { target: { value: "agg" } });
-    expect(props.onChange).toHaveBeenCalledWith({ name: "agg" });
   });
 });

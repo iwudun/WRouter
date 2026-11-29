@@ -56,6 +56,33 @@ export function uniqueStrings(values: string[]): string[] {
   return result;
 }
 
+/** 新增条目的默认命名(20261129_02):`base` + 递增编号。
+ *
+ * 在现有名字里匹配「base + 可选空格 + 纯数字」,取最大编号 +1 —— 删除中间
+ * 条目后不回收空号,避免刚删掉的默认名立刻复活。base 末尾是 CJK 时编号
+ * 直接拼接(中文习惯「新增供应商1」),否则空格分隔(「New provider 1」)。 */
+export function nextNumberedName(names: Iterable<string>, base: string): string {
+  const trimmedBase = base.trim();
+  if (!trimmedBase) {
+    return "";
+  }
+  const separator = /[\u3400-\u9fff]$/.test(trimmedBase) ? "" : " ";
+  const prefix = `${trimmedBase}${separator}`;
+  const prefixKey = prefix.toLowerCase();
+  let max = 0;
+  for (const raw of names) {
+    const name = raw.trim().toLowerCase();
+    if (!name.startsWith(prefixKey)) {
+      continue;
+    }
+    const suffix = name.slice(prefixKey.length);
+    if (/^\d+$/.test(suffix)) {
+      max = Math.max(max, Number(suffix));
+    }
+  }
+  return `${prefix}${max + 1}`;
+}
+
 export function isMacPlatform(platform: string): boolean {
   const normalized = platform.toLowerCase();
   return normalized === "darwin" || normalized.includes("mac");

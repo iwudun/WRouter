@@ -8,6 +8,7 @@ import {
   createApiKeyDraft,
   createApiKeyEditDraft,
   formatApiKeyQuota,
+  formatQuotaUsageDisplay,
   normalizeApiKeyLimits
 } from "@/pages/home/shared/api-keys";
 
@@ -120,5 +121,38 @@ describe("formatApiKeyQuota 文案", () => {
     expect(formatApiKeyQuota({ maxCost: 10, maxCostCurrency: "USD", quotaWindowMs: 86_400_000 })).toBe("$10 per day");
     expect(formatApiKeyQuota({ maxTokens: 1000, quotaWindowMs: 86_400_000 })).toBe("1K tokens per day");
     expect(formatApiKeyQuota(undefined)).toBe("Unlimited");
+  });
+});
+
+describe("formatQuotaUsageDisplay(已用 / 总额度)", () => {
+  it("Token 与金额都按限额录入币种对照;CNY 已用按汇率换算", () => {
+    const display = formatQuotaUsageDisplay(
+      { maxCost: 10, maxCostCurrency: "CNY", maxTokens: 10_000 },
+      { costUsd: 0.5, totalTokens: 3000 },
+      7.2
+    );
+    expect(display.tokens).toBe("3K / 10K");
+    // 0.5 USD × 7.2 = ¥3.60,与 ¥10 同币。
+    expect(display.cost).toBe("¥3.60 / ¥10");
+  });
+
+  it("USD 限额直接显示美元,不按展示币种换算", () => {
+    const display = formatQuotaUsageDisplay(
+      { maxCost: 0.2, maxCostCurrency: "USD" },
+      { costUsd: 0.135, totalTokens: 0 },
+      7.2
+    );
+    expect(display.tokens).toBeUndefined();
+    expect(display.cost).toBe("$0.14 / $0.2");
+  });
+
+  it("无 RPC 数据(旧后端/读失败)时已用侧显示 —", () => {
+    const display = formatQuotaUsageDisplay({ maxCost: 10, maxTokens: 5000 }, undefined, 7.2);
+    expect(display.tokens).toBe("— / 5K");
+    expect(display.cost).toBe("— / ¥10");
+  });
+
+  it("无额度配置时不产生任何行", () => {
+    expect(formatQuotaUsageDisplay(undefined, { costUsd: 1, totalTokens: 1 }, 7.2)).toEqual({});
   });
 });

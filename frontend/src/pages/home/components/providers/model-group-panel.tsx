@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Blend, Box, GripVertical, LoaderCircle, Plus, Trash2, TriangleAlert, Wand2, X } from "lucide-react";
+import { Blend, Box, GripVertical, Plus, Trash2, TriangleAlert, Wand2, X } from "lucide-react";
 import { Reorder, useDragControls } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { GatewayProviderConfig } from "@/contracts/app";
 import {
-  AnimatedIconSwap, Field, FieldLabelHint, ModelGroupConfig, ModelGroupStrategy, ModelGroupTarget, SelectControl,
+  Field, FieldLabelHint, ModelGroupConfig, ModelGroupStrategy, ModelGroupTarget, SelectControl,
   distinctProviderModelNames, isModelGroupEnabled, isModelGroupStrategy,
   modelGroupNameConflict, modelGroupTargetWeight, providersServingModel,
   useAppText
@@ -17,11 +17,9 @@ import {
 import { EnabledToggle } from "./provider-detail-panel";
 
 // 20260905_04 M6:聚合模型编辑面板(providers 页右侧)。
-// 2026-09-26 临时条目二轮:两种交互模型 ——
-//   新建(isEdit=false):对齐「添加供应商」面板 —— 标题「添加聚合模型」,
-//     右上角 取消/添加/叉号,草稿模式,点「添加」才落库;
-//   编辑(isEdit=true):对齐供应商详情页 —— 右上角 启用/已禁用 + 删除,
-//     无保存/取消按钮,名称失焦提交、目标/策略等变更即时落库。
+// 20261129_02:新建改为「点击添加即落库」—— 面板只保留编辑语义(右上角
+// 启用/已禁用 + 删除,无保存/取消按钮;名称失焦提交、目标/策略等变更
+// 即时落库);空目标的新组也直接可编辑。
 // 2026-09-26 三轮(目标行重设计):
 //   名称 = 只读「WRouter」前缀框 + "/" + 可输入聚合名(调用名即 WRouter/<名>);
 //   章节为「路由策略」「路由模型列表」;目标行单行化 = 拖拽手柄 + 供应商 +
@@ -244,15 +242,12 @@ export function ModelGroupPanel({
   draft,
   error,
   groups,
-  isEdit,
   onChange,
-  onClose,
   onDelete,
   onQuickAdd,
   onAddTarget,
   onRemoveTarget,
   onReorderTargets,
-  onSubmit,
   onToggleEnabled,
   onUpdateTarget,
   providers
@@ -260,23 +255,18 @@ export function ModelGroupPanel({
   draft: ModelGroupConfig;
   error: string;
   groups: ModelGroupConfig[];
-  /** true = 编辑既有组(显示删除);false = 新建。 */
-  isEdit: boolean;
   onChange: (patch: Partial<ModelGroupConfig>) => void;
-  onClose: () => void;
   onDelete: () => void;
   onQuickAdd: (pairs: Array<{ model: string; providerId: string }>) => void;
   onAddTarget: (providerId: string, model: string) => void;
   onRemoveTarget: (index: number) => void;
   /** 拖拽排序整序提交(拖拽期间只在本地顺序态实时重排,pointerup 收口)。 */
   onReorderTargets: (next: ModelGroupTarget[]) => void;
-  onSubmit: () => Promise<boolean>;
   onToggleEnabled: (enabled: boolean) => void;
   onUpdateTarget: (index: number, patch: Partial<ModelGroupTarget>) => void;
   providers: GatewayProviderConfig[];
 }) {
   const t = useAppText();
-  const [busy, setBusy] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickModel, setQuickModel] = useState("");
   // 快捷添加勾选集:默认全选提供该模型的供应商,用户可只勾选部分添加。
@@ -287,9 +277,9 @@ export function ModelGroupPanel({
   // 拖拽期间本地顺序态(对齐侧栏拖拽:配置零写入,pointerup 一次性提交)。
   const [targetOrder, setTargetOrder] = useState<ModelGroupTarget[]>();
   const [draggingTarget, setDraggingTarget] = useState<ModelGroupTarget>();
-  // 名称本地态:新建模式逐键同步进草稿;编辑模式失焦/回车才提交(即时落库)。
-  // 实体切换(draft.id 变化)在渲染期同步 —— 不放进 effect,避免测试/并发
-  // 环境下挂载 effect 推迟执行把未提交输入复位。
+  // 名称本地态:失焦/回车才提交(即时落库)。实体切换(draft.id 变化)在
+  // 渲染期同步 —— 不放进 effect,避免测试/并发环境下挂载 effect 推迟执行
+  // 把未提交输入复位。
   const [nameDraft, setNameDraft] = useState(draft.name);
   const [nameDraftOwnerId, setNameDraftOwnerId] = useState(draft.id);
   if (nameDraftOwnerId !== draft.id) {
@@ -298,7 +288,6 @@ export function ModelGroupPanel({
   }
 
   useEffect(() => {
-    setBusy(false);
     setQuickAddOpen(false);
     setQuickModel("");
     setQuickSelected(new Set());
@@ -452,21 +441,9 @@ export function ModelGroupPanel({
     setQuickAddOpen(false);
   }
 
-  async function submit() {
-    if (busy) {
-      return;
-    }
-    setBusy(true);
-    try {
-      await onSubmit();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** 编辑模式:名称失焦/回车提交(hook 侧校验,非法名不落库)。 */
+  /** 名称失焦/回车提交(hook 侧校验,非法名不落库)。 */
   function commitName() {
-    if (!isEdit || nameDraft === draft.name) {
+    if (nameDraft === draft.name) {
       return;
     }
     onChange({ name: nameDraft });
@@ -485,55 +462,28 @@ export function ModelGroupPanel({
             </span>
             <span className="truncate text-body-lg font-semibold">
               {/* 对外调用名即 wrouter/<聚合名>(大小写不敏感):标题直接展示统一调用前缀。 */}
-              {isEdit ? (draft.name.trim() ? `WRouter/${draft.name}` : t("Model group")) : t("Add model group")}
+              {draft.name.trim() ? `WRouter/${draft.name}` : t("Model group")}
             </span>
             <Badge className="shrink-0" variant="secondary">{t("Aggregate model")}</Badge>
           </div>
-          {isEdit ? (
-            <>
-              <EnabledToggle
-                ariaLabel="Status"
-                disableTitle="Disable"
-                enabled={isModelGroupEnabled(draft)}
-                enableTitle="Enable"
-                onToggle={() => onToggleEnabled(!isModelGroupEnabled(draft))}
-              />
-              <Button
-                aria-label={t("Delete model group")}
-                className="bg-muted/50 text-foreground/85 hover:bg-destructive/20 hover:text-destructive"
-                onClick={onDelete}
-                size="iconSm"
-                title={t("Delete model group")}
-                type="button"
-                variant="ghost"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button className="h-7 px-2 text-caption" disabled={busy} onClick={onClose} type="button" variant="outline">
-                {t("Cancel")}
-              </Button>
-              <Button className="h-7 px-2 text-caption" disabled={busy} onClick={() => void submit()} type="button">
-                <AnimatedIconSwap iconKey={busy ? "loading" : "idle"}>
-                  {busy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
-                </AnimatedIconSwap>
-                {t("Add")}
-              </Button>
-              <Button
-                aria-label={t("Close dialog")}
-                disabled={busy}
-                onClick={onClose}
-                size="iconSm"
-                title={t("Close")}
-                type="button"
-                variant="ghost"
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </>
-          )}
+          <EnabledToggle
+            ariaLabel="Status"
+            disableTitle="Disable"
+            enabled={isModelGroupEnabled(draft)}
+            enableTitle="Enable"
+            onToggle={() => onToggleEnabled(!isModelGroupEnabled(draft))}
+          />
+          <Button
+            aria-label={t("Delete model group")}
+            className="bg-muted/50 text-foreground/85 hover:bg-destructive/20 hover:text-destructive"
+            onClick={onDelete}
+            size="iconSm"
+            title={t("Delete model group")}
+            type="button"
+            variant="ghost"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
         </div>
       </div>
 
@@ -569,11 +519,7 @@ export function ModelGroupPanel({
                 className="min-w-0 flex-1"
                 onBlur={commitName}
                 onChange={(event) => {
-                  const value = event.target.value;
-                  setNameDraft(value);
-                  if (!isEdit) {
-                    onChange({ name: value });
-                  }
+                  setNameDraft(event.target.value);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {

@@ -42,7 +42,11 @@ function normalizeTarget(raw: unknown): ModelGroupTarget | undefined {
   return target;
 }
 
-/** 与后端 parse_model_groups 同口径:非法项跳过、名称小写去重首见胜出。 */
+/** 与后端 parse_model_groups 同口径:非法项跳过、名称小写去重首见胜出。
+ *
+ * 20261129_02:**空 targets 的组保留** —— 「点击添加」即落库的新聚合模型在
+ * 用户选目标之前就是空组;后端配置层原样往返,只有运行期路由编译会跳过
+ * 空组(不可调用但不报错)。早期在这里丢组会让新条目下一秒就消失。 */
 export function normalizeModelGroups(raw: unknown): ModelGroupConfig[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -61,9 +65,6 @@ export function normalizeModelGroups(raw: unknown): ModelGroupConfig[] {
     const targets = Array.isArray(value.targets)
       ? value.targets.map(normalizeTarget).filter((target): target is ModelGroupTarget => Boolean(target))
       : [];
-    if (targets.length === 0) {
-      continue;
-    }
     const key = name.toLowerCase();
     if (seen.has(key)) {
       continue;
@@ -86,11 +87,13 @@ export function createModelGroupId(): string {
   return `mg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function createModelGroupDraft(): ModelGroupConfig {
+/** 「点击添加」即建的空聚合组(20261129_02):目标在面板里逐个加入并即时
+ *  落库;空组本身可持久化,运行期跳过。 */
+export function createModelGroup(name: string): ModelGroupConfig {
   return {
     enabled: true,
     id: createModelGroupId(),
-    name: "",
+    name,
     strategy: "first",
     targets: []
   };

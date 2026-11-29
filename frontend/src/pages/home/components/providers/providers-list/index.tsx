@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, Reorder } from "motion/react";
-import { Blend, Box, CircleAlert, Layers3, Plus, Search, Server, Trash2, X } from "lucide-react";
+import { CircleAlert, Layers3, Plus, Search, Server, Trash2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { GatewayProviderConfig, ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
 import {
-  AddProviderDraft, GatewayProviderProtocol, GatewayProviderProbeResult, ModelGroupConfig,
+  GatewayProviderProtocol, ModelGroupConfig,
   ProviderConnectivityCheckReport, ProviderCredentialConfig, ProviderKeyMode,
   ProviderClientFingerprintOverride, ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
   ProxyUpstreamConfig, fetchProviderModelsForProvider, globalProxySummary,
@@ -15,11 +15,10 @@ import {
   resolvedProxyIconMode, useAppText,
 } from "../../../shared/index";
 import { ProviderDetailPanel } from "../provider-detail-panel";
-import { ProviderDraftPanel } from "../provider-draft-panel";
 import { ModelFormDialog, type ModelFormFields } from "../provider-model-form";
 import { ModelGroupPanel } from "../model-group-panel";
 import {
-  ModelGroupListRow, ProviderListRow, SidebarSectionHeader, TemporaryListRow,
+  ModelGroupListRow, ProviderListRow,
   type ModelGroupDraftView,
 } from "./rows";
 
@@ -27,41 +26,39 @@ export { providerListRowEqual } from "./rows";
 export type { ModelGroupDraftView } from "./rows";
 
 // 20261107_01 W5-6:侧栏行与比较函数移入 `rows.tsx`,本文件只保留视图骨架。
+// 20261129_02:供应商/聚合模型改为页面顶部 Tab 分区;新增即落库(默认名
+// 「新增供应商N」/「新增聚合模型N」),草稿态与临时行整体删除。
+
+type ProvidersTab = "providers" | "groups";
 
 export function ProvidersView({
-  addModel, addModels, addProvider, checkProviderConnectivity, closeProviderDraft, draft, notify, onCheckProviderDraft,
-  onUpdateProviderDraft, providerTemporary, providers, providerConnectivityLoading, providerConnectivityProbe, providerCreatedIndex,
-  providerDraftError, removeModel, removeProvider, onReorderProviders, onReorderModelGroups,
-  setProviderBaseUrl, setProviderCreatedIndex, setProviderCredentialMode,
+  addModel, addModels, addModelGroup, addProvider, checkProviderConnectivity, notify,
+  providers, providerCreatedIndex, setProviderCreatedIndex,
+  removeModel, removeProvider, onReorderProviders, onReorderModelGroups,
+  setProviderBaseUrl,
+  setProviderCredentialMode,
   setProviderClientFingerprint,
   setProviderHeaders,
   setProviderUrlMode,
   setProviderEnabled, setProviderFixedKey, migrateProviderLegacyKey, setProviderAccounts,
-  setProviderProtocol, setProviderProxy, setProviderName, submitProviderDraft, updateModel, canSubmitProvider,
+  setProviderProtocol, setProviderProxy, setProviderName, updateModel,
   onOpenProxySettings, proxyPresets, proxyUpstream, usdCnyRate,
-  modelGroups, modelGroupDraft, temporaryModelGroupDraft, modelGroupError, modelGroupCreatedId, setModelGroupCreatedId,
-  openAddModelGroup, selectTemporaryModelGroup, openEditModelGroup,
-  closeModelGroupDraft, submitModelGroupDraft, updateModelGroupDraft, updateModelGroupTarget, addModelGroupTarget,
+  modelGroups, modelGroupDraft, modelGroupError,
+  openEditModelGroup, updateModelGroupDraft, updateModelGroupTarget, addModelGroupTarget,
   addModelGroupTargetsForModelName, removeModelGroupTarget, reorderModelGroupTargets,
   setModelGroupEnabled, removeModelGroup
 }: {
   addModel: (providerIndex: number, name: string, fields: ModelFormFields) => void;
   /** 20261017_01:批量添加(获取模型面板多选),单次落库。 */
   addModels: (providerIndex: number, names: string[], fields: ModelFormFields) => void;
-  addProvider: () => void;
-  canSubmitProvider: boolean;
+  /** 20261129_02:点击添加即创建并落库空目标聚合组,成功后自动打开编辑。 */
+  addModelGroup: () => Promise<boolean>;
+  /** 20261129_02:点击添加即创建并落库供应商(默认名 + 唯一 id + 占位 URL)。 */
+  addProvider: () => Promise<boolean>;
   checkProviderConnectivity: (providerIndex: number, models?: string[]) => Promise<ProviderConnectivityCheckReport>;
-  closeProviderDraft: () => void;
-  draft: AddProviderDraft;
   notify: (message: string) => void;
-  onCheckProviderDraft: (models?: string[]) => Promise<ProviderConnectivityCheckReport>;
-  onUpdateProviderDraft: (patch: Partial<AddProviderDraft>, resetProbe?: boolean) => void;
-  providerTemporary: boolean;
   providers: Array<{ provider: GatewayProviderConfig; index: number }>;
-  providerConnectivityLoading: boolean;
-  providerConnectivityProbe?: GatewayProviderProbeResult;
   providerCreatedIndex?: number;
-  providerDraftError: string;
   removeModel: (providerIndex: number, model: string) => void;
   removeProvider: (index: number) => void;
   /** 侧栏供应商拖拽排序(2026-09-13):拖完一次性提交整序。 */
@@ -92,20 +89,12 @@ export function ProvidersView({
   /** 全局汇率(模型弹窗币种切换换算;20261126_01)。 */
   usdCnyRate: number;
   proxyUpstream: ProxyUpstreamConfig;
-  submitProviderDraft: () => Promise<boolean>;
   updateModel: (providerIndex: number, model: string, patch: ModelFormFields & { name?: string }) => void;
   // ---- 聚合模型(20260905_04 M6)----
   modelGroups: ModelGroupConfig[];
   modelGroupDraft: ModelGroupDraftView;
-  temporaryModelGroupDraft?: ModelGroupConfig;
   modelGroupError: string;
-  modelGroupCreatedId?: string;
-  setModelGroupCreatedId: (id: string | undefined) => void;
-  openAddModelGroup: () => void;
-  selectTemporaryModelGroup: () => void;
   openEditModelGroup: (groupId: string) => void;
-  closeModelGroupDraft: () => void;
-  submitModelGroupDraft: () => Promise<boolean>;
   updateModelGroupDraft: (patch: Partial<ModelGroupConfig>) => void;
   updateModelGroupTarget: (index: number, patch: Partial<ModelGroupConfig["targets"][number]>) => void;
   addModelGroupTarget: (providerId: string, model: string) => void;
@@ -119,10 +108,11 @@ export function ProvidersView({
   removeModelGroup: (groupId: string) => Promise<boolean>;
 }) {
   const t = useAppText();
+  const [activeTab, setActiveTab] = useState<ProvidersTab>("providers");
   const [query, setQuery] = useState("");
-  const [selection, setSelection] = useState<
-    { kind: "group-new" } | { groupId: string; kind: "group" } | { kind: "provider-new" } | { index: number; kind: "provider" } | undefined
-  >(undefined);
+  // 供应商选中按 index(列表重排后保持同一供应商);聚合模型的选中态由
+  // hook 的 editId(当前打开的组)直接表达,不再维护第二份 selection。
+  const [selectedProvider, setSelectedProvider] = useState<number>();
   const [addModelOpen, setAddModelOpen] = useState(false);
   const [groupDeleteId, setGroupDeleteId] = useState<string>();
   const normalizedQuery = query.trim().toLowerCase();
@@ -134,10 +124,6 @@ export function ProvidersView({
   const [groupOrder, setGroupOrder] = useState<ModelGroupConfig[]>();
   const [draggingGroup, setDraggingGroup] = useState<ModelGroupConfig>();
   const queryActive = normalizedQuery !== "";
-  const temporaryProviderVisible = providerTemporary
-    && (!normalizedQuery || t("Add provider").toLowerCase().includes(normalizedQuery));
-  const temporaryGroupVisible = Boolean(temporaryModelGroupDraft)
-    && (!normalizedQuery || t("Add model group").toLowerCase().includes(normalizedQuery));
   const providerItems = useMemo(() => providers.map(({ provider }) => provider), [providers]);
   const providerList = providerOrder ?? providerItems;
   const groupList = groupOrder ?? modelGroups;
@@ -175,11 +161,11 @@ export function ProvidersView({
       return;
     }
     // 选中是 index 基:重排后把选中指向同一供应商的新位置。
-    if (selection?.kind === "provider") {
-      const current = providers[selection.index]?.provider;
+    if (selectedProvider !== undefined) {
+      const current = providers[selectedProvider]?.provider;
       const newIndex = next.indexOf(current);
-      if (current && newIndex >= 0 && newIndex !== selection.index) {
-        setSelection({ index: newIndex, kind: "provider" });
+      if (current && newIndex >= 0 && newIndex !== selectedProvider) {
+        setSelectedProvider(newIndex);
       }
     }
     onReorderProviders(next);
@@ -219,80 +205,26 @@ export function ProvidersView({
     };
     // 依赖随每次实时重排变化:重挂监听保证闭包拿到最新顺序(对齐 API 密钥列表)。
   }, [draggingProvider, draggingGroup, providerOrder, groupOrder]);
-  // Auto-select the first provider when the list changes and the current
-  // selection is gone (e.g. after a delete) or never set.
+  // 列表变化后清掉失效选中(删除/过滤);列表非空且未选中时自动选第一个。
   useEffect(() => {
-    if (providers.length === 0) {
-      setSelection((current) => {
-        if (current === undefined && providerTemporary) {
-          return { kind: "provider-new" };
-        }
-        return current?.kind === "provider" && !providerTemporary ? undefined : current;
-      });
-      return;
-    }
-    setSelection((current) => {
-      if (current === undefined) {
-        return providerTemporary ? { kind: "provider-new" } : { index: 0, kind: "provider" };
+    setSelectedProvider((current) => {
+      if (providers.length === 0) {
+        return undefined;
       }
-      if (current.kind === "provider" && !providers[current.index]) {
-        return { index: 0, kind: "provider" };
-      }
-      if (current.kind === "provider-new" && !providerTemporary) {
-        return { index: 0, kind: "provider" };
-      }
-      return current;
+      return current === undefined || !providers[current] ? 0 : current;
     });
-  }, [providerTemporary, providers]);
+  }, [providers]);
 
-  // 供应商新增草稿关闭后清掉临时选中;正式条目点击不会触碰草稿。
-  useEffect(() => {
-    if (!providerTemporary && selection?.kind === "provider-new") {
-      setSelection(providers.length > 0 ? { index: 0, kind: "provider" } : undefined);
-    }
-  }, [providerTemporary, providers.length, selection]);
-
-  // 组被删除/新建取消后清掉失效选中。
-  useEffect(() => {
-    setSelection((current) => {
-      if (current?.kind === "group" && !modelGroups.some((group) => group.id === current.groupId)) {
-        return providers.length > 0 ? { index: 0, kind: "provider" } : undefined;
-      }
-      if (current?.kind === "group" && (!modelGroupDraft.draft || modelGroupDraft.editId !== current.groupId)) {
-        return providers.length > 0 ? { index: 0, kind: "provider" } : undefined;
-      }
-      if (current?.kind === "group-new" && !temporaryModelGroupDraft && !modelGroupCreatedId) {
-        return providers.length > 0 ? { index: 0, kind: "provider" } : undefined;
-      }
-      return current;
-    });
-  }, [modelGroupCreatedId, modelGroupDraft.draft, modelGroupDraft.editId, modelGroups, providers.length, temporaryModelGroupDraft]);
-
-  // Select a newly created provider right after a draft submit succeeds.
+  // 新增供应商保存成功后选中新条目。
   useEffect(() => {
     if (providerCreatedIndex === undefined) {
       return;
     }
-    setSelection({ index: providerCreatedIndex, kind: "provider" });
+    setSelectedProvider(providerCreatedIndex);
     setProviderCreatedIndex(undefined);
   }, [providerCreatedIndex, setProviderCreatedIndex]);
 
-  // 保存成功后的新聚合模型从临时行切换为正式行。
-  useEffect(() => {
-    if (!modelGroupCreatedId) {
-      return;
-    }
-    setSelection({ groupId: modelGroupCreatedId, kind: "group" });
-    setModelGroupCreatedId(undefined);
-  }, [modelGroupCreatedId, setModelGroupCreatedId]);
-
-  const selected =
-    selection?.kind === "provider" && providers[selection.index]
-      ? providers[selection.index]
-      : undefined;
-  const showProviderDraft = providerTemporary && selection?.kind === "provider-new";
-  const showGroupPanel = Boolean(modelGroupDraft.draft) && selection?.kind === "group";
-  const showGroupNewPanel = Boolean(modelGroupDraft.draft) && selection?.kind === "group-new";
+  const selected = selectedProvider !== undefined ? providers[selectedProvider] : undefined;
   const groupDeleteItem = modelGroups.find((group) => group.id === groupDeleteId);
 
   const [editTarget, setEditTarget] = useState<{
@@ -332,10 +264,10 @@ export function ProvidersView({
   }
 
   function saveAddModel(name: string, fields: ModelFormFields) {
-    if (selection?.kind !== "provider") {
+    if (selectedProvider === undefined) {
       return;
     }
-    addModel(selection.index, name, fields);
+    addModel(selectedProvider, name, fields);
     notify(`${t("Added")} ${name}`);
     setAddModelOpen(false);
   }
@@ -343,21 +275,20 @@ export function ProvidersView({
   // 批量获取添加(20261017_01):addModels 单次落库;面板已禁选既有模型,
   // hook 内仍按跳过语义兜底。
   function saveAddManyModels(names: string[], fields: ModelFormFields) {
-    if (selection?.kind !== "provider") {
+    if (selectedProvider === undefined) {
       return;
     }
-    addModels(selection.index, names, fields);
+    addModels(selectedProvider, names, fields);
     notify(`${t("Added")} ${names.length}`);
     setAddModelOpen(false);
   }
 
-  // 获取回调:仅正式供应商条目提供(聚合/草稿视图不显示入口);结果翻译
-  // 成面板契约(ok=false / 桥缺失 → throw,走 inline 红字)。
+  // 获取回调:结果翻译成面板契约(ok=false / 桥缺失 → throw,走 inline 红字)。
   async function fetchProviderModels() {
-    if (selection?.kind !== "provider") {
+    if (selectedProvider === undefined) {
       throw new Error("Failed to fetch models.");
     }
-    const result = await fetchProviderModelsForProvider(providers[selection.index].provider);
+    const result = await fetchProviderModelsForProvider(providers[selectedProvider].provider);
     if (!result?.ok) {
       throw new Error(result?.message || "Failed to fetch models.");
     }
@@ -374,275 +305,287 @@ export function ProvidersView({
     setGroupDeleteId(undefined);
   }
 
+  /** 页面顶部 Tab:切换时清空搜索(两个列表的过滤语义不同),并确保
+   *  聚合模型页有可编辑的组时自动打开第一个。 */
+  function selectTab(next: ProvidersTab) {
+    if (next === activeTab) {
+      return;
+    }
+    setActiveTab(next);
+    setQuery("");
+    if (next === "groups" && !modelGroupDraft.draft && modelGroups.length > 0) {
+      openEditModelGroup(modelGroups[0].id);
+    }
+  }
+
+  async function handleAdd() {
+    setQuery("");
+    if (activeTab === "providers") {
+      await addProvider();
+    } else {
+      await addModelGroup();
+    }
+  }
+
+  const addLabel = activeTab === "providers" ? t("Add provider") : t("Add model group");
+  const searchLabel = activeTab === "providers" ? t("Search providers and models") : t("Search model groups");
+
+  const tabButtonClass = (active: boolean) =>
+    `rounded-md px-2 py-1.5 text-caption font-semibold transition-colors ${
+      active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+    }`;
+
   return (
-    // 20261104_01:恢复卡片壳 —— 此前为「透出背景」整页摊在页面底色上
-    // (无边框、无卡片底色),现在 master-detail 回到有边框的卡片容器里;
-    // 左右两栏之间仍用 1px 分隔线分区。
-    <motion.div
-      animate={{ opacity: 1 }}
-      className="flex h-full min-h-0 min-w-0 overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-card"
-      data-module="providers-card"
-      initial={{ opacity: 0 }}
-      transition={{ duration: 0.15 }}
-    >
-      <div className="flex w-[280px] min-w-0 shrink-0 flex-col border-r border-border/60">
-        <div className="flex h-12 shrink-0 items-center border-b border-border/60 px-3">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 z-[1] h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              aria-label={t("Search providers and models")}
-              className="pl-8"
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("Search providers and models")}
-              value={query}
-            />
-          </div>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          <SidebarSectionHeader
-            addLabel={t("Add provider")}
-            icon={Server}
-            onAdd={() => {
-              addProvider();
-              setSelection({ kind: "provider-new" });
-            }}
-            title={t("Providers")}
-          />
-          {providers.length === 0 && !providerTemporary ? (
-            <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center">
-              <Server className="mx-auto mb-2 h-7 w-7 text-muted-foreground/40" />
-              <div className="text-body text-muted-foreground">{t("No providers configured")}</div>
-              <div className="mt-1 text-caption text-muted-foreground/60">{t("Click Add to create one")}</div>
-            </div>
-          ) : null}
-          {providers.length > 0 && visibleProviders.length === 0 && !temporaryProviderVisible ? (
-            <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center text-body text-muted-foreground">{t("No matching providers and models")}</div>
-          ) : null}
-          {visibleProviders.length > 0 ? (
-            <Reorder.Group
-              axis="y"
-              as="div"
-              className="space-y-0.5"
-              onReorder={setProviderOrder}
-              values={providerList}
-            >
-              {visibleProviders.map(({ provider, index }) => {
-                // 生效覆盖:预设已被删时归一为 undefined(= 跟随全局默认),
-                // 与后端 ProviderProxyOverride::from_value 同口径。
-                const override = providerProxyOverride(provider, proxyPresets);
-                // 2026-09-13:跟随全局默认也显示图标 —— 解析默认策略的出口形态
-                // (预设缺失按直连);摘要文案同步展开默认策略,用户不用猜。
-                const summary = providerProxySummary(override, proxyPresets, t);
-                return (
-                  <ProviderListRow
-                    dragging={draggingProvider === provider}
-                    index={index}
-                    key={provider.id || provider.name || `provider-${index}`}
-                    modelCount={provider.models?.length ?? 0}
-                    provider={provider}
-                    proxyLabel={
-                      override
-                        ? summary
-                        : `${summary} · ${globalProxySummary(proxyUpstream, proxyPresets, t)}`
-                    }
-                    proxyOverride={resolvedProxyIconMode(override, proxyUpstream, proxyPresets)}
-                    selected={selection?.kind === "provider" && selection.index === index}
-                    showDragHandle={!queryActive}
-                    onDragStart={() => setDraggingProvider(provider)}
-                    onSelect={(selectedIndex) => {
-                      setSelection({ index: selectedIndex, kind: "provider" });
-                    }}
-                  />
-                );
-              })}
-            </Reorder.Group>
-          ) : null}
-          {/* 临时「添加供应商」条目固定在列表最下方,不参与拖拽排序。 */}
-          {temporaryProviderVisible ? (
-            <TemporaryListRow
-              className="mt-0.5"
-              icon={Box}
-              name={t("Add provider")}
-              selected={selection?.kind === "provider-new"}
-              onSelect={() => {
-                addProvider();
-                setSelection({ kind: "provider-new" });
-              }}
-            />
-          ) : null}
-
-          {/* 聚合模型区块(20260905_04 M6;2026-09-07 章节头与新增按钮同供应商样式) */}
-          <SidebarSectionHeader
-            addLabel={t("Add model group")}
-            className="mt-3 border-t border-border/60 pt-2"
-            icon={Layers3}
-            onAdd={() => {
-              openAddModelGroup();
-              setSelection({ kind: "group-new" });
-            }}
-            title={t("Model groups")}
-          />
-          {modelGroups.length === 0 && !temporaryModelGroupDraft ? (
-            <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-6 text-center">
-              <Layers3 className="mx-auto mb-2 h-6 w-6 text-muted-foreground/40" />
-              <div className="text-body text-muted-foreground">{t("No model groups configured")}</div>
-              <div className="mt-1 text-caption text-muted-foreground/60">
-                {t("Combine models from multiple providers behind one callable name.")}
-              </div>
-              <Button className="mt-3" onClick={() => { openAddModelGroup(); setSelection({ kind: "group-new" }); }} size="sm" type="button" variant="ghost">
-                <Plus className="h-3.5 w-3.5" />
-                {t("Add model group")}
-              </Button>
-            </div>
-          ) : null}
-          {modelGroups.length > 0 && visibleGroups.length === 0 && !temporaryGroupVisible ? (
-            <div className="px-2 py-2 text-caption text-muted-foreground/70">{t("No matching model groups")}</div>
-          ) : null}
-          <Reorder.Group
-            axis="y"
-            as="div"
-            className="space-y-0.5"
-            onReorder={setGroupOrder}
-            values={groupList}
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
+      {/* 20261129_02:页面顶部「供应商 / 聚合模型」分区 Tab。 */}
+      <div
+        aria-label={t("Model management sections")}
+        className="grid w-[240px] shrink-0 grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted p-1"
+        role="tablist"
+      >
+        {(["providers", "groups"] as const).map((tab) => (
+          <button
+            aria-controls="providers-tabpanel"
+            aria-selected={activeTab === tab}
+            className={tabButtonClass(activeTab === tab)}
+            id={`providers-tab-${tab}`}
+            key={tab}
+            onClick={() => selectTab(tab)}
+            role="tab"
+            type="button"
           >
-            {visibleGroups.map((group) => (
-              <ModelGroupListRow
-                dragging={draggingGroup === group}
-                group={group}
-                key={group.id}
-                selected={selection?.kind === "group" && selection.groupId === group.id}
-                showDragHandle={!queryActive}
-                onDragStart={() => setDraggingGroup(group)}
-                onSelect={() => {
-                  setSelection({ groupId: group.id, kind: "group" });
-                  openEditModelGroup(group.id);
-                }}
-                onToggleEnabled={(enabled) => setModelGroupEnabled(group.id, enabled)}
+            {tab === "providers" ? t("Providers") : t("Model groups")}
+          </button>
+        ))}
+      </div>
+
+      {/* 20261104_01:恢复卡片壳 —— 此前为「透出背景」整页摊在页面底色上
+          (无边框、无卡片底色),现在 master-detail 回到有边框的卡片容器里;
+          左右两栏之间仍用 1px 分隔线分区。 */}
+      <motion.div
+        animate={{ opacity: 1 }}
+        aria-labelledby={`providers-tab-${activeTab}`}
+        className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-card"
+        data-module="providers-card"
+        id="providers-tabpanel"
+        initial={{ opacity: 0 }}
+        role="tabpanel"
+        transition={{ duration: 0.15 }}
+      >
+        <div className="flex w-[280px] min-w-0 shrink-0 flex-col border-r border-border/60">
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 z-[1] h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                aria-label={searchLabel}
+                className="pl-8"
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={searchLabel}
+                value={query}
               />
-            ))}
-          </Reorder.Group>
-          {/* 临时「添加聚合模型」条目固定在列表最下方,不参与拖拽排序。 */}
-          {temporaryGroupVisible ? (
-            <TemporaryListRow
-              className="mt-0.5"
-              icon={Blend}
-              name={t("Add model group")}
-              selected={selection?.kind === "group-new"}
-              onSelect={() => {
-                selectTemporaryModelGroup();
-                setSelection({ kind: "group-new" });
-              }}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      <div className="min-w-0 flex-1">
-        {showProviderDraft ? (
-          <ProviderDraftPanel
-            canSubmit={canSubmitProvider}
-            connectivityLoading={providerConnectivityLoading}
-            connectivityProbe={providerConnectivityProbe}
-            draft={draft}
-            error={providerDraftError}
-            notify={notify}
-            onCheck={onCheckProviderDraft}
-            onChange={onUpdateProviderDraft}
-            onClose={closeProviderDraft}
-            onOpenProxySettings={onOpenProxySettings}
-            onSubmit={submitProviderDraft}
-            proxyPresets={proxyPresets}
-            usdCnyRate={usdCnyRate}
-          />
-        ) : modelGroupDraft.draft && (showGroupPanel || showGroupNewPanel) ? (
-          <ModelGroupPanel
-            draft={modelGroupDraft.draft}
-            error={modelGroupError}
-            groups={modelGroups}
-            isEdit={modelGroupDraft.editId !== undefined}
-            onChange={updateModelGroupDraft}
-            onClose={closeModelGroupDraft}
-            onDelete={() => modelGroupDraft.editId && setGroupDeleteId(modelGroupDraft.editId)}
-            onAddTarget={addModelGroupTarget}
-            onReorderTargets={reorderModelGroupTargets}
-            onQuickAdd={addModelGroupTargetsForModelName}
-            onRemoveTarget={removeModelGroupTarget}
-            onSubmit={submitModelGroupDraft}
-            onToggleEnabled={(enabled) => {
-              // 启停是草稿字段:随「保存」一起提交(与名称/策略/目标一致),
-              // 不做即时落库,避免与草稿双写。
-              updateModelGroupDraft({ enabled });
-            }}
-            onUpdateTarget={updateModelGroupTarget}
-            providers={providers.map(({ provider }) => provider)}
-          />
-        ) : selected ? (
-          <ProviderDetailPanel
-            addModel={openAddModel}
-            checkProviderConnectivity={checkProviderConnectivity}
-            index={selected.index}
-            notify={notify}
-            onEditModel={openEditModel}
-            onOpenProxySettings={onOpenProxySettings}
-            provider={selected.provider}
-            providers={providers}
-            removeModel={removeModel}
-            removeProvider={removeProvider}
-            setProviderBaseUrl={setProviderBaseUrl}
-            setProviderUrlMode={setProviderUrlMode}
-            setProviderClientFingerprint={setProviderClientFingerprint}
-            setProviderHeaders={setProviderHeaders}
-            setProviderCredentialMode={setProviderCredentialMode}
-            setProviderEnabled={setProviderEnabled}
-            setProviderName={setProviderName}
-            setProviderFixedKey={setProviderFixedKey}
-            migrateProviderLegacyKey={migrateProviderLegacyKey}
-            setProviderProtocol={setProviderProtocol}
-            setProviderProxy={setProviderProxy}
-            setProviderAccounts={setProviderAccounts}
-            proxyPresets={proxyPresets}
-          />
-        ) : (
-          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 px-6 text-center">
-            <Server className="h-8 w-8 text-muted-foreground/40" />
-            <div className="text-body text-muted-foreground">{t("Select a provider to view details")}</div>
+            </div>
+            <Button
+              aria-label={addLabel}
+              className="h-8 w-8 shrink-0 p-0"
+              onClick={() => void handleAdd()}
+              title={addLabel}
+              type="button"
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
           </div>
-        )}
-      </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {activeTab === "providers" ? (
+              <>
+                {providers.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center">
+                    <Server className="mx-auto mb-2 h-7 w-7 text-muted-foreground/40" />
+                    <div className="text-body text-muted-foreground">{t("No providers configured")}</div>
+                    <div className="mt-1 text-caption text-muted-foreground/60">{t("Click Add to create one")}</div>
+                  </div>
+                ) : null}
+                {providers.length > 0 && visibleProviders.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-10 text-center text-body text-muted-foreground">{t("No matching providers and models")}</div>
+                ) : null}
+                {visibleProviders.length > 0 ? (
+                  <Reorder.Group
+                    axis="y"
+                    as="div"
+                    className="space-y-0.5"
+                    onReorder={setProviderOrder}
+                    values={providerList}
+                  >
+                    {visibleProviders.map(({ provider, index }) => {
+                      // 生效覆盖:预设已被删时归一为 undefined(= 跟随全局默认),
+                      // 与后端 ProviderProxyOverride::from_value 同口径。
+                      const override = providerProxyOverride(provider, proxyPresets);
+                      // 2026-09-13:跟随全局默认也显示图标 —— 解析默认策略的出口形态
+                      // (预设缺失按直连);摘要文案同步展开默认策略,用户不用猜。
+                      const summary = providerProxySummary(override, proxyPresets, t);
+                      return (
+                        <ProviderListRow
+                          dragging={draggingProvider === provider}
+                          index={index}
+                          key={provider.id || provider.name || `provider-${index}`}
+                          modelCount={provider.models?.length ?? 0}
+                          provider={provider}
+                          proxyLabel={
+                            override
+                              ? summary
+                              : `${summary} · ${globalProxySummary(proxyUpstream, proxyPresets, t)}`
+                          }
+                          proxyOverride={resolvedProxyIconMode(override, proxyUpstream, proxyPresets)}
+                          selected={selectedProvider === index}
+                          showDragHandle={!queryActive}
+                          onDragStart={() => setDraggingProvider(provider)}
+                          onSelect={(selectedIndex) => {
+                            setSelectedProvider(selectedIndex);
+                          }}
+                        />
+                      );
+                    })}
+                  </Reorder.Group>
+                ) : null}
+              </>
+            ) : (
+              <>
+                {modelGroups.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-border bg-muted/30 px-3 py-6 text-center">
+                    <Layers3 className="mx-auto mb-2 h-6 w-6 text-muted-foreground/40" />
+                    <div className="text-body text-muted-foreground">{t("No model groups configured")}</div>
+                    <div className="mt-1 text-caption text-muted-foreground/60">
+                      {t("Combine models from multiple providers behind one callable name.")}
+                    </div>
+                    <Button className="mt-3" onClick={() => void addModelGroup()} size="sm" type="button" variant="ghost">
+                      <Plus className="h-3.5 w-3.5" />
+                      {t("Add model group")}
+                    </Button>
+                  </div>
+                ) : null}
+                {modelGroups.length > 0 && visibleGroups.length === 0 ? (
+                  <div className="px-2 py-2 text-caption text-muted-foreground/70">{t("No matching model groups")}</div>
+                ) : null}
+                <Reorder.Group
+                  axis="y"
+                  as="div"
+                  className="space-y-0.5"
+                  onReorder={setGroupOrder}
+                  values={groupList}
+                >
+                  {visibleGroups.map((group) => (
+                    <ModelGroupListRow
+                      dragging={draggingGroup === group}
+                      group={group}
+                      key={group.id}
+                      selected={modelGroupDraft.editId === group.id}
+                      showDragHandle={!queryActive}
+                      onDragStart={() => setDraggingGroup(group)}
+                      onSelect={() => {
+                        openEditModelGroup(group.id);
+                      }}
+                      onToggleEnabled={(enabled) => setModelGroupEnabled(group.id, enabled)}
+                    />
+                  ))}
+                </Reorder.Group>
+              </>
+            )}
+          </div>
+        </div>
 
-      <ModelFormDialog
-        existingModels={selected?.provider.models ?? []}
-        fetchModels={selection?.kind === "provider" ? fetchProviderModels : undefined}
-        mode="add"
-        onClose={() => setAddModelOpen(false)}
-        onSave={saveAddModel}
-        onSaveMany={saveAddManyModels}
-        open={addModelOpen}
-        usdCnyRate={usdCnyRate}
-      />
-      <ModelFormDialog
-        existingModels={selected?.provider.models ?? []}
-        mode="edit"
-        initial={editTarget ? {
-          contextWindow: editTarget.contextWindow,
-          inputTypes: editTarget.inputTypes,
-          maxOutputTokens: editTarget.maxOutputTokens,
-          name: editTarget.model,
-          price: editTarget.price
-        } : undefined}
-        onClose={closeEditModel}
-        onSave={saveEditModel}
-        open={Boolean(editTarget)}
-        usdCnyRate={usdCnyRate}
-      />
-      {groupDeleteItem ? (
-        <DeleteModelGroupDialog
-          group={groupDeleteItem}
-          onClose={() => setGroupDeleteId(undefined)}
-          onConfirm={confirmGroupDelete}
+        <div className="min-w-0 flex-1">
+          {activeTab === "providers" ? (
+            selected ? (
+              <ProviderDetailPanel
+                addModel={openAddModel}
+                checkProviderConnectivity={checkProviderConnectivity}
+                index={selected.index}
+                notify={notify}
+                onEditModel={openEditModel}
+                onOpenProxySettings={onOpenProxySettings}
+                provider={selected.provider}
+                providers={providers}
+                removeModel={removeModel}
+                removeProvider={removeProvider}
+                setProviderBaseUrl={setProviderBaseUrl}
+                setProviderUrlMode={setProviderUrlMode}
+                setProviderClientFingerprint={setProviderClientFingerprint}
+                setProviderHeaders={setProviderHeaders}
+                setProviderCredentialMode={setProviderCredentialMode}
+                setProviderEnabled={setProviderEnabled}
+                setProviderName={setProviderName}
+                setProviderFixedKey={setProviderFixedKey}
+                migrateProviderLegacyKey={migrateProviderLegacyKey}
+                setProviderProtocol={setProviderProtocol}
+                setProviderProxy={setProviderProxy}
+                setProviderAccounts={setProviderAccounts}
+                proxyPresets={proxyPresets}
+              />
+            ) : (
+              <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 px-6 text-center">
+                <Server className="h-8 w-8 text-muted-foreground/40" />
+                <div className="text-body text-muted-foreground">{t("Select a provider to view details")}</div>
+              </div>
+            )
+          ) : modelGroupDraft.draft ? (
+            <ModelGroupPanel
+              draft={modelGroupDraft.draft}
+              error={modelGroupError}
+              groups={modelGroups}
+              onChange={updateModelGroupDraft}
+              onDelete={() => modelGroupDraft.editId && setGroupDeleteId(modelGroupDraft.editId)}
+              onAddTarget={addModelGroupTarget}
+              onReorderTargets={reorderModelGroupTargets}
+              onQuickAdd={addModelGroupTargetsForModelName}
+              onRemoveTarget={removeModelGroupTarget}
+              onToggleEnabled={(enabled) => {
+                // 启停即时落库(与名称/策略/目标一致)。
+                updateModelGroupDraft({ enabled });
+              }}
+              onUpdateTarget={updateModelGroupTarget}
+              providers={providers.map(({ provider }) => provider)}
+            />
+          ) : (
+            <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 px-6 text-center">
+              <Layers3 className="h-8 w-8 text-muted-foreground/40" />
+              <div className="text-body text-muted-foreground">{t("Select a model group to view details")}</div>
+            </div>
+          )}
+        </div>
+
+        <ModelFormDialog
+          existingModels={selected?.provider.models ?? []}
+          fetchModels={selectedProvider !== undefined ? fetchProviderModels : undefined}
+          mode="add"
+          onClose={() => setAddModelOpen(false)}
+          onSave={saveAddModel}
+          onSaveMany={saveAddManyModels}
+          open={addModelOpen}
+          usdCnyRate={usdCnyRate}
         />
-      ) : null}
-    </motion.div>
+        <ModelFormDialog
+          existingModels={selected?.provider.models ?? []}
+          mode="edit"
+          initial={editTarget ? {
+            contextWindow: editTarget.contextWindow,
+            inputTypes: editTarget.inputTypes,
+            maxOutputTokens: editTarget.maxOutputTokens,
+            name: editTarget.model,
+            price: editTarget.price
+          } : undefined}
+          onClose={closeEditModel}
+          onSave={saveEditModel}
+          open={Boolean(editTarget)}
+          usdCnyRate={usdCnyRate}
+        />
+        {groupDeleteItem ? (
+          <DeleteModelGroupDialog
+            group={groupDeleteItem}
+            onClose={() => setGroupDeleteId(undefined)}
+            onConfirm={confirmGroupDelete}
+          />
+        ) : null}
+      </motion.div>
+    </div>
   );
 }
 
