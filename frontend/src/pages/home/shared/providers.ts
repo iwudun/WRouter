@@ -882,6 +882,20 @@ export function translateProbeProtocolMessage(message: string | undefined, trans
   return detail ? `HTTP ${status}: ${translate(detail)}` : `HTTP ${status}`;
 }
 
+/** 20261201:探测警告文案的翻译。后端警告是「模型名回显不一致」这一条
+ * 带占位值的句子(探测仍判可用),按模板还原成可翻译的两段。 */
+export function translateProbeWarning(warning: string | undefined | null, translate: (value: string) => string): string {
+  const trimmed = warning?.trim() ?? "";
+  if (!trimmed) {
+    return "";
+  }
+  const echoed = /^Upstream echoed model '([^']*)' instead of requested '([^']*)'\.$/.exec(trimmed);
+  if (echoed) {
+    return `${translate("Upstream echoed model")} ${echoed[1]} ${translate("instead of requested")} ${echoed[2]}`;
+  }
+  return translate(trimmed);
+}
+
 function isProbeAuthorizationMissingMessage(message: string): boolean {
   const normalized = message
     .trim()

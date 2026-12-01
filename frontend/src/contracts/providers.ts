@@ -417,6 +417,9 @@ export type GatewayProviderProbeProtocolResult = {
   supported: boolean;
   /** Token counts reported by the upstream for this probe, when present. */
   usage?: { completion_tokens?: number; prompt_tokens?: number } | null;
+  /** 20261201:探测通过但可疑时的警告(上游回显的模型名与请求不一致)。
+   *  不再翻转 `supported`,只随结果展示。 */
+  warning?: string | null;
 };
 
 export type GatewayProviderProbeResult = {

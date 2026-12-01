@@ -10,12 +10,13 @@ import {
   GatewayProviderProtocol, ModelGroupConfig,
   ProviderConnectivityCheckReport, ProviderCredentialConfig, ProviderKeyMode,
   ProviderClientFingerprintOverride, ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
-  ProxyUpstreamConfig, fetchProviderModelsForProvider, globalProxySummary,
+  ProxyUpstreamConfig, globalProxySummary,
   providerMatchesQuery, providerModelInputTypes, providerProxyOverride, providerProxySummary,
   resolvedProxyIconMode, useAppText,
 } from "../../../shared/index";
 import { ProviderDetailPanel } from "../provider-detail-panel";
-import { ModelFormDialog, type ModelFormFields } from "../provider-model-form";
+import { ModelFormDialog, createDefaultModelFields, type ModelFormFields } from "../provider-model-form";
+import type { ModelCheckRecord } from "../provider-connectivity";
 import { ModelGroupPanel } from "../model-group-panel";
 import {
   ModelGroupListRow, ProviderListRow,
@@ -115,6 +116,9 @@ export function ProvidersView({
   const [selectedProvider, setSelectedProvider] = useState<number>();
   const [addModelOpen, setAddModelOpen] = useState(false);
   const [groupDeleteId, setGroupDeleteId] = useState<string>();
+  // 20261201:人工检测结果按供应商(+模型)记在内存,供模型行「可用/不可用」
+  // 徽标使用;切换供应商/标签页不丢,重开应用清零(检测是即时动作)。
+  const [checkRecords, setCheckRecords] = useState<Record<string, Record<string, ModelCheckRecord>>>({});
   const normalizedQuery = query.trim().toLowerCase();
   // 侧栏拖拽排序(2026-09-13,API 密钥条目同款机制):拖拽期间只在本地
   // 顺序态实时重排(配置零写入),pointerup 一次性提交;搜索过滤时隐藏
@@ -272,27 +276,14 @@ export function ProvidersView({
     setAddModelOpen(false);
   }
 
-  // 批量获取添加(20261017_01):addModels 单次落库;面板已禁选既有模型,
-  // hook 内仍按跳过语义兜底。
-  function saveAddManyModels(names: string[], fields: ModelFormFields) {
+  // 20261201:「获取模型」多选直接入库(addModels 单次落库),元数据用默认值,
+  // 用户后续在「编辑模型」里补充;已存在的模型由弹窗禁选、hook 再兜底跳过。
+  function saveFetchedModels(names: string[]) {
     if (selectedProvider === undefined) {
       return;
     }
-    addModels(selectedProvider, names, fields);
+    addModels(selectedProvider, names, createDefaultModelFields());
     notify(`${t("Added")} ${names.length}`);
-    setAddModelOpen(false);
-  }
-
-  // 获取回调:结果翻译成面板契约(ok=false / 桥缺失 → throw,走 inline 红字)。
-  async function fetchProviderModels() {
-    if (selectedProvider === undefined) {
-      throw new Error("Failed to fetch models.");
-    }
-    const result = await fetchProviderModelsForProvider(providers[selectedProvider].provider);
-    if (!result?.ok) {
-      throw new Error(result?.message || "Failed to fetch models.");
-    }
-    return result.models;
   }
 
   async function confirmGroupDelete() {
@@ -340,7 +331,7 @@ export function ProvidersView({
       {/* 20261129_02:页面顶部「供应商 / 聚合模型」分区 Tab。 */}
       <div
         aria-label={t("Model management sections")}
-        className="grid w-[240px] shrink-0 grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted p-1"
+        className="mx-auto grid w-[240px] shrink-0 grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted p-1"
         role="tablist"
       >
         {(["providers", "groups"] as const).map((tab) => (
@@ -496,11 +487,20 @@ export function ProvidersView({
           {activeTab === "providers" ? (
             selected ? (
               <ProviderDetailPanel
+                addFetchedModels={saveFetchedModels}
                 addModel={openAddModel}
                 checkProviderConnectivity={checkProviderConnectivity}
+                checkRecords={checkRecords[selected.provider.id || selected.provider.name]}
                 index={selected.index}
                 notify={notify}
                 onEditModel={openEditModel}
+                onRecordCheckResults={(records) => {
+                  const key = selected.provider.id || selected.provider.name;
+                  setCheckRecords((current) => ({
+                    ...current,
+                    [key]: { ...current[key], ...records }
+                  }));
+                }}
                 onOpenProxySettings={onOpenProxySettings}
                 provider={selected.provider}
                 providers={providers}
@@ -554,11 +554,9 @@ export function ProvidersView({
 
         <ModelFormDialog
           existingModels={selected?.provider.models ?? []}
-          fetchModels={selectedProvider !== undefined ? fetchProviderModels : undefined}
           mode="add"
           onClose={() => setAddModelOpen(false)}
           onSave={saveAddModel}
-          onSaveMany={saveAddManyModels}
           open={addModelOpen}
           usdCnyRate={usdCnyRate}
         />

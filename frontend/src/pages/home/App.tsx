@@ -422,12 +422,16 @@ function AppCore() {
                   modelFingerprints: {
                     providers: draftConfig.Providers
                   },
-                  // 20261101_03:快速开始 —— 三步接入指引,应用第一页。
+                  // 20261101_03:快速开始 —— 应用第一页。
+                  // 20261201:重构为总览(网关地址/路由密钥/模型三段 Tab),
+                  // 直接消费密钥列表与供应商模型清单。
                   quickstart: {
+                    apiKeys,
                     endpoint: gatewayEndpoint,
                     onOpenApiKeys: () => setActiveView("api-keys"),
                     onOpenCallLogs: () => setActiveView("call-logs"),
                     onOpenProviders: () => setActiveView("providers"),
+                    providers: draftConfig.Providers,
                     running: gatewayStatus.state === "running"
                   },
                   usageStats: {

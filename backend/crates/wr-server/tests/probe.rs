@@ -1,6 +1,6 @@
 //! R5.3 探针引擎 + 账号快照引擎验收测试(14a §6-F)。
 //!
-//! 探针语义对 wiremock 上游逐门验证(5 重判定门/候选回退/矩阵聚合);
+//! 探针语义对 wiremock 上游逐门验证(4 重判定门 + 回显警告/候选回退/矩阵聚合);
 //! 账号快照走真实 SqliteStore + admin RPC 链路(缓存 TTL/unsupported/
 //! 连接器映射求值)。
 
@@ -172,8 +172,10 @@ async fn probe_model_rejects_missing_usage() {
     );
 }
 
+/// 2026-12-01:模型名回显不一致从「不可用」降级为警告 —— 请求本身成功
+/// (有输出、有 usage)就判可用,名称对不上只随结果返回 warning。
 #[tokio::test]
-async fn probe_model_rejects_swapped_model_echo() {
+async fn probe_model_allows_swapped_model_echo_with_warning() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(ResponseTemplate::new(200).set_body_json(chat_response(
@@ -184,10 +186,11 @@ async fn probe_model_rejects_swapped_model_echo() {
         .mount(&server)
         .await;
     let result = probe_model_protocol(&server.uri(), "", "openai", "gpt-4o", None, false, None).await;
-    assert_eq!(result["ok"], Value::Bool(false));
+    assert_eq!(result["ok"], Value::Bool(true));
+    assert_eq!(result["message"], "HTTP 200");
     assert_eq!(
-        result["message"],
-        "Model not available: Upstream echoed model 'gpt-4o-mini' instead of requested 'gpt-4o'."
+        result["warning"],
+        "Upstream echoed model 'gpt-4o-mini' instead of requested 'gpt-4o'."
     );
 }
 

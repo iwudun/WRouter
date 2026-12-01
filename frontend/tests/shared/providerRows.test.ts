@@ -83,14 +83,28 @@ describe("providerListRowEqual(侧栏行 memo)", () => {
 });
 
 describe("providerModelRowEqual(详情面板模型行 memo)", () => {
+  function makeModelRow(provider: GatewayProviderConfig, patch: Record<string, unknown> = {}) {
+    return {
+      checkMode: false,
+      checked: false,
+      index: 0,
+      model: "deepseek-chat",
+      notify: () => {},
+      onEditModel: () => {},
+      onToggleCheck: () => {},
+      provider,
+      removeModel: () => {},
+      ...patch
+    };
+  }
+
   it("同一 provider 引用且模型名不变时命中 memo", () => {
-    const provider = makeProvider();
-    const row = { index: 0, model: "deepseek-chat", notify: () => {}, onEditModel: () => {}, provider, removeModel: () => {} };
+    const row = makeModelRow(makeProvider());
     expect(providerModelRowEqual(row, { ...row, notify: () => {} })).toBe(true);
   });
 
   it("仅其他 provider 的字段变化(名称/模型集/输入类型映射)时重渲染", () => {
-    const row = { index: 0, model: "deepseek-chat", notify: () => {}, onEditModel: () => {}, provider: makeProvider(), removeModel: () => {} };
+    const row = makeModelRow(makeProvider());
     expect(providerModelRowEqual(row, { ...row, provider: makeProvider({ name: "改名" }) })).toBe(false);
     expect(providerModelRowEqual(row, { ...row, provider: makeProvider({ models: ["other"] }) })).toBe(false);
     expect(providerModelRowEqual(row, { ...row, provider: makeProvider({ modelInputTypes: { "deepseek-chat": ["image"] } }) })).toBe(false);
@@ -100,10 +114,18 @@ describe("providerModelRowEqual(详情面板模型行 memo)", () => {
   it("上下文窗口/输入类型 map 引用变化时重渲染(2026-09-10 视觉徽标)", () => {
     // 行内渲染「N K/M」与「视觉」徽标,两个 map 都在比较面上:同一次 refetch
     // 中被触碰的 map 换了引用就必须重绘,这里是引用比较语义的钉子。
-    const row = { index: 0, model: "deepseek-chat", notify: () => {}, onEditModel: () => {}, provider: makeProvider({ modelContextWindow: { "deepseek-chat": 1000000 }, modelInputTypes: { "deepseek-chat": ["image"] } }), removeModel: () => {} };
+    const row = makeModelRow(makeProvider({ modelContextWindow: { "deepseek-chat": 1000000 }, modelInputTypes: { "deepseek-chat": ["image"] } }));
     const sameMaps = { ...row, provider: row.provider };
     const refetched = { ...row, provider: makeProvider({ modelContextWindow: { "deepseek-chat": 1000000 }, modelInputTypes: { "deepseek-chat": ["image"] } }) };
     expect(providerModelRowEqual(row, sameMaps)).toBe(true);
     expect(providerModelRowEqual(row, refetched)).toBe(false);
+  });
+
+  it("检测态勾选与检测结果徽标变化时重渲染(20261201)", () => {
+    const row = makeModelRow(makeProvider());
+    expect(providerModelRowEqual(row, { ...row, checkMode: true })).toBe(false);
+    expect(providerModelRowEqual(row, { ...row, checked: true })).toBe(false);
+    const record = { checkedAt: "2026-12-01T08:00:00.000Z", supported: true };
+    expect(providerModelRowEqual(row, { ...row, checkRecord: record })).toBe(false);
   });
 });

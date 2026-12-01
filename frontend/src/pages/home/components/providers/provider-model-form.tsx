@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, ListPlus, LoaderCircle, Lock, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Lock, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,8 +13,8 @@ import { Field, useAppText } from "../../shared/index";
 // 2026-09-10: 按参考稿重排 —— 名称/上下文窗口/最大输出 Token 三个直填字段
 // + 输入类型(文本恒选锁定,勾「图片」即视觉模型)/输出类型(暂只有文本)。
 // 默认值对齐参考稿:上下文窗口 1000000、最大输出 128000。
-// 20261017_01: 新增模式内置「获取模型」——按当前表单上下文拉上游模型
-// 列表,面板内搜索/多选/批量添加;多选时表单元数据值作为批量默认值。
+// 20261201:「获取模型」入口移到模型列表标题行(见 provider-models-fetch),
+// 本表单只保留手填新增/编辑。
 
 export type ModelFormFields = {
   contextWindow?: number;
@@ -24,6 +24,13 @@ export type ModelFormFields = {
    *  = 回退输入价;分档阈值必须递增。非法条目由 canConfirm 拦截。 */
   price?: ProviderModelPrice;
 };
+
+/** 批量入库(「获取模型」多选)用的默认元数据:与手填新增表单的初值一致
+ *  (上下文窗口 1,000,000 / 最大输出 128,000 / 仅文本),用户之后可在
+ *  「编辑模型」里补充。 */
+export function createDefaultModelFields(): ModelFormFields {
+  return { contextWindow: 1000000, inputTypes: ["text"], maxOutputTokens: 128000 };
+}
 
 // 分档行的表单草稿(全字符串,空串 = 未填)。
 type PriceTierDraft = {
@@ -71,19 +78,14 @@ function convertPriceText(raw: string, from: "CNY" | "USD", to: "CNY" | "USD", r
 // model name (edit mode includes the model's own name).
 export function ModelFormDialog({
   existingModels,
-  fetchModels,
   initial,
   mode,
   onClose,
   onSave,
-  onSaveMany,
   open,
   usdCnyRate
 }: {
   existingModels: string[];
-  /** 20261017_01:「获取模型」回调(宿主按草稿/已存供应商拼装并把失败
-   *  翻译成 throw);缺省或编辑模式不显示入口。 */
-  fetchModels?: () => Promise<string[]>;
   initial?: {
     contextWindow?: number;
     inputTypes?: ProviderModelInputType[];
@@ -94,8 +96,6 @@ export function ModelFormDialog({
   mode: "add" | "edit";
   onClose: () => void;
   onSave: (name: string, fields: ModelFormFields) => void;
-  /** 批量添加(≥2 个选中):表单当前元数据值作为批量默认值。 */
-  onSaveMany?: (names: string[], fields: ModelFormFields) => void;
   open: boolean;
   /** 全局汇率(币种切换换算用;非法回退 7.2,与后端同防线)。 */
   usdCnyRate?: number;
@@ -113,11 +113,6 @@ export function ModelFormDialog({
   const [priceCacheWrite, setPriceCacheWrite] = useState("");
   const [priceTiers, setPriceTiers] = useState<PriceTierDraft[]>([]);
   const [priceTiersOpen, setPriceTiersOpen] = useState(false);
-  const [fetchedModels, setFetchedModels] = useState<string[] | undefined>(undefined);
-  const [fetchingModels, setFetchingModels] = useState(false);
-  const [fetchError, setFetchError] = useState("");
-  const [modelSearch, setModelSearch] = useState("");
-  const [selectedFetched, setSelectedFetched] = useState<string[]>([]);
 
   // Initialize the form only on the open rising edge. `initial` is a fresh
   // object literal on every parent render, so depending on it here would reset
@@ -143,11 +138,6 @@ export function ModelFormDialog({
         cacheWrite: tier.cacheWritePerMillion !== undefined ? String(tier.cacheWritePerMillion) : ""
       })));
       setPriceTiersOpen((seededPrice?.tiers ?? []).length > 0);
-      setFetchedModels(undefined);
-      setFetchingModels(false);
-      setFetchError("");
-      setModelSearch("");
-      setSelectedFetched([]);
     }
     prevOpenRef.current = open;
   }, [open]);
@@ -229,23 +219,7 @@ export function ModelFormDialog({
     price
   };
   const priceInvalid = priceDirty && (!priceValid || !priceComplete);
-  // 已存在的模型在面板里禁选(「已添加」),批量确认天然不重复、不覆盖。
-  const selectableFetched = useMemo(
-    () => (fetchedModels ?? []).filter((model) => !existingModels.includes(model)),
-    [fetchedModels, existingModels]
-  );
-  const filteredFetched = useMemo(() => {
-    const query = modelSearch.trim().toLowerCase();
-    if (!query) {
-      return fetchedModels ?? [];
-    }
-    return (fetchedModels ?? []).filter((model) => model.toLowerCase().includes(query));
-  }, [fetchedModels, modelSearch]);
-  // 面板模式按勾选集确认;手填模式维持既有单模型校验(名称 + 重名)。
-  const panelMode = fetchedModels !== undefined;
-  const canConfirm = !priceInvalid && (panelMode
-    ? selectedFetched.length > 0 && (selectedFetched.length === 1 || Boolean(onSaveMany))
-    : Boolean(trimmedName) && !duplicateName);
+  const canConfirm = !priceInvalid && Boolean(trimmedName) && !duplicateName;
 
   function toggleInputType(type: ProviderModelInputType, checked: boolean) {
     setInputTypes((current) =>
@@ -283,33 +257,7 @@ export function ModelFormDialog({
     setPriceTiers((current) => current.filter((_, i) => i !== index));
   }
 
-  async function handleFetchModels() {
-    if (!fetchModels || fetchingModels) {
-      return;
-    }
-    setFetchingModels(true);
-    setFetchError("");
-    try {
-      const models = await fetchModels();
-      setFetchedModels(models);
-      setSelectedFetched([]);
-      setModelSearch("");
-    } catch (error) {
-      setFetchError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setFetchingModels(false);
-    }
-  }
-
   function confirmSelection() {
-    if (panelMode) {
-      if (selectedFetched.length === 1) {
-        onSave(selectedFetched[0], fields);
-      } else if (selectedFetched.length > 1 && onSaveMany) {
-        onSaveMany(selectedFetched, fields);
-      }
-      return;
-    }
     onSave(trimmedName, fields);
   }
 
@@ -320,119 +268,19 @@ export function ModelFormDialog({
           <DialogTitle>{isEdit ? t("Edit model") : t("Add model")}</DialogTitle>
         </DialogHeader>
         <DialogBody className="space-y-3">
-          <Field
-            action={
-              !isEdit && fetchModels ? (
-                <Button
-                  disabled={fetchingModels}
-                  onClick={() => void handleFetchModels()}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {fetchingModels ? (
-                    <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ListPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  )}
-                  {fetchingModels ? t("Fetching models…") : t("Fetch models")}
-                </Button>
-              ) : undefined
-            }
-            label={t("Model name")}
-          >
-            {panelMode ? (
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <div className="relative min-w-0 flex-1">
-                    <Search
-                      aria-hidden="true"
-                      className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-                    />
-                    <Input
-                      className="h-8 pl-7.5"
-                      onChange={(event) => setModelSearch(event.target.value)}
-                      placeholder={t("Search models")}
-                      spellCheck={false}
-                      value={modelSearch}
-                    />
-                  </div>
-                  <Button
-                    disabled={selectableFetched.length === 0}
-                    onClick={() => setSelectedFetched(selectableFetched)}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    {t("Select all")}
-                  </Button>
-                  <Button
-                    disabled={selectedFetched.length === 0}
-                    onClick={() => setSelectedFetched([])}
-                    size="sm"
-                    type="button"
-                    variant="outline"
-                  >
-                    {t("Clear")}
-                  </Button>
-                  <Button
-                    onClick={() => { setFetchedModels(undefined); setFetchError(""); }}
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {t("Back")}
-                  </Button>
-                </div>
-                <div className="max-h-64 overflow-y-auto rounded-md border border-border bg-background">
-                  {filteredFetched.map((model) => {
-                    const added = existingModels.includes(model);
-                    const selected = selectedFetched.includes(model);
-                    return (
-                      <label
-                        className={cn(
-                          "flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-body transition-colors",
-                          added ? "opacity-60" : "hover:bg-accent",
-                          selected && !added && "bg-primary/5"
-                        )}
-                        key={model}
-                      >
-                        <Checkbox
-                          checked={selected}
-                          disabled={added}
-                          onCheckedChange={() => {
-                            setSelectedFetched((current) =>
-                              current.includes(model) ? current.filter((item) => item !== model) : [...current, model]
-                            );
-                          }}
-                        />
-                        <span className="min-w-0 flex-1 truncate font-mono text-body-lg" title={model}>{model}</span>
-                        {added ? <Badge className="shrink-0" variant="secondary">{t("Added")}</Badge> : null}
-                      </label>
-                    );
-                  })}
-                  {filteredFetched.length === 0 ? (
-                    <div className="px-2.5 py-3 text-caption text-muted-foreground">{t("No matching models")}</div>
-                  ) : null}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <Input
-                  autoFocus
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder={t("Model name")}
-                  spellCheck={false}
-                  value={name}
-                />
-                {duplicateName ? (
-                  <span className="block text-caption leading-4 text-destructive">{t("Model name already exists.")}</span>
-                ) : null}
-              </div>
-            )}
-            {fetchError ? (
-              <span className="block text-caption leading-4 text-destructive">{fetchError}</span>
-            ) : null}
+          <Field label={t("Model name")}>
+            <div className="space-y-1">
+              <Input
+                autoFocus
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t("Model name")}
+                spellCheck={false}
+                value={name}
+              />
+              {duplicateName ? (
+                <span className="block text-caption leading-4 text-destructive">{t("Model name already exists.")}</span>
+              ) : null}
+            </div>
           </Field>
           <Field label={t("Context window")}>
             <Input
@@ -628,11 +476,7 @@ export function ModelFormDialog({
             onClick={confirmSelection}
             type="button"
           >
-            {panelMode && selectedFetched.length > 1
-              ? `${t("Add model")} (${selectedFetched.length})`
-              : isEdit && !panelMode
-                ? t("Save")
-                : t("Add")}
+            {isEdit ? t("Save") : t("Add")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -46,6 +46,19 @@ fn model_echo_matches_dated_alias_but_not_sibling() {
     assert!(!model_echo_matches("", "x"));
 }
 
+/// 2026-12-01:名称回显不一致只产警告(探测仍判可用)。
+#[test]
+fn model_echo_warning_only_for_genuine_mismatch() {
+    assert_eq!(
+        model_echo_warning("gpt-4o", "gpt-4o-mini").as_deref(),
+        Some("Upstream echoed model 'gpt-4o-mini' instead of requested 'gpt-4o'.")
+    );
+    assert!(model_echo_warning("gpt-4o", "gpt-4o").is_none());
+    assert!(model_echo_warning("deepseek-v4-flash", "DeepSeek-V4-Flash-GA-260731").is_none());
+    // 上游不回显 model 字段时不产警告。
+    assert!(model_echo_warning("gpt-4o", "").is_none());
+}
+
 #[test]
 fn strip_endpoint_suffix_rules() {
     assert_eq!(

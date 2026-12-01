@@ -4,7 +4,8 @@
 //! 两个 RPC 面共用本模块:
 //! - [`check_connectivity`] ← `checkProviderConnectivity`:对每个
 //!   (candidate × protocol × model) 发一次真实 `max_tokens=256` chat
-//!   请求(与网关转发同款协议转换器),**5 重判定门**全过才判 supported;
+//!   请求(与网关转发同款协议转换器),前 4 重判定门全过才判 supported;
+//!   第 5 重(模型名回显)自 2026-12-01 起只产警告,不再判不可用;
 //! - [`probe_candidates`] ← `probeProviderCandidates`:GET
 //!   `/v1/models` 抽取模型列表,跨候选合并 capabilities 并选最优候选。
 //!
@@ -576,8 +577,21 @@ pub fn model_echo_matches(requested: &str, echoed: &str) -> bool {
     false
 }
 
+/// 模型名回显校验(2026-12-01):名称对不上不再是「不可用」判定 —— 中转
+/// /聚合网关普遍会回写自己登记的上游名。返回非空串 = 仅作警告展示。
+pub(crate) fn model_echo_warning(requested: &str, echoed: &str) -> Option<String> {
+    if echoed.is_empty() || model_echo_matches(requested, echoed) {
+        return None;
+    }
+    Some(format!(
+        "Upstream echoed model '{echoed}' instead of requested '{requested}'."
+    ))
+}
+
 /// 实探一次 chat 请求;返回
-/// `{"ok","status","endpoint","message","duration_ms","usage"}`。
+/// `{"ok","status","endpoint","message","warning","duration_ms","usage"}`。
+/// `warning` 非空表示探测通过但有可疑迹象(2026-12-01:模型名回显不一致
+/// 不再判不可用,只作为警告随结果返回)。
 /// `url_mode_full`(20261014_01):完整 URL 模式 —— 对 `base_url` 原样发
 /// 探测体,端点不做任何拼接;缺省 false 维持 base 模式启发式补全。
 /// `client_fingerprint`(20261016_03):载荷里的客户端指纹配置(添加页
@@ -797,11 +811,12 @@ pub async fn probe_model_protocol(
         error_detail =
             "Upstream did not report token usage — the model may not have been invoked.".to_owned();
     }
-    let echoed = response_model_echo(&data);
-    if ok && !echoed.is_empty() && !model_echo_matches(model, &echoed) {
-        ok = false;
-        error_detail = format!("Upstream echoed model '{echoed}' instead of requested '{model}'.");
-    }
+    // 2026-12-01:第 5 门降级 —— 名称回显不一致只记警告,不翻转 ok。
+    let warning = if ok {
+        model_echo_warning(model, &response_model_echo(&data)).unwrap_or_default()
+    } else {
+        String::new()
+    };
 
     let message = if ok {
         status_message
@@ -825,6 +840,7 @@ pub async fn probe_model_protocol(
         "status": status_value,
         "endpoint": endpoint_display,
         "message": message,
+        "warning": warning,
         "duration_ms": duration_ms(started),
         "usage": usage,
         "proxy": proxy_label,
@@ -960,6 +976,8 @@ pub async fn check_connectivity(
                     "supported": raw.get("ok").and_then(Value::as_bool).unwrap_or(false),
                     "durationMs": raw.get("duration_ms").cloned().unwrap_or(json!(0.0)),
                     "usage": raw.get("usage").cloned().unwrap_or(Value::Null),
+                    // 2026-12-01:探测通过但有可疑迹象时的警告(如模型名回显不一致)。
+                    "warning": raw.get("warning").cloned().unwrap_or(Value::Null),
                 });
                 (base_url, protocol, model, proto_result)
             }

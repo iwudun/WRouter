@@ -1,8 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, Pencil, Plus, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { Check, Copy, ListPlus, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { api, hasBridge } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
@@ -14,6 +15,7 @@ import {
   ProviderCredentialAccountStat, ProviderCredentialConfig, ProviderKeyMode,
   ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
   copyTextToClipboard,
+  fetchProviderModelsForProvider,
   formatContextWindow,
   RefreshButton, createProviderAccount, nextProviderAccountLabel,
   providerApiKey, providerBaseUrl, providerBaseUrlHintKey, providerCredentialAccounts, providerDisplayIcon, providerIsEnabled, providerFullUrlHintKey, providerKeyMode,
@@ -21,12 +23,15 @@ import {
   providerProtocolOptions,
   clientFingerprintOverrideFromSelection, clientFingerprintSelectionFromOverride,
   normalizeProviderProxy, probeProxyPayload, proxyOverrideFromSelection, proxySelectionFromOverride,
-  SelectControl, toProviderProtocol, useAppText,
+  SelectControl, toProviderProtocol, translateProbeProtocolMessage, translateProbeWarning, useAppText,
 } from "../../shared/index";
 import { ProviderPresetIcon } from "./providers-deep-link";
 import { ProviderClientFingerprintField } from "./provider-client-fingerprint-field";
-import { ProviderConnectivityCheckDialog } from "./provider-connectivity";
+import {
+  ModelCheckRecord, ProviderConnectivityResultDialog, modelCheckRecordsFromReport
+} from "./provider-connectivity";
 import { ProviderHeadersEditor } from "./provider-headers-editor";
+import { ProviderModelsFetchDialog } from "./provider-models-fetch";
 import { ProviderApiKeysSection } from "./provider-api-keys";
 import {
   ProviderAdvancedSettings,
@@ -41,10 +46,13 @@ import { ProviderSpeedTestDialog } from "./provider-speedtest";
 // 启停状态徽标。
 
 export function ProviderDetailPanel({
+  addFetchedModels,
   addModel,
   checkProviderConnectivity,
+  checkRecords,
   index,
   notify,
+  onRecordCheckResults,
   onEditModel,
   onOpenProxySettings,
   provider,
@@ -65,10 +73,15 @@ export function ProviderDetailPanel({
   setProviderAccounts,
   proxyPresets
 }: {
+  /** 「获取模型」多选确认:批量入库(默认元数据,用户后续再补充)。 */
+  addFetchedModels: (names: string[]) => void;
   addModel: () => void;
   checkProviderConnectivity: (providerIndex: number, models?: string[]) => Promise<ProviderConnectivityCheckReport>;
+  /** 本供应商各模型最近一次人工检测结果(列表徽标数据源)。 */
+  checkRecords?: Record<string, ModelCheckRecord>;
   index: number;
   notify: (message: string) => void;
+  onRecordCheckResults: (records: Record<string, ModelCheckRecord>) => void;
   onEditModel: (provider: GatewayProviderConfig, providerIndex: number, model: string) => void;
   /** 20260906_01 验收 #5:预设列表为空时跳转设置页代理分区。 */
   onOpenProxySettings: () => void;
@@ -138,8 +151,17 @@ export function ProviderDetailPanel({
   const [fingerprintDraft, setFingerprintDraft] = useState(() =>
     clientFingerprintSelectionFromOverride(provider.clientFingerprint)
   );
-  const [checkOpen, setCheckOpen] = useState(false);
+  // 20261201:检测不再弹「选模型」对话框 —— 列表原地多选,结果走弹窗;
+  // 获取模型同样是标题行按钮 + 结果弹窗。
+  const [checkMode, setCheckMode] = useState(false);
+  const [checkSelection, setCheckSelection] = useState<string[]>([]);
+  const [checkBusy, setCheckBusy] = useState(false);
+  const [checkReport, setCheckReport] = useState<ProviderConnectivityCheckReport>();
+  const [checkResultOpen, setCheckResultOpen] = useState(false);
+  const [fetchModelsOpen, setFetchModelsOpen] = useState(false);
   const [speedTestOpen, setSpeedTestOpen] = useState(false);
+  // 检测是异步的(最长 15s):期间切走供应商时,结果不能落到新面板上。
+  const activeIndexRef = useRef(index);
 
   useEffect(() => {
     setNameDraft(provider.name);
@@ -241,6 +263,76 @@ export function ProviderDetailPanel({
       ...accounts,
       !isFirstKey && keyMode === "fixed" ? { ...account, enabled: false } : account
     ]);
+  }
+
+  // 切换供应商时退出检测态并关掉两个结果弹窗;检测记录由父级按供应商存在
+  // checkRecords 里(切换回来仍能看到徽标)。
+  useEffect(() => {
+    activeIndexRef.current = index;
+    setCheckMode(false);
+    setCheckSelection([]);
+    setCheckResultOpen(false);
+    setFetchModelsOpen(false);
+  }, [index]);
+
+  /** 检测读取的是已落库的供应商配置,先把 Base URL 输入框的未保存草稿落地
+   *  (否则可能拿旧地址测出绿,而输入框里是另一个地址)。 */
+  function flushBaseUrlDraft() {
+    if (baseUrlDraft.trim() !== baseUrl) {
+      setProviderBaseUrl(index, baseUrlDraft);
+    }
+  }
+
+  function enterCheckMode() {
+    flushBaseUrlDraft();
+    setCheckSelection(provider.models);
+    setCheckReport(undefined);
+    setCheckMode(true);
+  }
+
+  function exitCheckMode() {
+    setCheckMode(false);
+    setCheckSelection([]);
+  }
+
+  function toggleCheckModel(model: string) {
+    setCheckSelection((current) =>
+      current.includes(model) ? current.filter((item) => item !== model) : [...current, model]
+    );
+  }
+
+  async function startCheck() {
+    if (checkBusy || checkSelection.length === 0) {
+      return;
+    }
+    setCheckBusy(true);
+    const requestedIndex = index;
+    try {
+      const report = await checkProviderConnectivity(requestedIndex, checkSelection);
+      // 检测期间切走了供应商:结果丢弃(新面板有自己的检测态)。
+      if (activeIndexRef.current !== requestedIndex) {
+        return;
+      }
+      setCheckReport(report);
+      setCheckResultOpen(true);
+      onRecordCheckResults(modelCheckRecordsFromReport(report, new Date().toISOString()));
+      setCheckMode(false);
+      setCheckSelection([]);
+    } finally {
+      setCheckBusy(false);
+    }
+  }
+
+  /** 获取模型用输入框里的地址(未保存也生效),失败由弹窗展示原因。 */
+  async function fetchModelsForProvider(): Promise<string[]> {
+    const result = await fetchProviderModelsForProvider({
+      ...provider,
+      api_base_url: baseUrlDraft.trim() || provider.api_base_url
+    });
+    if (!result?.ok) {
+      throw new Error(result?.message || "Failed to fetch models.");
+    }
+    return result.models;
   }
 
   // 2026-09-13 二轮:章节小标题与本页「管理与测速」按钮文字同款同大小
@@ -451,43 +543,97 @@ export function ProviderDetailPanel({
           </ProviderAdvancedSettings>
 
           <div className="pt-1">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
+            <div className="mb-1.5 flex min-w-0 items-center justify-between gap-2">
               <span className={cn("min-w-0 truncate", sectionLabelClassName)}>{t("Models list")}</span>
               <div className="flex shrink-0 items-center gap-2">
-                <Button
-                  className="h-7 gap-1 px-2 text-caption"
-                  disabled={!baseUrl.trim() || !hasUsableKey || provider.models.length === 0}
-                  onClick={() => {
-                    // The connectivity check reads the persisted provider config
-                    // (not the in-form drafts), so flush any unsaved Base URL
-                    // edits first. Otherwise the user could see a green result
-                    // for the previously saved URL while the input box shows a
-                    // different (and possibly broken) one.
-                    if (baseUrlDraft.trim() !== baseUrl) {
-                      setProviderBaseUrl(index, baseUrlDraft);
-                    }
-                    setCheckOpen(true);
-                  }}
-                  size="sm"
-                  title={t("Check Availability")}
-                  type="button"
-                  variant="outline"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  {t("Check Availability")}
-                </Button>
-                <Button
-                  aria-label={t("Add model")}
-                  className="h-7 gap-1 px-2 text-caption"
-                  onClick={addModel}
-                  size="sm"
-                  title={t("Add model")}
-                  type="button"
-                  variant="outline"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {t("Add model")}
-                </Button>
+                {checkMode ? (
+                  <>
+                    <Button
+                      className="h-7 px-2 text-caption"
+                      disabled={checkBusy || provider.models.length === 0}
+                      onClick={() => setCheckSelection(provider.models)}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      {t("Select all")}
+                    </Button>
+                    <Button
+                      className="h-7 px-2 text-caption"
+                      disabled={checkBusy || checkSelection.length === 0}
+                      onClick={() => setCheckSelection([])}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      {t("Clear all")}
+                    </Button>
+                    <Button
+                      className="h-7 gap-1 px-2 text-caption"
+                      disabled={checkBusy || checkSelection.length === 0}
+                      onClick={() => void startCheck()}
+                      size="sm"
+                      title={t("Start check")}
+                      type="button"
+                    >
+                      {checkBusy ? (
+                        <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                      )}
+                      {t("Start check")}
+                    </Button>
+                    <Button
+                      className="h-7 px-2 text-caption"
+                      disabled={checkBusy}
+                      onClick={exitCheckMode}
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                    >
+                      {t("Cancel")}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      className="h-7 gap-1 px-2 text-caption"
+                      disabled={!baseUrl.trim() || !hasUsableKey || provider.models.length === 0}
+                      onClick={enterCheckMode}
+                      size="sm"
+                      title={t("Check Availability")}
+                      type="button"
+                      variant="outline"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {t("Check Availability")}
+                    </Button>
+                    <Button
+                      className="h-7 gap-1 px-2 text-caption"
+                      disabled={!baseUrl.trim()}
+                      onClick={() => setFetchModelsOpen(true)}
+                      size="sm"
+                      title={t("Fetch models")}
+                      type="button"
+                      variant="outline"
+                    >
+                      <ListPlus className="h-3.5 w-3.5" />
+                      {t("Fetch models")}
+                    </Button>
+                    <Button
+                      aria-label={t("Add model")}
+                      className="h-7 gap-1 px-2 text-caption"
+                      onClick={addModel}
+                      size="sm"
+                      title={t("Add model")}
+                      type="button"
+                      variant="outline"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t("Add model")}
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
             {provider.models.length === 0 ? (
@@ -497,11 +643,15 @@ export function ProviderDetailPanel({
                 <div className="divide-y divide-border/50">
                   {provider.models.map((model) => (
                     <ProviderModelRow
+                      checkMode={checkMode}
+                      checked={checkSelection.includes(model)}
+                      checkRecord={checkRecords?.[model]}
                       index={index}
                       key={model}
                       model={model}
                       notify={notify}
                       onEditModel={onEditModel}
+                      onToggleCheck={() => toggleCheckModel(model)}
                       provider={provider}
                       removeModel={removeModel}
                     />
@@ -513,12 +663,24 @@ export function ProviderDetailPanel({
         </div>
       </div>
 
-      <ProviderConnectivityCheckDialog
-        models={provider.models}
-        onCheck={(models) => checkProviderConnectivity(index, models)}
-        onClose={() => setCheckOpen(false)}
-        open={checkOpen}
-        providerName={provider.name}
+      {checkReport ? (
+        <ProviderConnectivityResultDialog
+          onClose={() => setCheckResultOpen(false)}
+          open={checkResultOpen}
+          providerName={provider.name}
+          result={checkReport}
+        />
+      ) : null}
+
+      <ProviderModelsFetchDialog
+        existingModels={provider.models}
+        fetchModels={fetchModelsForProvider}
+        onAddModels={(names) => {
+          addFetchedModels(names);
+          setFetchModelsOpen(false);
+        }}
+        onClose={() => setFetchModelsOpen(false)}
+        open={fetchModelsOpen}
       />
 
       <ProviderSpeedTestDialog
@@ -551,15 +713,23 @@ export function providerModelRowEqual(
     a.provider.modelContextWindow === b.provider.modelContextWindow &&
     // 20261126_01 §7.2:价格徽标数据源(漏了改价后徽标不重渲染)。
     a.provider.modelPrices === b.provider.modelPrices &&
-    a.provider.models === b.provider.models
+    a.provider.models === b.provider.models &&
+    // 20261201:检测态勾选与「可用/不可用」徽标。
+    a.checkMode === b.checkMode &&
+    a.checked === b.checked &&
+    a.checkRecord === b.checkRecord
   );
 }
 
 type ProviderModelRowProps = {
+  checkMode: boolean;
+  checked: boolean;
+  checkRecord?: ModelCheckRecord;
   index: number;
   model: string;
   notify: (message: string) => void;
   onEditModel: (provider: GatewayProviderConfig, providerIndex: number, model: string) => void;
+  onToggleCheck: () => void;
   provider: GatewayProviderConfig;
   removeModel: (providerIndex: number, model: string) => void;
 };
@@ -593,11 +763,31 @@ function ProviderModelPriceBadge({ model, provider }: { model: string; provider:
   );
 }
 
+/** 20261201:模型行「可用/不可用」徽标 —— 悬停显示上次检测时间与结果。 */
+function ProviderModelCheckBadge({ record }: { record: ModelCheckRecord }) {
+  const t = useAppText();
+  const detail = [
+    record.supported ? t("Available") : t("Unavailable"),
+    translateProbeProtocolMessage(record.message, t),
+    translateProbeWarning(record.warning, t)
+  ].filter(Boolean).join(" · ");
+  const title = `${t("Last checked")}: ${new Date(record.checkedAt).toLocaleString()}\n${detail}`;
+  return (
+    <Badge className="shrink-0" title={title} variant={record.supported ? "success" : "warning"}>
+      {record.supported ? t("Available") : t("Unavailable")}
+    </Badge>
+  );
+}
+
 export const ProviderModelRow = memo(function ProviderModelRow({
+  checkMode,
+  checked,
+  checkRecord,
   index,
   model,
   notify,
   onEditModel,
+  onToggleCheck,
   provider,
   removeModel
 }: ProviderModelRowProps) {
@@ -619,22 +809,36 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   }
 
   return (
-    <div className="flex min-h-[46px] items-center gap-2 px-3 py-2">
+    <div
+      className={cn(
+        "flex min-h-[46px] items-center gap-2 px-3 py-2",
+        checkMode && "cursor-pointer transition-colors hover:bg-accent/40"
+      )}
+      onClick={checkMode ? onToggleCheck : undefined}
+    >
+      {checkMode ? (
+        <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
+          <Checkbox checked={checked} onCheckedChange={onToggleCheck} />
+        </span>
+      ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <span className="min-w-0 truncate font-mono text-body" title={fullName}>
           {fullName}
         </span>
-        <Button
-          aria-label={copied ? t("Copied") : `${t("Copy model name")} ${fullName}`}
-          className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
-          onClick={copyFullName}
-          size="iconSm"
-          title={copied ? t("Copied") : t("Copy model name")}
-          type="button"
-          variant="ghost"
-        >
-          {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-        </Button>
+        {!checkMode ? (
+          <Button
+            aria-label={copied ? t("Copied") : `${t("Copy model name")} ${fullName}`}
+            className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+            onClick={copyFullName}
+            size="iconSm"
+            title={copied ? t("Copied") : t("Copy model name")}
+            type="button"
+            variant="ghost"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+          </Button>
+        ) : null}
+        {checkRecord ? <ProviderModelCheckBadge record={checkRecord} /> : null}
       </div>
       {supportsVision ? (
         <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-caption font-medium leading-none text-primary">{t("Vision")}</span>
@@ -644,33 +848,35 @@ export const ProviderModelRow = memo(function ProviderModelRow({
       ) : null}
       {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}
       <ProviderModelPriceBadge model={model} provider={provider} />
-      <div className="flex shrink-0 items-center gap-0.5">
-        <Button
-          aria-label={`${t("Edit model")} ${fullName}`}
-          className="h-7 w-7 p-0"
-          onClick={() => onEditModel(provider, index, model)}
-          size="iconSm"
-          title={t("Edit model")}
-          type="button"
-          variant="ghost"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          aria-label={`${t("Remove")} ${fullName}`}
-          className="h-7 w-7 p-0 hover:bg-destructive/20 hover:text-destructive"
-          onClick={() => {
-            removeModel(index, model);
-            notify(`${t("Removed")} ${fullName}`);
-          }}
-          size="iconSm"
-          title={t("Remove model")}
-          type="button"
-          variant="ghost"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      {!checkMode ? (
+        <div className="flex shrink-0 items-center gap-0.5">
+          <Button
+            aria-label={`${t("Edit model")} ${fullName}`}
+            className="h-7 w-7 p-0"
+            onClick={() => onEditModel(provider, index, model)}
+            size="iconSm"
+            title={t("Edit model")}
+            type="button"
+            variant="ghost"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            aria-label={`${t("Remove")} ${fullName}`}
+            className="h-7 w-7 p-0 hover:bg-destructive/20 hover:text-destructive"
+            onClick={() => {
+              removeModel(index, model);
+              notify(`${t("Removed")} ${fullName}`);
+            }}
+            size="iconSm"
+            title={t("Remove model")}
+            type="button"
+            variant="ghost"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }, providerModelRowEqual);

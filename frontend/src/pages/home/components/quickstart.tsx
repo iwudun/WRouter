@@ -1,112 +1,303 @@
-// 20261101_03:快速开始页 —— 应用默认第一页。三步接入指引:
-// ①添加模型供应商 → ②创建路由密钥 → ③客户端指向网关。
-// 范式与设置页分区一致:轻卡(rounded-md border bg-card)+ 裸排行,无玻璃。
-import { type ReactNode, useRef, useState } from "react";
-import { ArrowRight, Check, Copy, KeyRound, Layers3, ScrollText } from "lucide-react";
+// 20261101_03:快速开始页 —— 应用默认第一页。
+// 20261201:重构为「总览」—— 顶部三段 Tab(获取网关地址 / 获取路由密钥 /
+// 获取模型),下方是对应信息面板,每项都可直接复制。
+import { useMemo, useRef, useState } from "react";
+import { ArrowRight, Check, Copy, Globe, KeyRound, Layers3, ScrollText } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { copyTextToClipboard, useAppText } from "../shared/index";
+import {
+  apiKeyExpirationStatus,
+  copyTextToClipboard,
+  useAppText,
+  type ApiKeyListItem,
+  type GatewayProviderConfig,
+} from "../shared/index";
 
 const quickstartContentWidthClassName = "mx-auto grid w-full max-w-[900px] grid-cols-1 gap-4";
 
+type InfoTab = "endpoint" | "keys" | "models";
+
 export function QuickstartView({
+  apiKeys,
   endpoint,
   onOpenApiKeys,
   onOpenCallLogs,
   onOpenProviders,
+  providers,
   running
 }: {
+  apiKeys: ApiKeyListItem[];
   /** 网关回环地址(含协议,如 http://127.0.0.1:3460);未配置时为空串。 */
   endpoint: string;
   onOpenApiKeys: () => void;
   onOpenCallLogs: () => void;
   onOpenProviders: () => void;
+  providers: GatewayProviderConfig[];
   running: boolean;
 }) {
   const t = useAppText();
-  const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<InfoTab>("endpoint");
+  const [copiedId, setCopiedId] = useState("");
   const copyResetTimer = useRef<number>();
   const baseUrl = endpoint.trim().replace(/\/+$/, "");
 
-  async function copyEndpoint() {
-    if (!baseUrl) {
+  const tabs: Array<{ action: string; description: string; icon: typeof Globe; id: InfoTab; step: number; title: string }> = [
+    {
+      action: t("View address"),
+      description: t("Copy the gateway address and protocol endpoints into your client."),
+      icon: Globe,
+      id: "endpoint",
+      step: 1,
+      title: t("Get gateway address")
+    },
+    {
+      action: t("View keys"),
+      description: t("Copy a routing key below and use it as the client API key."),
+      icon: KeyRound,
+      id: "keys",
+      step: 2,
+      title: t("Get routing key")
+    },
+    {
+      action: t("View models"),
+      description: t("Copy a provider/model name below into the client model field."),
+      icon: Layers3,
+      id: "models",
+      step: 3,
+      title: t("Get models")
+    }
+  ];
+
+  // 网关实际暴露的模型名:供应商/模型(按配置顺序,去重)。
+  const modelNames = useMemo(() => {
+    const names: string[] = [];
+    for (const provider of providers) {
+      for (const model of provider.models ?? []) {
+        const fullName = `${provider.name}/${model}`;
+        if (!names.includes(fullName)) {
+          names.push(fullName);
+        }
+      }
+    }
+    return names;
+  }, [providers]);
+
+  async function copyValue(id: string, value: string) {
+    if (!value) {
       return;
     }
-    await copyTextToClipboard(baseUrl);
-    setCopied(true);
+    await copyTextToClipboard(value);
+    setCopiedId(id);
     if (copyResetTimer.current !== undefined) {
       window.clearTimeout(copyResetTimer.current);
     }
-    copyResetTimer.current = window.setTimeout(() => setCopied(false), 1300);
+    copyResetTimer.current = window.setTimeout(() => setCopiedId(""), 1300);
   }
+
+  const endpointPanel = (
+    <div className="grid gap-2">
+      <div className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/20 px-2.5 py-2">
+        <span
+          aria-hidden="true"
+          className={cn("h-2 w-2 shrink-0 rounded-full", running ? "bg-emerald-500" : "bg-muted-foreground/45")}
+        />
+        <span className="shrink-0 text-body font-medium text-foreground">{t("Gateway endpoint")}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-caption text-foreground" title={baseUrl}>
+          {baseUrl || t("Not configured")}
+        </span>
+        <CopyIconButton
+          copied={copiedId === "gateway"}
+          disabled={!baseUrl}
+          label={t("Copy endpoint")}
+          onClick={() => void copyValue("gateway", baseUrl)}
+        />
+      </div>
+      {baseUrl ? (
+        <div className="grid gap-1.5">
+          <ProtocolRow
+            copied={copiedId === "openai"}
+            label={t("OpenAI compatible")}
+            onCopy={() => void copyValue("openai", `${baseUrl}/v1/chat/completions`)}
+            path={`POST ${baseUrl}/v1/chat/completions`}
+            title={t("Copy endpoint")}
+          />
+          <ProtocolRow
+            copied={copiedId === "anthropic"}
+            label={t("Anthropic compatible")}
+            onCopy={() => void copyValue("anthropic", `${baseUrl}/v1/messages`)}
+            path={`POST ${baseUrl}/v1/messages`}
+            title={t("Copy endpoint")}
+          />
+          <ProtocolRow
+            copied={copiedId === "responses"}
+            label="Responses"
+            onCopy={() => void copyValue("responses", `${baseUrl}/v1/responses`)}
+            path={`POST ${baseUrl}/v1/responses`}
+            title={t("Copy endpoint")}
+          />
+          <ProtocolRow
+            copied={copiedId === "gemini"}
+            label="Gemini"
+            onCopy={() => void copyValue("gemini", `${baseUrl}/v1beta/models/...:generateContent`)}
+            path={`POST ${baseUrl}/v1beta/models/...:generateContent`}
+            title={t("Copy endpoint")}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+
+  const keysPanel = (
+    <div className="grid gap-2">
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-caption font-medium text-foreground">
+          {t("Routing keys")} · {apiKeys.length}
+        </span>
+        <Button onClick={onOpenApiKeys} size="sm" type="button" variant="outline">
+          {t("Open routing keys")}
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      {apiKeys.length === 0 ? (
+        <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-6 text-center">
+          <div className="text-body text-muted-foreground">{t("No routing keys configured")}</div>
+          <Button className="mt-2" onClick={onOpenApiKeys} size="sm" type="button" variant="outline">
+            {t("Create a routing key")}
+          </Button>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-md border border-border/60">
+          <div className="divide-y divide-border/50">
+            {apiKeys.map((apiKey) => {
+              const status = apiKeyExpirationStatus(apiKey.expiresAt);
+              const state = !apiKey.enabled
+                ? { label: t("Disabled"), variant: "secondary" as const }
+                : status === "expired"
+                  ? { label: t("Expired"), variant: "danger" as const }
+                  : { label: t("Enabled"), variant: "success" as const };
+              return (
+                <div className="flex min-w-0 items-center gap-2 px-3 py-2" key={apiKey.key.id || apiKey.masked}>
+                  <span className="min-w-0 flex-1 truncate text-body text-foreground" title={apiKey.name}>{apiKey.name}</span>
+                  <Badge className="shrink-0" variant={state.variant}>{state.label}</Badge>
+                  <span className="shrink-0 font-mono text-caption text-muted-foreground">{apiKey.masked}</span>
+                  <CopyIconButton
+                    copied={copiedId === `key:${apiKey.key.id || apiKey.index}`}
+                    label={t("Copy")}
+                    onClick={() => void copyValue(`key:${apiKey.key.id || apiKey.index}`, apiKey.keyValue)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const modelsPanel = (
+    <div className="grid gap-2">
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-caption font-medium text-foreground">
+          {t("Models")} · {modelNames.length}
+        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            disabled={modelNames.length === 0}
+            onClick={() => void copyValue("all-models", modelNames.join("\n"))}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {copiedId === "all-models" ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            {t("Copy all")}
+          </Button>
+          <Button onClick={onOpenProviders} size="sm" type="button" variant="outline">
+            {t("Open model management")}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+      {modelNames.length === 0 ? (
+        <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-6 text-center">
+          <div className="text-body text-muted-foreground">{t("No models configured")}</div>
+          <Button className="mt-2" onClick={onOpenProviders} size="sm" type="button" variant="outline">
+            {t("Add model providers")}
+          </Button>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-md border border-border/60">
+          <div className="divide-y divide-border/50">
+            {modelNames.map((fullName) => (
+              <div className="flex min-w-0 items-center gap-2 px-3 py-2" key={fullName}>
+                <span className="min-w-0 flex-1 truncate font-mono text-caption text-foreground" title={fullName}>{fullName}</span>
+                <CopyIconButton
+                  copied={copiedId === `model:${fullName}`}
+                  label={t("Copy")}
+                  onClick={() => void copyValue(`model:${fullName}`, fullName)}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section className="h-full min-h-0 overflow-y-auto p-5 max-[720px]:p-3">
       <div className={quickstartContentWidthClassName}>
         <div className="grid gap-1">
           <h3 className="text-body-lg font-semibold text-foreground">{t("Quickstart")}</h3>
-          <p className="text-caption leading-4 text-muted-foreground">
-            {t("Connect your client in three steps: add a provider, create a routing key, then point your app at the gateway.")}
-          </p>
         </div>
 
-        <StepCard
-          actionLabel={t("Open model management")}
-          icon={Layers3}
-          onAction={onOpenProviders}
-          step={1}
-          title={t("Add model providers")}
+        {/* 顶部三段 Tab:整块可点,选中的一段高亮;下方面板跟着切换。 */}
+        <div
+          aria-label={t("Quickstart sections")}
+          className="overflow-hidden rounded-lg border border-border bg-card"
+          role="tablist"
         >
-          <GuideRow text={t("Go to Model management, click Add provider, and fill in the name, Base URL and API key of your upstream service.")} />
-          <GuideRow text={t("Use Fetch models to pull the model list from the upstream in one click.")} />
-          <GuideRow text={t("Saved providers are exposed by the gateway as provider/model pairs.")} />
-        </StepCard>
-
-        <StepCard
-          actionLabel={t("Open routing keys")}
-          icon={KeyRound}
-          onAction={onOpenApiKeys}
-          step={2}
-          title={t("Create a routing key")}
-        >
-          <GuideRow text={t("In Routing keys, add a key; clients use it as their API key when calling WRouter.")} />
-          <GuideRow text={t("Each key can restrict models, set token quotas, rate limits and expiry.")} />
-        </StepCard>
-
-        <StepCard
-          step={3}
-          title={t("Connect your client")}
-        >
-          <GuideRow text={t("Point your app at the gateway below and use the routing key as the API key (Authorization: Bearer).")} />
-          <div className="mt-1 grid gap-1.5">
-            <div className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/20 px-2.5 py-2">
-              <span
-                aria-hidden="true"
-                className={cn("h-2 w-2 shrink-0 rounded-full", running ? "bg-emerald-500" : "bg-muted-foreground/45")}
-              />
-              <span className="shrink-0 text-body font-medium text-foreground">{t("Gateway endpoint")}</span>
-              <span className="min-w-0 flex-1 truncate font-mono text-caption text-foreground" title={baseUrl}>
-                {baseUrl || t("Not configured")}
-              </span>
-              <Button
-                aria-label={t("Copy endpoint")}
-                className="shrink-0"
-                disabled={!baseUrl}
-                onClick={() => void copyEndpoint()}
-                size="iconSm"
-                title={t("Copy endpoint")}
-                type="button"
-                variant="ghost"
-              >
-                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-              </Button>
-            </div>
-            <ProtocolRow label={t("OpenAI compatible")} path={`${baseUrl}/v1/chat/completions`} />
-            <ProtocolRow label={t("Anthropic compatible")} path={`${baseUrl}/v1/messages`} />
-            <ProtocolRow label="Responses" path={`${baseUrl}/v1/responses`} />
-            <ProtocolRow label="Gemini" path={`${baseUrl}/v1beta/models/...:generateContent`} />
+          <div className="grid grid-cols-1 divide-y divide-border/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            {tabs.map((item) => {
+              const active = tab === item.id;
+              const Icon = item.icon;
+              return (
+                <button
+                  aria-selected={active}
+                  className={cn(
+                    "flex min-w-0 flex-col items-start gap-1.5 p-4 text-left transition-colors",
+                    active ? "bg-primary/5" : "hover:bg-muted/40"
+                  )}
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  role="tab"
+                  type="button"
+                >
+                  <Icon aria-hidden="true" className={cn("h-4 w-4", active ? "text-primary" : "text-muted-foreground")} />
+                  <span className="text-body-lg font-semibold text-foreground">
+                    {item.step}、{item.title}
+                  </span>
+                  <span className="min-h-[32px] text-caption leading-4 text-muted-foreground">{item.description}</span>
+                  <span
+                    className={cn(
+                      "mt-1 inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-caption font-medium transition-colors",
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground"
+                    )}
+                  >
+                    {item.action}
+                    <ArrowRight aria-hidden="true" className="h-3 w-3" />
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        </StepCard>
+        </div>
+
+        <div className="rounded-md border border-border bg-card p-4" role="tabpanel">
+          {tab === "endpoint" ? endpointPanel : tab === "keys" ? keysPanel : modelsPanel}
+        </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border bg-muted/20 px-3 py-2.5">
           <ScrollText aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -123,64 +314,66 @@ export function QuickstartView({
   );
 }
 
-function StepCard({
-  actionLabel,
-  children,
-  icon: Icon,
-  onAction,
-  step,
+/** 行内复制按钮(复制成功后 1.3s 显示对勾)。 */
+function CopyIconButton({
+  copied,
+  disabled,
+  label,
+  onClick
+}: {
+  copied: boolean;
+  disabled?: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  const t = useAppText();
+  return (
+    <Button
+      aria-label={copied ? t("Copied") : label}
+      className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+      disabled={disabled}
+      onClick={onClick}
+      size="iconSm"
+      title={copied ? t("Copied") : label}
+      type="button"
+      variant="ghost"
+    >
+      {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+    </Button>
+  );
+}
+
+function ProtocolRow({
+  copied,
+  label,
+  onCopy,
+  path,
   title
 }: {
-  actionLabel?: string;
-  children: ReactNode;
-  icon?: typeof Layers3;
-  onAction?: () => void;
-  step: number;
+  copied: boolean;
+  label: string;
+  onCopy: () => void;
+  path: string;
   title: string;
 }) {
-  return (
-    <div className="grid grid-cols-1 gap-2.5 rounded-md border border-border bg-card p-4">
-      <div className="flex min-w-0 items-center gap-2">
-        <span
-          aria-hidden="true"
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-caption font-semibold text-primary"
-        >
-          {step}
-        </span>
-        {Icon ? (
-          <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground">
-            <Icon className="h-3.5 w-3.5" />
-          </span>
-        ) : null}
-        <h4 className="min-w-0 flex-1 text-body-lg font-semibold text-foreground">{title}</h4>
-        {onAction && actionLabel ? (
-          <Button className="shrink-0" onClick={onAction} size="sm" type="button" variant="outline">
-            {actionLabel}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Button>
-        ) : null}
-      </div>
-      <div className="grid gap-1.5 pl-8">{children}</div>
-    </div>
-  );
-}
-
-function GuideRow({ text }: { text: string }) {
-  return (
-    <div className="flex min-w-0 gap-2 text-body leading-5 text-muted-foreground">
-      <span aria-hidden="true" className="mt-2 h-1 w-1 shrink-0 rounded-full bg-muted-foreground/50" />
-      <span className="min-w-0">{text}</span>
-    </div>
-  );
-}
-
-function ProtocolRow({ label, path }: { label: string; path: string }) {
+  const t = useAppText();
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2.5 py-1.5">
       <span className="shrink-0 text-caption font-medium text-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted-foreground" title={path}>
-        POST {path}
+        {path}
       </span>
+      <Button
+        aria-label={copied ? t("Copied") : title}
+        className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+        onClick={onCopy}
+        size="iconSm"
+        title={copied ? t("Copied") : title}
+        type="button"
+        variant="ghost"
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+      </Button>
     </div>
   );
 }
