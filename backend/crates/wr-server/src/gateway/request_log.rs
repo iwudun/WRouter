@@ -1138,6 +1138,7 @@ mod tests {
             upstream_headers: None,
             conversion: None,
             response_truncated: false,
+            provider_endpoint: None,
             response_size: None,
         };
         capture.take_into(&mut first);
@@ -1209,6 +1210,7 @@ mod tests {
             upstream_headers: None,
             conversion: None,
             response_truncated: false,
+            provider_endpoint: None,
             response_size: None,
         };
         capture.take_into(&mut record);

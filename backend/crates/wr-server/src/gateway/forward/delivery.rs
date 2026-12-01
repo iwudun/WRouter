@@ -159,6 +159,25 @@ impl<'a> Delivery<'a> {
             .await
     }
 
+    /// 投递传输层心跳。心跳不进入 produced/queued/committed 账本，
+    /// 不推进 content/source；队列满时跳过本次，不阻塞主循环。
+    pub async fn emit_keepalive(&mut self, frame: Vec<u8>) -> Result<(), DeliveryError> {
+        if self.ledger.rejected {
+            return Err(DeliveryError::AlreadyRejected);
+        }
+        if !self.committed() {
+            return Err(DeliveryError::HandshakeClosed);
+        }
+        match self.tx.try_send(Ok(frame)) {
+            Ok(()) => Ok(()),
+            Err(mpsc::error::TrySendError::Full(_)) => Ok(()),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.ledger.client_gone = true;
+                Err(DeliveryError::ClientGone)
+            }
+        }
+    }
+
     /// 投递一批帧。首帧发送前先提交 HTTP 头。
     pub async fn emit(&mut self, batch: EmissionBatch) -> Result<(), DeliveryError> {
         if self.ledger.rejected {
@@ -252,6 +271,52 @@ mod tests {
         assert!(delivery.content_committed());
         assert_eq!(delivery.ledger().queued_frames, 1);
         assert!(rx.recv().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn keepalive_does_not_touch_delivery_ledger() {
+        let (tx, mut rx) = mpsc::channel(4);
+        let (handshake_tx, handshake_rx) = oneshot::channel();
+        let mut delivery = Delivery::new(&tx, handshake_tx);
+        delivery
+            .emit(EmissionBatch::from_frames(
+                vec!["data: x\n\n".to_owned()],
+                true,
+            ))
+            .await
+            .unwrap();
+        let _ = handshake_rx.await.unwrap();
+        let before = delivery.ledger();
+        delivery
+            .emit_keepalive(b": keepalive\n\n".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(delivery.ledger(), before);
+        let first = rx.recv().await.unwrap().unwrap();
+        let second = rx.recv().await.unwrap().unwrap();
+        assert_eq!(first, b"data: x\n\n");
+        assert_eq!(second, b": keepalive\n\n");
+    }
+
+    #[tokio::test]
+    async fn keepalive_on_closed_receiver_marks_client_gone() {
+        let (tx, rx) = mpsc::channel(4);
+        let (handshake_tx, handshake_rx) = oneshot::channel();
+        let mut delivery = Delivery::new(&tx, handshake_tx);
+        delivery
+            .emit(EmissionBatch::from_frames(
+                vec!["data: x\n\n".to_owned()],
+                true,
+            ))
+            .await
+            .unwrap();
+        let _ = handshake_rx.await.unwrap();
+        drop(rx);
+        assert_eq!(
+            delivery.emit_keepalive(b": keepalive\n\n".to_vec()).await,
+            Err(DeliveryError::ClientGone)
+        );
+        assert!(delivery.client_gone());
     }
 
     #[tokio::test]

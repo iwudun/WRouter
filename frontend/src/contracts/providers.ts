@@ -9,6 +9,18 @@ export type GatewayProviderProtocol =
   | "openai_chat_completions"
   | "anthropic_messages";
 
+export type ProviderEndpointProtocol =
+  | GatewayProviderProtocol
+  | "openai_decisions"
+  | "systemone";
+
+export type ProviderEndpointConfig = {
+  api_base_url: string;
+  urlMode: ProviderUrlMode;
+  /** 缺省 = 继承 provider.models；显式时必须是非空子集。 */
+  models?: string[];
+};
+
 /** K1 (方案 20260905_02):凭据池选号策略。缺省语义 = "first",与后端
  *  Rust 宽容解析(`ProviderCredentialStrategy::parse` 非法值回退 first)对齐。
  *  2026-09-06 UI 收敛为两模式:固定密钥(写 "first",单启用约束由前端保证)
@@ -68,6 +80,8 @@ export type GatewayProviderConfig = {
   /** 凭据池账号数组。后端密钥通道(secret_store 写入/注水)只处理 ``accounts``。 */
   accounts?: ProviderCredentialConfig[];
   api_base_url?: string;
+  /** P3:附加线格式端点；空/缺省 = 仅主端点。决策两键 P3 可存不选路。 */
+  endpoints?: Partial<Record<ProviderEndpointProtocol, ProviderEndpointConfig>>;
   /** 20261014_01 §3.1:Base URL 模式(缺省 "base")。仅前端消费切换与
    *  保存链路;后端 Provider.url_mode 解析后由 `protocol::endpoint` 消费。
    *  等于默认值时前端摘键不落库(与 modelInputTypes 同口径)。 */

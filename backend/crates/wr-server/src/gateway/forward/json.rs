@@ -1113,6 +1113,7 @@ pub(super) async fn request_with_fallback(
                             upstream_headers: None,
                             conversion: None,
                             response_truncated: false,
+                            provider_endpoint: None,
                             response_size: None,
                         },
                     );
@@ -1130,6 +1131,11 @@ pub(super) async fn request_with_fallback(
                     .publish(events::inflight_changed_event(request_id, "processing"));
             }
 
+            // P3:候选确定后解析本次出站端点；URL/转换/解码/指纹统一消费
+            // 有效 Provider 视图，原始 provider 仍用于 breaker/凭据/并发。
+            let selected_endpoint = provider.select_endpoint(protocol, candidate_model);
+            let effective_provider = provider.with_endpoint(&selected_endpoint);
+            let provider = &effective_provider;
             // 客户端指纹(20261016_03):出站 URL query 与请求头按该候选
             // provider 的指纹配置构造(off/无 → 与旧路径逐字节一致)。
             let url = endpoint_with_query(
@@ -1254,6 +1260,7 @@ pub(super) async fn request_with_fallback(
                     upstream_headers: None,
                     conversion: None,
                     response_truncated: false,
+                    provider_endpoint: Some(selected_endpoint.to_log_value()),
                     response_size: None,
                 };
                 capture_with(&capture, |slot| slot.take_into(&mut record));

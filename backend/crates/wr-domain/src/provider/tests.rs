@@ -68,6 +68,77 @@ fn effective_wire_protocol_merges_family_and_style() {
 }
 
 #[test]
+fn parses_and_selects_attached_endpoints() {
+    let provider = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "type": "openai_chat_completions",
+        "models": ["m1", "m2"],
+        "endpoints": {
+            "anthropic_messages": {
+                "api_base_url": "https://anthropic.example",
+                "urlMode": "full",
+                "models": ["m1"]
+            },
+            "openai_responses": {
+                "api_base_url": "https://responses.example/v1",
+                "urlMode": "base"
+            }
+        }
+    }))
+    .unwrap();
+    let anthropic = provider.select_endpoint("anthropic", "m1");
+    assert_eq!(anthropic.source, EndpointSource::Attached);
+    assert_eq!(anthropic.key, "anthropic_messages");
+    assert_eq!(anthropic.family, ProviderProtocol::Anthropic);
+    assert_eq!(anthropic.base_url, "https://anthropic.example");
+    let view = provider.with_endpoint(&anthropic);
+    assert_eq!(view.base_url, "https://anthropic.example");
+    assert_eq!(view.protocol, ProviderProtocol::Anthropic);
+    assert_eq!(view.url_mode, UrlMode::Full);
+
+    let responses = provider.select_endpoint("openai_responses", "m2");
+    assert_eq!(responses.source, EndpointSource::Attached);
+    assert!(responses.native_responses);
+
+    let fallback = provider.select_endpoint("anthropic", "m2");
+    assert_eq!(fallback.source, EndpointSource::Main);
+    assert_eq!(fallback.family, ProviderProtocol::OpenAi);
+}
+
+#[test]
+fn rejects_invalid_endpoint_declarations() {
+    let duplicate = provider(json!({
+        "id": "prov-x", "api_base_url": "https://main.example/v1",
+        "protocol": "openai", "type": "openai_chat_completions", "models": ["m"],
+        "endpoints": {"openai_chat_completions": {
+            "api_base_url": "https://other.example", "urlMode": "base"
+        }}
+    }))
+    .unwrap_err();
+    assert!(duplicate.contains("duplicates"), "{duplicate}");
+
+    let missing_mode = provider(json!({
+        "id": "prov-x", "api_base_url": "https://main.example/v1",
+        "protocol": "openai", "models": ["m"],
+        "endpoints": {"anthropic_messages": {"api_base_url": "https://a.example"}}
+    }))
+    .unwrap_err();
+    assert!(missing_mode.contains("urlMode"), "{missing_mode}");
+
+    let bad_model = provider(json!({
+        "id": "prov-x", "api_base_url": "https://main.example/v1",
+        "protocol": "openai", "models": ["m"],
+        "endpoints": {"anthropic_messages": {
+            "api_base_url": "https://a.example", "urlMode": "base", "models": ["other"]
+        }}
+    }))
+    .unwrap_err();
+    assert!(bad_model.contains("not in provider.models"), "{bad_model}");
+}
+
+#[test]
 fn parses_camel_and_overrides() {
     let provider = provider(json!({
         "id": "prov-x", "name": "X", "api_base_url": "https://api.x.com/v1",

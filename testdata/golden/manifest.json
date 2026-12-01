@@ -85,20 +85,6 @@
       "captured_at": "2026-11-05T14:01:53"
     },
     {
-      "case_id": "anthropic-client-openai-upstream-stream",
-      "description": "Anthropic Messages client → OpenAI upstream, streaming: SSE event translation.",
-      "spec_ref": "20261012_01 §1.4 流式 relay · anthropic × openai",
-      "client_protocol": "anthropic",
-      "stream": true,
-      "captured_status": 200,
-      "captured_content_type": "text/event-stream",
-      "response_kind": "sse",
-      "event_count": 18,
-      "upstream_request_count": 1,
-      "extra_volatile_keys": [],
-      "captured_at": "2026-11-05T14:01:57"
-    },
-    {
       "case_id": "anthropic-native-stream-tool-use",
       "description": "Anthropic Messages streaming tool-use, same-protocol pass-through (fixture: anthropic_stream_tool_use).",
       "spec_ref": "20261012_01 §1.4 流式 relay · anthropic × anthropic",
@@ -307,6 +293,20 @@
       "upstream_request_count": 1,
       "extra_volatile_keys": [],
       "captured_at": "2026-11-05T14:12:02"
+    },
+    {
+      "case_id": "anthropic-client-openai-upstream-stream",
+      "description": "Anthropic Messages client → OpenAI upstream, streaming: SSE event translation.",
+      "spec_ref": "20261012_01 §1.4 流式 relay · anthropic × openai",
+      "client_protocol": "anthropic",
+      "stream": true,
+      "captured_status": 200,
+      "captured_content_type": "text/event-stream",
+      "response_kind": "sse",
+      "event_count": 14,
+      "upstream_request_count": 1,
+      "extra_volatile_keys": [],
+      "captured_at": "2026-12-01T10:47:21"
     }
   ],
   "ok_count": 22

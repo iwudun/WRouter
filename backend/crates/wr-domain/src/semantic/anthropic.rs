@@ -24,7 +24,9 @@ use crate::semantic::model::{
     SemanticResponse, SourceProtocol, StreamPreference, ToolArguments, ToolCall, ToolCallId,
     ToolChoice, ToolDefinition, ToolResult, Usage,
 };
-use crate::semantic::parts::{joined_text, opt_str};
+use crate::semantic::parts::{
+    OpaqueTargetContext, encode_opaque_for_target, joined_text, opt_str,
+};
 use crate::semantic::tool_names::{self, Profile};
 
 // ---------------------------------------------------------------------------
@@ -571,7 +573,7 @@ fn encode_anthropic_request(request: &SemanticRequest, report: &mut ConversionRe
     match system_messages.as_slice() {
         [] => {}
         [single] => {
-            body.insert("system".to_owned(), encode_system_value(single));
+            body.insert("system".to_owned(), encode_system_value(single, report));
         }
         many => {
             // Anthropic wire:system 数组的元素必须是 block 对象;此前复用
@@ -581,7 +583,7 @@ fn encode_anthropic_request(request: &SemanticRequest, report: &mut ConversionRe
             let joined: Vec<Value> = many
                 .iter()
                 .flat_map(|m| m.content.iter())
-                .map(encode_system_part)
+                .filter_map(|part| encode_system_part(part, report))
                 .collect();
             body.insert("system".to_owned(), Value::Array(joined));
             report.push(
@@ -805,26 +807,40 @@ fn encode_anthropic_thinking(
     }
 }
 
-fn encode_system_value(message: &Message) -> Value {
+fn encode_system_value(message: &Message, report: &mut ConversionReport) -> Value {
     // 单 Text 块 → 字符串(镜像旧 system 原值形态);其余编码为数组。
     if message.content.len() == 1
         && let ContentPart::Text { text } = &message.content[0]
     {
         return json!(text);
     }
-    Value::Array(message.content.iter().map(encode_system_part).collect())
+    Value::Array(
+        message
+            .content
+            .iter()
+            .filter_map(|part| encode_system_part(part, report))
+            .collect(),
+    )
 }
 
 /// system 数组的单元素编码:恒为 block 对象(裸字符串只允许出现在
 /// 顶层单值形态,数组内不合法,见 encode_anthropic_request 多条分支)。
-fn encode_system_part(part: &ContentPart) -> Value {
-    match part {
+fn encode_system_part(part: &ContentPart, report: &mut ConversionReport) -> Option<Value> {
+    Some(match part {
         ContentPart::Text { text } => json!({"type": "text", "text": text}),
-        ContentPart::Opaque { value, .. } => value.clone(),
+        ContentPart::Opaque { kind_hint, value } => {
+            return encode_opaque_for_target(
+                kind_hint.as_deref(),
+                value,
+                OpaqueTargetContext::AnthropicSystemBlock,
+                report,
+                "system",
+            );
+        }
         other => {
             json!({"type": "text", "text": crate::semantic::parts::joined_text(std::slice::from_ref(other))})
         }
-    }
+    })
 }
 
 fn encode_tool_choice(choice: &ToolChoice) -> Value {
@@ -916,7 +932,17 @@ fn encode_anthropic_message(message: &Message, report: &mut ConversionReport) ->
                     },
                 }));
             }
-            ContentPart::Opaque { value, .. } => blocks.push(value.clone()),
+            ContentPart::Opaque { kind_hint, value } => {
+                if let Some(block) = encode_opaque_for_target(
+                    kind_hint.as_deref(),
+                    value,
+                    OpaqueTargetContext::AnthropicMessageBlock,
+                    report,
+                    "messages[].content",
+                ) {
+                    blocks.push(block);
+                }
+            }
             ContentPart::Refusal { text } => {
                 blocks.push(json!({"type": "text", "text": text}));
             }
@@ -987,7 +1013,11 @@ fn encode_anthropic_message(message: &Message, report: &mut ConversionReport) ->
             .get("anthropic", "raw_role")
             .and_then(Value::as_str)
             .unwrap_or(role),
-        "content": if blocks.is_empty() { json!("") } else { Value::Array(blocks) },
+        "content": if blocks.is_empty() {
+            json!([{"type": "text", "text": ""}])
+        } else {
+            Value::Array(blocks)
+        },
     })
 }
 

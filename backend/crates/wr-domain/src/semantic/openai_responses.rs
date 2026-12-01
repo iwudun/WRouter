@@ -32,7 +32,9 @@ use crate::semantic::model::{ToolChoice, Usage};
 use crate::semantic::openai_chat::{
     decode_generation, decode_stream, decode_tool_choice, decode_tools, decode_usage,
 };
-use crate::semantic::parts::{opt_str, preserve_extra_keys};
+use crate::semantic::parts::{
+    OpaqueTargetContext, encode_opaque_for_target, opt_str, preserve_extra_keys,
+};
 
 // ---------------------------------------------------------------------------
 // Inbound:客户端 openai_responses
@@ -532,7 +534,7 @@ fn encode_responses_request(request: &SemanticRequest, report: &mut ConversionRe
         match message.role {
             Role::System => {
                 // 旧实现最后一条 system 胜出;语义路径保持 + 合并诊断。
-                let text = joined_text_of(message);
+                let text = joined_text_of_with_report(message, report, "instructions");
                 instructions = Some(json!(text));
                 if request
                     .messages
@@ -617,7 +619,11 @@ fn encode_responses_request(request: &SemanticRequest, report: &mut ConversionRe
                         "arguments": call.arguments.as_raw_string(),
                     }));
                 }
-                let text = joined_text_of(message);
+                let text = joined_text_of_with_report(
+                    message,
+                    report,
+                    "messages[assistant].content",
+                );
                 if !text.is_empty() {
                     input.push(json!({
                         "type": "message", "role": "assistant",
@@ -631,7 +637,8 @@ fn encode_responses_request(request: &SemanticRequest, report: &mut ConversionRe
                 } else {
                     "user"
                 };
-                let text = joined_text_of(message);
+                let text =
+                    joined_text_of_with_report(message, report, "messages[user].content");
                 input.push(json!({
                     "type": "message",
                     "role": role,
@@ -729,6 +736,7 @@ fn encode_responses_request(request: &SemanticRequest, report: &mut ConversionRe
     Value::Object(body)
 }
 
+#[cfg(test)]
 fn joined_text_of(message: &Message) -> String {
     let mut out = String::new();
     for part in &message.content {
@@ -738,6 +746,33 @@ fn joined_text_of(message: &Message) -> String {
             && let Some(text) = value.get("text").and_then(Value::as_str)
         {
             out.push_str(text);
+        }
+    }
+    out
+}
+
+fn joined_text_of_with_report(
+    message: &Message,
+    report: &mut ConversionReport,
+    path: &str,
+) -> String {
+    let mut out = String::new();
+    for part in &message.content {
+        match part {
+            ContentPart::Text { text } => out.push_str(text),
+            ContentPart::Opaque { kind_hint, value } => {
+                if let Some(encoded) = encode_opaque_for_target(
+                    kind_hint.as_deref(),
+                    value,
+                    OpaqueTargetContext::OpenAiResponsesInput,
+                    report,
+                    path,
+                ) && let Some(text) = encoded.get("text").and_then(Value::as_str)
+                {
+                    out.push_str(text);
+                }
+            }
+            _ => {}
         }
     }
     out

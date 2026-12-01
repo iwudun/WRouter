@@ -40,6 +40,9 @@ pub(super) struct AnthropicClient {
     /// 阶段五 C-3:续写模式 —— 抑制重复的 message_start(续写是同一条
     /// 回复的延续;Anthropic 协议里 message_start 只能出现一次)。
     continuation: bool,
+    /// 本次响应已发出 message_start。跨协议上游的每个 chunk 都可能带
+    /// 同一个 id，不能因此重复下发 start。
+    started: bool,
 }
 
 impl AnthropicClient {
@@ -54,6 +57,7 @@ impl AnthropicClient {
             finish: None,
             has_tools: false,
             continuation: false,
+            started: false,
         }
     }
 
@@ -84,6 +88,7 @@ impl AnthropicClient {
     fn flush_start(&mut self, frames: &mut Vec<String>) {
         if let Some(start) = self.pending_start.take() {
             frames.push(encode_sse(Some("message_start"), SsePayload::Json(&start)));
+            self.started = true;
         }
     }
 
@@ -154,7 +159,7 @@ impl AnthropicClient {
                     // 客户端已经收到过一次(续写是同一条回复的延续,不是
                     // 新消息);Anthropic 协议里 message_start 只能出现
                     // 一次,重复下发会破坏客户端的消息序列。
-                    if self.continuation {
+                    if self.continuation || self.started {
                         continue;
                     }
                     if let Some(id) = id.as_ref().filter(|id| !id.is_empty()) {

@@ -10,6 +10,8 @@
 //! `domain/provider/value_objects.py::ProtocolKind`;客户端入口协议
 //! 另有四种,见 [`client_protocol`])。
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
 use crate::python_semantics::{py_bool, py_float, py_int, py_str};
@@ -343,6 +345,203 @@ pub fn provider_api_key(raw: &Map<String, Value>) -> Option<String> {
     raw_alias_str(raw, &["api_key"])
 }
 
+/// 附加端点线格式（键值域；P3 仅聊天三条可选路，决策两条预留）。
+pub mod endpoint_wire {
+    pub const OPENAI_CHAT: &str = "openai_chat_completions";
+    pub const OPENAI_RESPONSES: &str = "openai_responses";
+    pub const ANTHROPIC_MESSAGES: &str = "anthropic_messages";
+    pub const OPENAI_DECISIONS: &str = "openai_decisions";
+    pub const SYSTEMONE: &str = "systemone";
+
+    pub fn is_known(value: &str) -> bool {
+        matches!(
+            value,
+            OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES | OPENAI_DECISIONS | SYSTEMONE
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderEndpoint {
+    pub base_url: String,
+    pub url_mode: UrlMode,
+    pub models: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndpointSource {
+    Main,
+    Attached,
+}
+
+/// 一次出站实际使用的端点（聊天目标；P4 决策端点复用地址/模型字段，
+/// 目标形状由独立 DecisionProtocol 表达）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct SelectedEndpoint {
+    pub source: EndpointSource,
+    pub key: String,
+    pub base_url: String,
+    pub url_mode: UrlMode,
+    pub family: ProviderProtocol,
+    pub native_responses: bool,
+    pub protocol_style: Option<String>,
+    pub models: Option<Vec<String>>,
+}
+
+impl SelectedEndpoint {
+    pub fn identity(&self) -> &str {
+        match self.source {
+            EndpointSource::Main => "main",
+            EndpointSource::Attached => &self.key,
+        }
+    }
+
+    /// 调用日志尝试行的端点事实（不写 secret）。
+    pub fn to_log_value(&self) -> serde_json::Value {
+        serde_json::json!({
+            "source": match self.source {
+                EndpointSource::Main => "main",
+                EndpointSource::Attached => "attached",
+            },
+            "key": self.key,
+            "wire": self.key,
+        })
+    }
+}
+
+fn canonical_wire_for(protocol: ProviderProtocol, style: Option<&str>) -> &'static str {
+    match protocol {
+        ProviderProtocol::OpenAi => match style {
+            Some("openai_responses") => endpoint_wire::OPENAI_RESPONSES,
+            _ => endpoint_wire::OPENAI_CHAT,
+        },
+        ProviderProtocol::Anthropic => endpoint_wire::ANTHROPIC_MESSAGES,
+        ProviderProtocol::Gemini => match style {
+            Some("gemini_stream_generate_content") => "gemini_stream_generate_content",
+            Some("gemini_interactions") => "gemini_interactions",
+            _ => "gemini_generate_content",
+        },
+    }
+}
+
+fn wire_family(key: &str) -> Option<ProviderProtocol> {
+    match key {
+        endpoint_wire::OPENAI_CHAT | endpoint_wire::OPENAI_RESPONSES => {
+            Some(ProviderProtocol::OpenAi)
+        }
+        endpoint_wire::ANTHROPIC_MESSAGES => Some(ProviderProtocol::Anthropic),
+        _ => None,
+    }
+}
+
+fn parse_endpoints(
+    raw: &Map<String, Value>,
+    main_wire: &str,
+    provider_models: &[String],
+) -> Result<BTreeMap<String, ProviderEndpoint>, String> {
+    let Some(value) = raw.get("endpoints") else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(endpoints) = value.as_object() else {
+        return Err("provider endpoints must be an object".to_owned());
+    };
+    let mut parsed = BTreeMap::new();
+    for (key, endpoint) in endpoints {
+        if !endpoint_wire::is_known(key) {
+            return Err(format!("Unsupported provider endpoint: {key}"));
+        }
+        if key == main_wire {
+            return Err(format!(
+                "provider endpoint {key} duplicates the main endpoint type"
+            ));
+        }
+        let Some(endpoint) = endpoint.as_object() else {
+            return Err(format!("provider endpoint {key} must be an object"));
+        };
+        for field in endpoint.keys() {
+            if !matches!(field.as_str(), "api_base_url" | "urlMode" | "models") {
+                return Err(format!(
+                    "provider endpoint {key} has unsupported field: {field}"
+                ));
+            }
+        }
+        let base_raw = endpoint
+            .get("api_base_url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("provider endpoint {key} requires api_base_url"))?;
+        let url_mode = match endpoint.get("urlMode").and_then(Value::as_str) {
+            Some(value) if value.trim().eq_ignore_ascii_case("base") => UrlMode::Base,
+            Some(value) if value.trim().eq_ignore_ascii_case("full") => UrlMode::Full,
+            Some(_) => {
+                return Err(format!(
+                    "provider endpoint {key} urlMode must be base or full"
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "provider endpoint {key} requires explicit urlMode"
+                ));
+            }
+        };
+        let base_url = if url_mode.is_full() {
+            base_raw.to_owned()
+        } else {
+            base_raw.trim_end_matches('/').to_owned()
+        };
+        if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+            return Err(format!(
+                "provider endpoint {key} api_base_url must start with http:// or https://"
+            ));
+        }
+        let models = match endpoint.get("models") {
+            None => None,
+            Some(Value::Array(items)) => {
+                let mut models = Vec::with_capacity(items.len());
+                for item in items {
+                    let model = item
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| {
+                            format!("provider endpoint {key} models must be non-empty strings")
+                        })?;
+                    if models.iter().any(|existing| existing == model) {
+                        return Err(format!(
+                            "provider endpoint {key} models contains duplicate {model}"
+                        ));
+                    }
+                    if !provider_models.iter().any(|existing| existing == model) {
+                        return Err(format!(
+                            "provider endpoint {key} model {model} is not in provider.models"
+                        ));
+                    }
+                    models.push(model.to_owned());
+                }
+                if models.is_empty() {
+                    return Err(format!(
+                        "provider endpoint {key} models must not be empty"
+                    ));
+                }
+                Some(models)
+            }
+            Some(_) => {
+                return Err(format!("provider endpoint {key} models must be an array"));
+            }
+        };
+        parsed.insert(
+            key.clone(),
+            ProviderEndpoint {
+                base_url,
+                url_mode,
+                models,
+            },
+        );
+    }
+    Ok(parsed)
+}
+
 /// 网关转发所需的 provider 实体(R2 子集)。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Provider {
@@ -392,6 +591,8 @@ pub struct Provider {
     /// 存量行为零变化。注入逻辑在
     /// [`crate::protocol::client_fingerprint`]。
     pub client_fingerprint: Option<ClientFingerprintOverride>,
+    /// P3:附加线格式端点；空 = 仅主端点（存量零变化）。
+    pub endpoints: BTreeMap<String, ProviderEndpoint>,
 }
 
 impl Provider {
@@ -516,6 +717,8 @@ impl Provider {
             }
             Some(_) => return Err("provider type must be a string".to_owned()),
         };
+        let main_wire = canonical_wire_for(protocol, protocol_style.as_deref());
+        let endpoints = parse_endpoints(raw, main_wire, &models)?;
         // Python: {str(k): float(v) for k, v in (value.get("billing") or {}).items()}
         // —— 非数值键值会抛 TypeError,这里镜像为 Err。
         let billing = match raw.get("billing").filter(|v| py_bool(v)) {
@@ -585,6 +788,7 @@ impl Provider {
             client_fingerprint: ClientFingerprintOverride::from_value(
                 raw.get("clientFingerprint").or_else(|| raw.get("client_fingerprint")),
             ),
+            endpoints,
         })
     }
 
@@ -615,6 +819,88 @@ impl Provider {
             Some("openai_chat_completions") => "openai",
             _ => self.protocol.as_str(),
         }
+    }
+
+    /// 端点选择的细粒度线格式（P3 新增；`effective_wire_protocol` 保留
+    /// 旧日志/usage 口径不变）。
+    pub fn canonical_wire_protocol(&self) -> &'static str {
+        canonical_wire_for(self.protocol, self.protocol_style.as_deref())
+    }
+
+    /// 为客户端线格式选择主/附加端点。附加端点存在同 wire 且允许该模型
+    /// 时优先；否则回落主端点。
+    pub fn select_endpoint(&self, client_protocol: &str, model: &str) -> SelectedEndpoint {
+        let client_wire = match client_protocol {
+            client_protocol::OPENAI => endpoint_wire::OPENAI_CHAT,
+            client_protocol::OPENAI_RESPONSES => endpoint_wire::OPENAI_RESPONSES,
+            client_protocol::ANTHROPIC => endpoint_wire::ANTHROPIC_MESSAGES,
+            _ => self.canonical_wire_protocol(),
+        };
+        if let Some(endpoint) = self.endpoints.get(client_wire)
+            && endpoint
+                .models
+                .as_ref()
+                .is_none_or(|models| models.iter().any(|allowed| allowed == model))
+            && let Some(family) = wire_family(client_wire)
+        {
+            return SelectedEndpoint {
+                source: EndpointSource::Attached,
+                key: client_wire.to_owned(),
+                base_url: endpoint.base_url.clone(),
+                url_mode: endpoint.url_mode,
+                family,
+                native_responses: client_wire == endpoint_wire::OPENAI_RESPONSES,
+                protocol_style: Some(client_wire.to_owned()),
+                models: endpoint.models.clone(),
+            };
+        }
+        SelectedEndpoint {
+            source: EndpointSource::Main,
+            key: self.canonical_wire_protocol().to_owned(),
+            base_url: self.base_url.clone(),
+            url_mode: self.url_mode,
+            family: self.protocol,
+            native_responses: self.serves_openai_responses_natively(),
+            protocol_style: self.protocol_style.clone(),
+            models: None,
+        }
+    }
+
+    /// 为决策 wire 选择附加端点；决策第一版只支持附加端点。
+    pub fn select_decision_endpoint(
+        &self,
+        wire: &str,
+        model: &str,
+    ) -> Option<SelectedEndpoint> {
+        let endpoint = self.endpoints.get(wire)?;
+        if endpoint
+            .models
+            .as_ref()
+            .is_some_and(|models| !models.iter().any(|allowed| allowed == model))
+        {
+            return None;
+        }
+        Some(SelectedEndpoint {
+            source: EndpointSource::Attached,
+            key: wire.to_owned(),
+            base_url: endpoint.base_url.clone(),
+            url_mode: endpoint.url_mode,
+            family: self.protocol,
+            native_responses: false,
+            protocol_style: None,
+            models: endpoint.models.clone(),
+        })
+    }
+
+    /// 生成只覆盖出站端点的有效 Provider 视图；其他字段（id/凭据/价格/
+    /// 代理/指纹/headers）保持原样。
+    pub fn with_endpoint(&self, endpoint: &SelectedEndpoint) -> Provider {
+        let mut provider = self.clone();
+        provider.base_url = endpoint.base_url.clone();
+        provider.url_mode = endpoint.url_mode;
+        provider.protocol = endpoint.family;
+        provider.protocol_style = endpoint.protocol_style.clone();
+        provider
     }
 
     /// 实体序列化(镜像 Python `Provider.to_dict(include_secret)`,
@@ -695,6 +981,28 @@ impl Provider {
         // 20261016_03:客户端指纹仅在显式设置时出站(None = off 省略)。
         if let Some(fingerprint) = &self.client_fingerprint {
             m.insert("clientFingerprint".to_owned(), fingerprint.to_value());
+        }
+        if !self.endpoints.is_empty() {
+            let mut endpoints = Map::new();
+            for (key, endpoint) in &self.endpoints {
+                let mut item = Map::new();
+                item.insert(
+                    "api_base_url".to_owned(),
+                    Value::String(endpoint.base_url.clone()),
+                );
+                item.insert(
+                    "urlMode".to_owned(),
+                    Value::String(endpoint.url_mode.as_str().to_owned()),
+                );
+                if let Some(models) = &endpoint.models {
+                    item.insert(
+                        "models".to_owned(),
+                        Value::Array(models.iter().cloned().map(Value::String).collect()),
+                    );
+                }
+                endpoints.insert(key.clone(), Value::Object(item));
+            }
+            m.insert("endpoints".to_owned(), Value::Object(endpoints));
         }
         // 20261126_01 §5:每模型价格目录仅在非空时出站(REST 形状零变化)。
         if !self.model_prices.is_empty() {

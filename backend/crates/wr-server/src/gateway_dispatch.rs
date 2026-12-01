@@ -65,6 +65,24 @@ pub(crate) async fn gateway_openai_responses(
     handle_gateway(state, headers, query, body, "openai_responses").await
 }
 
+pub(crate) async fn gateway_openai_decisions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+    body: axum::body::Bytes,
+) -> Response {
+    handle_gateway(state, headers, query, body, "openai_decisions").await
+}
+
+pub(crate) async fn gateway_systemone(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+    body: axum::body::Bytes,
+) -> Response {
+    handle_gateway(state, headers, query, body, "systemone").await
+}
+
 pub(crate) async fn gateway_openai_embeddings(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -315,6 +333,49 @@ async fn dispatch_gateway(
         &request_id,
         "pending",
     ));
+
+    if matches!(protocol, "openai_decisions" | "systemone") {
+        let result_rx = forward::spawn_forward_decision(
+            deps.clone(),
+            snapshot,
+            protocol.to_owned(),
+            payload,
+            request_id.clone(),
+            identity,
+            request_headers,
+            request_started,
+        );
+        return match result_rx.await {
+            Ok(Ok(result)) => {
+                let status = StatusCode::from_u16(result.status).unwrap_or(StatusCode::OK);
+                let mut response = match result.raw_body {
+                    Some(raw) => {
+                        let mut response = Response::new(Body::from(raw));
+                        *response.status_mut() = status;
+                        response.headers_mut().insert(
+                            header::CONTENT_TYPE,
+                            header::HeaderValue::from_static("application/json"),
+                        );
+                        response
+                    }
+                    None => (status, Json(result.body)).into_response(),
+                };
+                if let Ok(value) = header::HeaderValue::from_str(&request_id) {
+                    response.headers_mut().insert("x-wrouter-request-id", value);
+                }
+                response
+            }
+            Ok(Err(error)) => {
+                let mut response =
+                    (StatusCode::BAD_GATEWAY, Json(error.into_body(&request_id))).into_response();
+                if let Ok(value) = header::HeaderValue::from_str(&request_id) {
+                    response.headers_mut().insert("x-wrouter-request-id", value);
+                }
+                response
+            }
+            Err(_) => internal_error("decision forward task ended without a result"),
+        };
+    }
 
     if wants_stream {
         return stream_response(

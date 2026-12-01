@@ -40,8 +40,8 @@ use std::future::IntoFuture;
 use gateway::{GatewayDeps, SharedGatewayDeps};
 use gateway_dispatch::{
     AppState, gateway_anthropic_messages, gateway_gemini_interactions, gateway_gemini_model,
-    gateway_health, gateway_models, gateway_openai_chat, gateway_openai_embeddings,
-    gateway_openai_responses,
+    gateway_health, gateway_models, gateway_openai_chat, gateway_openai_decisions,
+    gateway_openai_embeddings, gateway_openai_responses, gateway_systemone,
 };
 
 /// 运行时版本:构建时从根 package.json 注入(env WR_VERSION,见
@@ -104,7 +104,7 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
     json!({
         "schema": "wrouter.capabilities",
         "version": 1,
-        "protocols": ["openai.chat.completions","openai.responses","openai.embeddings","anthropic.messages"],
+        "protocols": ["openai.chat.completions","openai.responses","openai.embeddings","openai.decisions","anthropic.messages","systemone"],
         "managementRpc": ["getConfig","saveConfig","getStatus","getProviders","probeProvider",
             "getProviderHealth","getRequestLogDetail","getCallLogs","getUsageStats",
             "getApiKeyLastUsed","getApiKeyQuotaUsage","getProfiles","applyProfile","stopProfile"],
@@ -126,7 +126,9 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
             "GET /api/v1/request-logs",
             "GET /api/v1/usage",
             "POST /api/wr/rpc",
-            "GET /api/wr/session"
+            "GET /api/wr/session",
+            "POST /v1/decisions",
+            "POST /v1/systemone"
         ],
         "ports": {
             "gateway": settings.gateway_port,
@@ -153,6 +155,8 @@ pub fn gateway_router(settings: Arc<settings::Settings>, gateway: SharedGatewayD
         .route("/v1/messages", post(gateway_anthropic_messages))
         .route("/v1/responses", post(gateway_openai_responses))
         .route("/v1/embeddings", post(gateway_openai_embeddings))
+        .route("/v1/decisions", post(gateway_openai_decisions))
+        .route("/v1/systemone", post(gateway_systemone))
         // 2026-09-26 调用契约:选择器含 `/`(供应商/模型),路由参数改通配
         // 捕获整段(model:action),rsplit_once(':') 解析不变。
         .route("/v1beta/models/{*model_action}", post(gateway_gemini_model))

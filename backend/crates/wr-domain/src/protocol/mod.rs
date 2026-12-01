@@ -35,6 +35,7 @@ pub mod client_fingerprint;
 pub mod client_identity;
 pub mod contract;
 pub mod convert;
+pub mod decisions;
 pub mod correction;
 pub mod gemini;
 
@@ -211,6 +212,22 @@ pub fn endpoint_with_query(
         url.push_str(query);
     }
     url
+}
+
+/// 决策端点 URL：`openai_decisions → /decisions`、`systemone → /systemone`。
+/// `urlMode=full` 原样直打；base 模式复用 `append_endpoint` 的版本段规则。
+pub fn decision_endpoint(provider: &Provider, wire: &str) -> Option<String> {
+    if provider.url_mode == UrlMode::Full {
+        return Some(provider.base_url.trim().to_owned());
+    }
+    let base = provider.base_url.trim_end_matches('/');
+    match wire {
+        crate::provider::endpoint_wire::OPENAI_DECISIONS => {
+            Some(append_endpoint(base, "/decisions"))
+        }
+        crate::provider::endpoint_wire::SYSTEMONE => Some(append_endpoint(base, "/systemone")),
+        _ => None,
+    }
 }
 
 fn gemini_query_key(provider: &Provider) -> Option<String> {
@@ -776,6 +793,7 @@ mod endpoint_tests {
             model_prices: Default::default(),
             proxy: None,
             client_fingerprint: None,
+            endpoints: Default::default(),
         }
     }
 

@@ -384,6 +384,8 @@ fn validate_persist_config(
         .map_err(|e| e.to_string())?;
     validate_cost_raw(raw.get("cost"))?;
     for (index, record) in config.providers.iter().enumerate() {
+        wr_domain::provider::Provider::from_raw(&record.raw)
+            .map_err(|error| format!("providers[{index}]: {error}"))?;
         validate_client_fingerprint_raw(&record.raw, &format!("providers[{index}]"))?;
         validate_model_prices_raw(
             record.raw.get("modelPrices"),

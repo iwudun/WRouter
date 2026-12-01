@@ -104,6 +104,8 @@ export type CallLogRetryAttempt = {
   model?: string | null;
   /** 尝试的供应商 id。 */
   provider?: string | null;
+  /** P3:本次尝试实际使用的端点（source/key/wire；旧行无此键）。 */
+  providerEndpoint?: { source: string; key: string; wire: string } | null;
   /** 上游 HTTP 状态;0 = 未拿到响应(传输错误/熔断跳过/排队拒绝)。
    *  旧行(合成)无此键。 */
   statusCode?: number;

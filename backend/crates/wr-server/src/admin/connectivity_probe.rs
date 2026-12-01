@@ -642,6 +642,7 @@ pub async fn probe_model_protocol(
         client_fingerprint: wr_domain::provider::ClientFingerprintOverride::from_value(
             client_fingerprint,
         ),
+        endpoints: Default::default(),
     };
     let url = protocol_convert::endpoint_with_query(
         client_protocol,

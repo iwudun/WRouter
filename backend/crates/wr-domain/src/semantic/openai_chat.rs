@@ -25,7 +25,8 @@ use crate::semantic::model::{
     Usage,
 };
 use crate::semantic::parts::{
-    opt_str, parts_from_chat_content, preserve_extra_keys, schema_or_empty,
+    OpaqueTargetContext, encode_opaque_for_target, opt_str, parts_from_chat_content,
+    preserve_extra_keys, schema_or_empty,
 };
 
 // ---------------------------------------------------------------------------
@@ -675,25 +676,26 @@ fn encode_chat_message(
     } else {
         out.insert("role".to_owned(), json!(role));
     }
+    let encoded_parts: Vec<Value> = message
+        .content
+        .iter()
+        .filter_map(|part| encode_chat_part(part, report))
+        .collect();
     out.insert(
         "content".to_owned(),
         if message.content.len() == 1 {
             match &message.content[0] {
                 ContentPart::Text { text } => json!(text),
-                other => json!([encode_chat_part(other, report)]),
+                _ => match encoded_parts.first() {
+                    Some(part) => json!([part]),
+                    None => json!(""),
+                },
             }
-        } else if message.content.is_empty() {
-            // 空 content 走 ""(旧 responses→chat 形态;统一字符串化,
-            // anthropic 源的 null 形态为有意收敛)。
+        } else if encoded_parts.is_empty() {
+            // 空 content 走 "";剥离后为空也不删除消息角色。
             json!("")
         } else {
-            Value::Array(
-                message
-                    .content
-                    .iter()
-                    .map(|part| encode_chat_part(part, report))
-                    .collect(),
-            )
+            Value::Array(encoded_parts)
         },
     );
     if let Some(reasoning) = &message.reasoning
@@ -716,8 +718,8 @@ fn encode_chat_message(
     Value::Object(out)
 }
 
-fn encode_chat_part(part: &ContentPart, report: &mut ConversionReport) -> Value {
-    match part {
+fn encode_chat_part(part: &ContentPart, report: &mut ConversionReport) -> Option<Value> {
+    Some(match part {
         ContentPart::Text { text } => json!({"type": "text", "text": text}),
         ContentPart::ImageRef { url } => json!({"type": "image_url", "image_url": {"url": url}}),
         ContentPart::ImageInline {
@@ -752,8 +754,16 @@ fn encode_chat_part(part: &ContentPart, report: &mut ConversionReport) -> Value 
             }
         }
         ContentPart::Refusal { text } => json!({"type": "refusal", "refusal": text}),
-        ContentPart::Opaque { value, .. } => value.clone(),
-    }
+        ContentPart::Opaque { kind_hint, value } => {
+            return encode_opaque_for_target(
+                kind_hint.as_deref(),
+                value,
+                OpaqueTargetContext::OpenAiChatPart,
+                report,
+                "content",
+            );
+        }
+    })
 }
 
 fn encode_tool_message(message: &Message) -> Value {

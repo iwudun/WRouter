@@ -311,6 +311,25 @@ export function useProvidersState({
     void persistConfig(next, setActionError);
   }
 
+  /** P3:详情面板附加端点表（undefined/空对象 = 摘键，回落主端点）。 */
+  function setProviderEndpoints(
+    providerIndex: number,
+    endpoints: GatewayProviderConfig["endpoints"]
+  ) {
+    const next = buildConfigUpdate((config) => {
+      const provider = config.Providers[providerIndex];
+      if (!provider) {
+        return config;
+      }
+      provider.endpoints = endpoints && Object.keys(endpoints).length > 0
+        ? endpoints
+        : undefined;
+      return config;
+    });
+    setConfigDraft(next);
+    void persistConfig(next, setActionError);
+  }
+
   /** 20261016_03:详情面板自定义请求头(落 `headers` 键,后端
    *  Provider.headers 直接消费;undefined = 摘键)。 */
   function setProviderHeaders(
@@ -616,6 +635,7 @@ export function useProvidersState({
     setProviderEnabled,
     setProviderBaseUrl,
     setProviderUrlMode,
+    setProviderEndpoints,
     setProviderClientFingerprint,
     setProviderHeaders,
     setProviderProtocol,

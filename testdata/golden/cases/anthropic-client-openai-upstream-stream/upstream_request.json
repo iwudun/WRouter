@@ -1,7 +1,7 @@
 {
   "case_id": "anthropic-client-openai-upstream-stream",
   "spec_ref": "20261012_01 §1.4 流式 relay · anthropic × openai",
-  "captured_at": "2026-11-05T14:01:57",
+  "captured_at": "2026-12-01T10:47:21",
   "requests": [
     {
       "method": "POST",

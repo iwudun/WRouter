@@ -26,7 +26,10 @@ use common::*;
 
 mod auth;
 mod passthrough;
+mod decisions;
+mod endpoints;
 mod first_byte;
+mod keepalive;
 mod terminal;
 mod errors;
 mod concurrency;

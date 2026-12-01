@@ -17,6 +17,10 @@ use super::cache_replay::replay_cached_response;
 use super::record_encoder::RecordEncoder;
 use super::stream_control::{continuation_gate, record_stream_client_gone};
 
+/// 转换后 SSE 的客户端空窗心跳：首个真实客户端帧后启动，统一注释行。
+const CLIENT_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const CLIENT_KEEPALIVE_FRAME: &[u8] = b": keepalive\n\n";
+
 /// 流式管线的 HTTP 握手 + 正文通道。
 pub struct StreamSession {
     pub handshake: tokio::sync::oneshot::Receiver<StreamHandshake>,
@@ -221,12 +225,27 @@ fn round_ms(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
-/// 心跳记录(SSE 注释行 / NDJSON 空行)不算上游活动:20261108_01 §4.2
-/// 的空闲超时必须能穿透「只发 ping、永不发终态帧」的挂连接。
-fn record_is_heartbeat(record: &RawRecord) -> bool {
+/// 心跳记录(SSE 注释行 / NDJSON 空行 / Anthropic ping)不算上游活动:
+/// 20261108_01 §4.2 的空闲超时必须能穿透「只发 ping、永不发终态帧」的挂连接。
+fn record_is_heartbeat(protocol: wr_domain::provider::ProviderProtocol, record: &RawRecord) -> bool {
     match record.view() {
         RecordView::Sse(view) => {
-            view.data.is_empty() && view.fields.is_empty() && !view.comments.is_empty()
+            let comment_only =
+                view.data.is_empty() && view.fields.is_empty() && !view.comments.is_empty();
+            if comment_only {
+                return true;
+            }
+            if protocol == wr_domain::provider::ProviderProtocol::Anthropic {
+                if view.event.as_deref() == Some("ping") {
+                    return true;
+                }
+                if let Ok(payload) = serde_json::from_str::<serde_json::Value>(&view.data)
+                    && payload.get("type").and_then(serde_json::Value::as_str) == Some("ping")
+                {
+                    return true;
+                }
+            }
+            false
         }
         RecordView::Ndjson(view) => view.blank,
         _ => false,
@@ -714,6 +733,9 @@ pub(super) async fn run_stream_pipeline(
             let logs_enabled = RequestLogRecorder::call_logs_enabled(&snapshot);
             let capture_enabled = RequestLogRecorder::capture_enabled(&snapshot) && logs_enabled;
             let capture_budget = deps.settings.body_capture_max_bytes;
+            let selected_endpoint = provider.select_endpoint(protocol, candidate_model);
+            let effective_provider = provider.with_endpoint(&selected_endpoint);
+            let provider = &effective_provider;
             let push_record = |status: u16,
                                error: Option<String>,
                                started: Instant,
@@ -747,6 +769,7 @@ pub(super) async fn run_stream_pipeline(
                     upstream_headers: None,
                     conversion: None,
                     response_truncated: false,
+                    provider_endpoint: Some(selected_endpoint.to_log_value()),
                     response_size: None,
                 };
                 capture_with(&capture, |slot| slot.take_into(&mut record));
@@ -1746,6 +1769,9 @@ pub(super) async fn run_stream_pipeline(
                         // 最后一次**真实记录**的时刻;心跳(SSE 注释 / 空行)
                         // 不续命(§4.2「ping 不算内容」)。
                         let mut last_upstream_activity = Instant::now();
+                        // 传输层心跳：首个真实客户端帧成功入队后才启动。
+                        let mut last_client_write: Option<Instant> = None;
+                        let mut next_keepalive_at: Option<Instant> = None;
                         loop {
                             // 20261108_01 §4.2:每轮等待受两个界约束 —— 无记录
                             // 空闲上限,以及答案完成后的 grace 剩余时间。任一
@@ -1755,6 +1781,7 @@ pub(super) async fn run_stream_pipeline(
                             if let Some(end) = answer_end {
                                 wait = wait.min(terminal_grace.saturating_sub(end.elapsed()));
                             }
+                            let mut keepalive_tick = false;
                             let next_chunk = tokio::select! {
                                 chunk = tokio::time::timeout(wait, stream.next_chunk()) => match chunk {
                                     Ok(chunk) => chunk,
@@ -1762,6 +1789,36 @@ pub(super) async fn run_stream_pipeline(
                                         tail_timed_out = true;
                                         break;
                                     }
+                                },
+                                _ = async {
+                                    match next_keepalive_at {
+                                        Some(at) => tokio::time::sleep_until(
+                                            tokio::time::Instant::from_std(at),
+                                        )
+                                        .await,
+                                        None => std::future::pending::<()>().await,
+                                    }
+                                }, if last_client_write.is_some()
+                                    && executor == ResponseExecutor::Sse
+                                    && !native_raw
+                                    && !pump.is_passthrough()
+                                    && !observer.terminal()
+                                    && !delivery.client_gone() =>
+                                {
+                                    if delivery
+                                        .emit_keepalive(CLIENT_KEEPALIVE_FRAME.to_vec())
+                                        .await
+                                        .is_err()
+                                    {
+                                        if answer_end.is_some() {
+                                            answered_client_gone = true;
+                                        }
+                                        break;
+                                    }
+                                    next_keepalive_at =
+                                        Some(Instant::now() + CLIENT_KEEPALIVE_INTERVAL);
+                                    keepalive_tick = true;
+                                    Some(Ok(Vec::new()))
                                 },
                                 _ = wait_client_gone(client_disconnected) => {
                                     delivery.mark_client_gone();
@@ -1804,6 +1861,9 @@ pub(super) async fn run_stream_pipeline(
                                     return Err(StreamPipelineError { client_gone: true });
                                 }
                             };
+                            if keepalive_tick {
+                                continue;
+                            }
                             match next_chunk {
                                 Some(Ok(bytes)) => {
                                     let now = now_epoch_ms();
@@ -1816,7 +1876,7 @@ pub(super) async fn run_stream_pipeline(
                                     };
                                     let mut client_gone = false;
                                     for record in records {
-                                        if !record_is_heartbeat(&record) {
+                                        if !record_is_heartbeat(provider.protocol, &record) {
                                             last_upstream_activity = Instant::now();
                                         }
                                         let observation_only = observer.terminal();
@@ -1856,6 +1916,9 @@ pub(super) async fn run_stream_pipeline(
                                                 }
                                                 if has_frames {
                                                     observer.mark_committed();
+                                                    last_client_write = Some(Instant::now());
+                                                    next_keepalive_at = last_client_write
+                                                        .map(|at| at + CLIENT_KEEPALIVE_INTERVAL);
                                                 }
                                                 note_first_byte(
                                                     deps,
@@ -2819,6 +2882,34 @@ mod tests {
         raw.insert("api_base_url".to_owned(), json!("https://upstream.example/v1"));
         raw.insert("protocol".to_owned(), json!("anthropic"));
         Provider::from_raw(&raw).unwrap()
+    }
+
+    fn sse_record(text: &str) -> RawRecord {
+        let mut framer = SseFramer::new(WireLimits::default(), RecordSource::upstream("test"));
+        framer
+            .feed(text.as_bytes(), 0)
+            .unwrap()
+            .pop()
+            .expect("one record")
+    }
+
+    #[test]
+    fn heartbeat_detection_is_protocol_aware() {
+        let anthropic = wr_domain::provider::ProviderProtocol::Anthropic;
+        let openai = wr_domain::provider::ProviderProtocol::OpenAi;
+        assert!(record_is_heartbeat(openai, &sse_record(": keepalive\n\n")));
+        assert!(record_is_heartbeat(
+            anthropic,
+            &sse_record("event: ping\ndata: {\"type\":\"ping\"}\n\n")
+        ));
+        assert!(!record_is_heartbeat(
+            openai,
+            &sse_record("event: ping\ndata: {\"type\":\"ping\"}\n\n")
+        ));
+        assert!(!record_is_heartbeat(
+            anthropic,
+            &sse_record("event: message_start\ndata: {\"type\":\"message_start\"}\n\n")
+        ));
     }
 
     #[test]

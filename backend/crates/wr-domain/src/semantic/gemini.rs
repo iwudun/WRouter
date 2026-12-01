@@ -28,7 +28,7 @@ use crate::semantic::model::{
     SemanticRequest, SemanticResponse, SourceProtocol, ThinkingOptions, ToolArguments, ToolCall,
     ToolCallId, ToolChoice, ToolDefinition, ToolResult, Usage,
 };
-use crate::semantic::parts::opt_str;
+use crate::semantic::parts::{OpaqueTargetContext, encode_opaque_for_target, opt_str};
 
 // ---------------------------------------------------------------------------
 // Inbound:客户端 gemini(非流面;gemini_stream 请求面属阶段 C)
@@ -974,17 +974,17 @@ fn encode_gemini_part(
         ContentPart::ImageRef { url } => parts.push(json!({
             "fileData": {"fileUri": url},
         })),
-        // 镜像旧 part_from_content 默认分支:带 text 字段的未知块按文本
-        // 保留,其余丢弃并记诊断。
-        ContentPart::Opaque { value, .. } => {
-            if let Some(text) = value.get("text") {
-                parts.push(json!({"text": py_str(text).unwrap_or_else(|| py_json_dumps(text))}));
-            } else {
-                report.push(
-                    DiagnosticCode::OpaquePreserved,
-                    "parts",
-                    "无 text 的未知块丢弃(镜像旧实现)".to_owned(),
-                );
+        // 目标 Gemini 认识带 thoughtSignature 的正文 part，原样保留；
+        // 无 text 的未知块丢弃并记 DroppedField（保留不等于有损）。
+        ContentPart::Opaque { kind_hint, value } => {
+            if let Some(part) = encode_opaque_for_target(
+                kind_hint.as_deref(),
+                value,
+                OpaqueTargetContext::GeminiPart,
+                report,
+                "parts",
+            ) {
+                parts.push(part);
             }
         }
         ContentPart::Refusal { text } => parts.push(json!({"text": text})),

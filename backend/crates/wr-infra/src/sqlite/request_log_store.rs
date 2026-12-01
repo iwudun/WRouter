@@ -2133,6 +2133,12 @@ fn project_retry_attempts(row: &Map<String, Value>) -> Vec<Value> {
                         "upstreamResponseTruncated",
                         Value::Bool(truthy(item.get("upstream_response_truncated"))),
                     ),
+                    (
+                        "providerEndpoint",
+                        item.get("provider_endpoint")
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                    ),
                 ])
             })
             .collect(),

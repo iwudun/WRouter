@@ -5,7 +5,9 @@
     "openai.chat.completions",
     "openai.responses",
     "openai.embeddings",
+    "openai.decisions",
     "anthropic.messages",
+    "systemone",
     "gemini.generateContent",
     "gemini.streamGenerateContent",
     "gemini.interactions"
@@ -143,6 +145,8 @@
     "GET /api/wr/session",
     "POST /v1beta/models/{model}:generateContent",
     "POST /v1beta/models/{model}:streamGenerateContent",
+    "POST /v1/decisions",
+    "POST /v1/systemone",
     "POST /v1/interactions",
     "POST /v1beta/interactions",
     "GET /v1/models"

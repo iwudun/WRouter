@@ -1008,6 +1008,104 @@ fn vendor_signature_is_not_forced_into_another_target() {
     }));
 }
 
+#[test]
+fn p1_anthropic_cache_control_is_stripped_cross_protocol() {
+    let payload = json!({
+        "model": "m",
+        "max_tokens": 8,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}}
+        ]}],
+    });
+    let (converted, report) = crate::protocol::upstream_payload_with_report(
+        "anthropic",
+        &payload,
+        &provider("openai", None),
+    )
+    .unwrap();
+    assert_eq!(converted["messages"][0]["content"][0]["text"], json!("hello"));
+    assert!(converted["messages"][0]["content"][0].get("cache_control").is_none());
+    let report = report.expect("转换报告");
+    assert!(report.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::DroppedField
+            && diagnostic.path.ends_with(".cache_control")
+    }));
+}
+
+#[test]
+fn p1_redacted_thinking_is_dropped_for_non_anthropic_target() {
+    let payload = json!({
+        "model": "m",
+        "max_tokens": 8,
+        "messages": [{"role": "assistant", "content": [
+            {"type": "redacted_thinking", "data": "sealed"},
+            {"type": "text", "text": "answer"}
+        ]}],
+    });
+    let (converted, report) = crate::protocol::upstream_payload_with_report(
+        "anthropic",
+        &payload,
+        &provider("openai", None),
+    )
+    .unwrap();
+    let content = converted["messages"][0]["content"].as_array().unwrap();
+    assert!(content.iter().all(|part| part["type"] != json!("redacted_thinking")));
+    let report = report.expect("转换报告");
+    assert!(report.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::DroppedField
+            && diagnostic.detail.contains("redacted_thinking")
+    }));
+}
+
+#[test]
+fn p1_gemini_signature_text_keeps_text_and_drops_signature() {
+    let payload = json!({
+        "model": "m",
+        "contents": [{"role": "user", "parts": [
+            {"text": "hello", "thoughtSignature": "google-sig"}
+        ]}],
+    });
+    let (converted, report) = crate::protocol::upstream_payload_with_report(
+        "gemini",
+        &payload,
+        &provider("anthropic", None),
+    )
+    .unwrap();
+    let blocks = converted["messages"][0]["content"].as_array().unwrap();
+    assert_eq!(blocks[0]["type"], json!("text"));
+    assert_eq!(blocks[0]["text"], json!("hello"));
+    assert!(blocks[0].get("thoughtSignature").is_none());
+    let report = report.expect("转换报告");
+    assert!(report.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::DroppedField
+            && diagnostic.path.ends_with(".thoughtSignature")
+    }));
+}
+
+#[test]
+fn p1_anthropic_encoder_preserves_native_blocks() {
+    let payload = json!({
+        "model": "m",
+        "max_tokens": 8,
+        "system": [{"type": "text", "text": "sys", "cache_control": {"type": "ephemeral"}}],
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}}
+        ]}],
+    });
+    let (converted, _) = convert_request(
+        SourceProtocol::Anthropic,
+        ProviderProtocol::Anthropic,
+        false,
+        &payload,
+    )
+    .unwrap();
+    assert_eq!(converted["system"][0]["cache_control"]["type"], json!("ephemeral"));
+    assert_eq!(
+        converted["messages"][0]["content"][0]["cache_control"]["type"],
+        json!("ephemeral")
+    );
+}
+
 // -----------------------------------------------------------------------
 // B8:gap 1 新能力 —— gemini 客户端 × openai/anthropic 上游
 // -----------------------------------------------------------------------

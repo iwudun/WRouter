@@ -121,6 +121,8 @@ pub struct AttemptRecord {
     pub conversion: Option<Value>,
     /// 上游响应正文是否被截断。
     pub response_truncated: bool,
+    /// 本次尝试实际使用的端点（P3；source/key/wire）。
+    pub provider_endpoint: Option<Value>,
     /// 上游响应正文原始字节数(截断前)。
     pub response_size: Option<i64>,
 }
@@ -162,6 +164,9 @@ impl AttemptRecord {
             "sent_offset_ms".to_owned(),
             self.sent_offset_ms.map(|v| json!(v)).unwrap_or(Value::Null),
         );
+        if let Some(endpoint) = &self.provider_endpoint {
+            map.insert("provider_endpoint".to_owned(), endpoint.clone());
+        }
         map.insert("started_at".to_owned(), json!(self.started_at));
         // 采集字段只在真有数据时写键(未捕获 ≠ 空值,前端据此区分)。
         if let Some(request) = &self.upstream_request {
@@ -469,10 +474,12 @@ mod json;
 mod native;
 mod prepared;
 mod routing;
+mod decisions;
 mod metrics;
 mod support;
 mod stream;
 
+pub use decisions::spawn_forward_decision;
 pub use delivery::StreamHandshake;
 pub use json::{forward_json, spawn_forward_json};
 pub use routing::{build_fallback_plan, resolve_client_prefix, select_provider};
