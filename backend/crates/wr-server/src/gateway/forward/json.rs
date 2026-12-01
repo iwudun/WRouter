@@ -737,6 +737,10 @@ pub async fn forward_json(
     // 非聚合请求 actual_model == model,不产生键,日志形态零变化)。
     let mut log_extra = savings_extra.clone();
     log_extra.insert(
+        "provider_protocol".to_owned(),
+        Value::String(provider.effective_wire_protocol().to_owned()),
+    );
+    log_extra.insert(
         "usageQuality".to_owned(),
         Value::String(
             if usage.total_tokens > 0 {

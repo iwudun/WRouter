@@ -41,6 +41,9 @@ export function ProvidersView({
   setProviderClientFingerprint,
   setProviderHeaders,
   setProviderUrlMode,
+  setProviderEndpoints,
+  setProviderDefaultEndpoint,
+  setProviderModelWire,
   setProviderEnabled, setProviderFixedKey, migrateProviderLegacyKey, setProviderAccounts,
   setProviderProtocol, setProviderProxy, setProviderName, updateModel,
   onOpenProxySettings, proxyPresets, proxyUpstream, usdCnyRate,
@@ -67,6 +70,19 @@ export function ProvidersView({
   setProviderBaseUrl: (providerIndex: number, baseUrl: string) => void;
   /** 20261014_01:URL 模式切换(full 落键,base 摘键)。 */
   setProviderUrlMode: (providerIndex: number, urlMode: ProviderUrlMode) => void;
+  setProviderEndpoints: (
+    providerIndex: number,
+    endpoints: GatewayProviderConfig["endpoints"]
+  ) => void;
+  setProviderDefaultEndpoint: (
+    providerIndex: number,
+    wire: GatewayProviderProtocol
+  ) => void;
+  setProviderModelWire: (
+    providerIndex: number,
+    model: string,
+    wire: GatewayProviderProtocol | undefined
+  ) => void;
   /** 20261016_03:客户端指纹切换(undefined = 关闭,删掉键)。 */
   setProviderClientFingerprint: (
     providerIndex: number,
@@ -508,6 +524,9 @@ export function ProvidersView({
                 removeProvider={removeProvider}
                 setProviderBaseUrl={setProviderBaseUrl}
                 setProviderUrlMode={setProviderUrlMode}
+                setProviderEndpoints={setProviderEndpoints}
+                setProviderDefaultEndpoint={setProviderDefaultEndpoint}
+                setProviderModelWire={setProviderModelWire}
                 setProviderClientFingerprint={setProviderClientFingerprint}
                 setProviderHeaders={setProviderHeaders}
                 setProviderCredentialMode={setProviderCredentialMode}

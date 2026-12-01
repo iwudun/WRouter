@@ -359,6 +359,11 @@ pub mod endpoint_wire {
             OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES | OPENAI_DECISIONS | SYSTEMONE
         )
     }
+
+    /// 聊天模型可绑定的线格式（决策两条不参与模型绑定）。
+    pub fn is_chat_wire(value: &str) -> bool {
+        matches!(value, OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -542,6 +547,64 @@ fn parse_endpoints(
     Ok(parsed)
 }
 
+/// P3.3:模型级线格式绑定。键必须在 provider.models；值必须是已配置的
+/// 聊天 wire；绑定到附加端点时，该端点 models 若存在必须包含该模型。
+fn parse_model_wires(
+    raw: &Map<String, Value>,
+    provider_models: &[String],
+    main_wire: &str,
+    endpoints: &BTreeMap<String, ProviderEndpoint>,
+) -> Result<BTreeMap<String, String>, String> {
+    let Some(value) = raw
+        .get("modelWires")
+        .or_else(|| raw.get("model_wires"))
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(items) = value.as_object() else {
+        return Err("provider modelWires must be an object".to_owned());
+    };
+    let mut parsed = BTreeMap::new();
+    for (model, wire) in items {
+        let model = model.trim();
+        if model.is_empty() {
+            return Err("provider modelWires has an empty model".to_owned());
+        }
+        if !provider_models.iter().any(|existing| existing == model) {
+            return Err(format!(
+                "provider modelWires model {model} is not in provider.models"
+            ));
+        }
+        let wire = wire
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("provider modelWires.{model} must be a non-empty string"))?;
+        if !endpoint_wire::is_chat_wire(wire) {
+            return Err(format!(
+                "provider modelWires.{model} must be a chat wire, got {wire}"
+            ));
+        }
+        if wire != main_wire && !endpoints.contains_key(wire) {
+            return Err(format!(
+                "provider modelWires.{model} references unconfigured endpoint {wire}"
+            ));
+        }
+        if let Some(endpoint) = endpoints.get(wire)
+            && let Some(allowed) = &endpoint.models
+            && !allowed.iter().any(|item| item == model)
+        {
+            return Err(format!(
+                "provider modelWires.{model} is not listed by endpoint {wire} models"
+            ));
+        }
+        if parsed.insert(model.to_owned(), wire.to_owned()).is_some() {
+            return Err(format!("provider modelWires contains duplicate model {model}"));
+        }
+    }
+    Ok(parsed)
+}
+
 /// 网关转发所需的 provider 实体(R2 子集)。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Provider {
@@ -593,6 +656,8 @@ pub struct Provider {
     pub client_fingerprint: Option<ClientFingerprintOverride>,
     /// P3:附加线格式端点；空 = 仅主端点（存量零变化）。
     pub endpoints: BTreeMap<String, ProviderEndpoint>,
+    /// P3.3:模型 → 聊天线格式绑定；空 = 全部走 Auto。
+    pub model_wires: BTreeMap<String, String>,
 }
 
 impl Provider {
@@ -719,6 +784,7 @@ impl Provider {
         };
         let main_wire = canonical_wire_for(protocol, protocol_style.as_deref());
         let endpoints = parse_endpoints(raw, main_wire, &models)?;
+        let model_wires = parse_model_wires(raw, &models, main_wire, &endpoints)?;
         // Python: {str(k): float(v) for k, v in (value.get("billing") or {}).items()}
         // —— 非数值键值会抛 TypeError,这里镜像为 Err。
         let billing = match raw.get("billing").filter(|v| py_bool(v)) {
@@ -789,6 +855,7 @@ impl Provider {
                 raw.get("clientFingerprint").or_else(|| raw.get("client_fingerprint")),
             ),
             endpoints,
+            model_wires,
         })
     }
 
@@ -836,21 +903,27 @@ impl Provider {
             client_protocol::ANTHROPIC => endpoint_wire::ANTHROPIC_MESSAGES,
             _ => self.canonical_wire_protocol(),
         };
-        if let Some(endpoint) = self.endpoints.get(client_wire)
+        let target_wire = self
+            .model_wires
+            .get(model)
+            .map(String::as_str)
+            .unwrap_or(client_wire);
+        if target_wire != self.canonical_wire_protocol()
+            && let Some(endpoint) = self.endpoints.get(target_wire)
             && endpoint
                 .models
                 .as_ref()
                 .is_none_or(|models| models.iter().any(|allowed| allowed == model))
-            && let Some(family) = wire_family(client_wire)
+            && let Some(family) = wire_family(target_wire)
         {
             return SelectedEndpoint {
                 source: EndpointSource::Attached,
-                key: client_wire.to_owned(),
+                key: target_wire.to_owned(),
                 base_url: endpoint.base_url.clone(),
                 url_mode: endpoint.url_mode,
                 family,
-                native_responses: client_wire == endpoint_wire::OPENAI_RESPONSES,
-                protocol_style: Some(client_wire.to_owned()),
+                native_responses: target_wire == endpoint_wire::OPENAI_RESPONSES,
+                protocol_style: Some(target_wire.to_owned()),
                 models: endpoint.models.clone(),
             };
         }
@@ -1003,6 +1076,17 @@ impl Provider {
                 endpoints.insert(key.clone(), Value::Object(item));
             }
             m.insert("endpoints".to_owned(), Value::Object(endpoints));
+        }
+        if !self.model_wires.is_empty() {
+            m.insert(
+                "modelWires".to_owned(),
+                Value::Object(
+                    self.model_wires
+                        .iter()
+                        .map(|(model, wire)| (model.clone(), Value::String(wire.clone())))
+                        .collect(),
+                ),
+            );
         }
         // 20261126_01 §5:每模型价格目录仅在非空时出站(REST 形状零变化)。
         if !self.model_prices.is_empty() {

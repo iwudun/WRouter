@@ -1676,6 +1676,10 @@ pub(super) async fn run_stream_pipeline(
                                 },
                                 {
                                     let mut log_extra = savings_extra.clone();
+                                    log_extra.insert(
+                                        "provider_protocol".to_owned(),
+                                        Value::String(provider.effective_wire_protocol().to_owned()),
+                                    );
                                     log_extra.extend(upstream_model_extra(
                                         candidate_model,
                                         aggregate_name.as_deref().unwrap_or(&model),
@@ -2583,6 +2587,10 @@ pub(super) async fn run_stream_pipeline(
                                 },
                                 {
                                     let mut log_extra = savings_extra.clone();
+                                    log_extra.insert(
+                                        "provider_protocol".to_owned(),
+                                        Value::String(provider.effective_wire_protocol().to_owned()),
+                                    );
                                     log_extra.extend(upstream_model_extra(
                                         candidate_model,
                                         aggregate_name.as_deref().unwrap_or(&model),

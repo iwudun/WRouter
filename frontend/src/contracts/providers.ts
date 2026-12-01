@@ -129,6 +129,8 @@ export type GatewayProviderConfig = {
   modelPrices?: Record<string, ProviderModelPrice>;
   modelMetadata?: Record<string, ProviderModelMetadata>;
   models: string[];
+  /** P3.3:模型 → 聊天线格式绑定；缺省 = Auto（客户端协议优先）。 */
+  modelWires?: Partial<Record<string, GatewayProviderProtocol>>;
   name: string;
   /** Backend-facing protocol family ("openai" | "anthropic"); the gateway
    *  reads this key (defaults to "openai") while ``type`` stays the
@@ -464,6 +466,32 @@ export type GatewayProviderConnectivityCheckReport = {
   passed: GatewayProviderConnectivityCheckModelResult[];
   probe?: GatewayProviderProbeResult;
   results: GatewayProviderConnectivityCheckModelResult[];
+};
+
+/** P2:一键检测同一 base URL 上的聊天三线格式；只建议，不落库。 */
+export type GatewayProviderEndpointDetectionRequest = {
+  apiKey?: string;
+  baseUrl: string;
+  clientFingerprint?: ProviderClientFingerprintOverride;
+  models?: string[];
+  proxy?: ProviderProxyOverride;
+  urlMode?: ProviderUrlMode;
+};
+
+export type GatewayProviderEndpointDetectionResult = {
+  baseUrl: string;
+  endpoint?: string | null;
+  message?: string | null;
+  model?: string | null;
+  ok: boolean;
+  status?: number | null;
+  usage?: unknown;
+  warning?: string | null;
+  wire: GatewayProviderProtocol;
+};
+
+export type GatewayProviderEndpointDetectionReport = {
+  results: GatewayProviderEndpointDetectionResult[];
 };
 
 /** 「管理与测速」请求：对一组地址测网络往返延迟（不带 Key、不计费）。 */

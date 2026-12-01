@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, ListPlus, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { Check, Copy, ListPlus, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,7 +9,7 @@ import { api, hasBridge } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { cn } from "@/lib/utils";
 import {
-  Field, FieldLabelHint, GatewayProviderConfig, GatewayProviderProtocol, isProviderNameDuplicate, isReservedProviderName,
+  Field, GatewayProviderConfig, GatewayProviderProtocol, isProviderNameDuplicate, isReservedProviderName,
   ProviderClientFingerprintOverride,
   ProviderConnectivityCheckReport,
   ProviderCredentialAccountStat, ProviderCredentialConfig, ProviderKeyMode,
@@ -18,7 +18,7 @@ import {
   fetchProviderModelsForProvider,
   formatContextWindow,
   RefreshButton, createProviderAccount, nextProviderAccountLabel,
-  providerApiKey, providerBaseUrl, providerBaseUrlHintKey, providerCredentialAccounts, providerDisplayIcon, providerIsEnabled, providerFullUrlHintKey, providerKeyMode,
+  providerApiKey, providerBaseUrl, providerCredentialAccounts, providerDisplayIcon, providerIsEnabled, providerKeyMode,
   providerModelSupportsVision,
   providerProtocolOptions,
   clientFingerprintOverrideFromSelection, clientFingerprintSelectionFromOverride,
@@ -31,6 +31,7 @@ import {
   ModelCheckRecord, ProviderConnectivityResultDialog, modelCheckRecordsFromReport
 } from "./provider-connectivity";
 import { ProviderHeadersEditor } from "./provider-headers-editor";
+import { ProviderEndpointsSection } from "./provider-endpoints";
 import { ProviderModelsFetchDialog } from "./provider-models-fetch";
 import { ProviderApiKeysSection } from "./provider-api-keys";
 import {
@@ -62,6 +63,9 @@ export function ProviderDetailPanel({
   migrateProviderLegacyKey,
   setProviderBaseUrl,
   setProviderUrlMode,
+  setProviderEndpoints,
+  setProviderDefaultEndpoint,
+  setProviderModelWire,
   setProviderClientFingerprint,
   setProviderHeaders,
   setProviderCredentialMode,
@@ -93,6 +97,19 @@ export function ProviderDetailPanel({
   setProviderBaseUrl: (providerIndex: number, baseUrl: string) => void;
   /** 20261014_01:URL 模式切换(full 落键,base 摘键)。 */
   setProviderUrlMode: (providerIndex: number, urlMode: ProviderUrlMode) => void;
+  setProviderEndpoints: (
+    providerIndex: number,
+    endpoints: GatewayProviderConfig["endpoints"]
+  ) => void;
+  setProviderDefaultEndpoint: (
+    providerIndex: number,
+    wire: GatewayProviderProtocol
+  ) => void;
+  setProviderModelWire: (
+    providerIndex: number,
+    model: string,
+    wire: GatewayProviderProtocol | undefined
+  ) => void;
   /** 20261016_03:客户端指纹切换(undefined = 关闭,删掉键)。 */
   setProviderClientFingerprint: (
     providerIndex: number,
@@ -214,11 +231,6 @@ export function ProviderDetailPanel({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts.length, apiKey, index]);
-
-  const protocolOptions = useMemo(
-    () => providerProtocolOptions.map((option) => ({ label: t(option.label), value: option.value })),
-    [t]
-  );
 
   // 密钥两模式(2026-09-06):固定密钥 = first(单启用);负载均衡 = balanced。
   const keyModeOptions = useMemo(
@@ -392,74 +404,17 @@ export function ProviderDetailPanel({
             />
           </Field>
 
-          <Field
-            action={
-              <div className="flex shrink-0 items-center gap-2">
-                {/* 20261014_01 §3.2:URL 模式 TAB(详情页与表单同一范式;
-                    切换即时落库,base 摘键)。 */}
-                <div
-                  aria-label={t("URL mode")}
-                  className="grid shrink-0 grid-cols-2 gap-0.5 rounded-lg border border-border/60 bg-muted p-0.5"
-                  role="tablist"
-                >
-                  {([["base", "Base URL"], ["full", "Full URL"]] as const).map(([mode, label]) => (
-                    <button
-                      aria-selected={(provider.urlMode ?? "base") === mode}
-                      className={`rounded-md px-2 py-0.5 text-caption font-semibold transition-colors ${(provider.urlMode ?? "base") === mode ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                      key={mode}
-                      onClick={() => setProviderUrlMode(index, mode)}
-                      role="tab"
-                      type="button"
-                    >
-                      {t(label)}
-                    </button>
-                  ))}
-                </div>
-                <Button
-                  className="h-7 gap-1 px-2 text-caption"
-                  onClick={() => setSpeedTestOpen(true)}
-                  size="sm"
-                  title={t("Manage & speed test")}
-                  type="button"
-                  variant="outline"
-                >
-                  <Zap className="h-3.5 w-3.5" />
-                  {t("Manage & speed test")}
-                </Button>
-              </div>
-            }
-            label={t("Request URL")}
-            labelClassName={sectionLabelClassName}
-            labelHint={
-              <FieldLabelHint>
-                {/* 20261014_01:详情面板只读展示该供应商的 URL 模式语义;
-                    模式切换走编辑弹窗(表单 TAB)。 */}
-                {t(provider.urlMode === "full" ? providerFullUrlHintKey : providerBaseUrlHintKey)}
-              </FieldLabelHint>
-            }
-          >
-            <Input
-              aria-label={t("Request URL")}
-              onBlur={() => {
-                if (baseUrlDraft.trim() !== baseUrl) {
-                  setProviderBaseUrl(index, baseUrlDraft);
-                }
-              }}
-              onChange={(event) => setBaseUrlDraft(event.target.value)}
-              placeholder={provider.urlMode === "full" ? "https://gw.example.com/llm/claude" : "https://api.example.com/v1"}
-              spellCheck={false}
-              value={baseUrlDraft}
-            />
-          </Field>
-
-          <Field label={t("API format")} labelClassName={sectionLabelClassName}>
-            <SelectControl
-              aria-label={t("API format")}
-              onChange={(value) => setProviderProtocol(index, value as GatewayProviderProtocol)}
-              options={protocolOptions}
-              value={protocol}
-            />
-          </Field>
+          <ProviderEndpointsSection
+            index={index}
+            notify={notify}
+            onSpeedTest={() => setSpeedTestOpen(true)}
+            provider={provider}
+            setProviderBaseUrl={setProviderBaseUrl}
+            setProviderDefaultEndpoint={setProviderDefaultEndpoint}
+            setProviderEndpoints={setProviderEndpoints}
+            setProviderProtocol={setProviderProtocol}
+            setProviderUrlMode={setProviderUrlMode}
+          />
 
           {/* API密钥章节(2026-09-06 第五轮起统一渲染密钥列表;存量 legacy
               单密钥由上方 effect 自动迁入)。标题行 = 策略(固定密钥/负载
@@ -654,6 +609,7 @@ export function ProviderDetailPanel({
                       onToggleCheck={() => toggleCheckModel(model)}
                       provider={provider}
                       removeModel={removeModel}
+                      setModelWire={(wire) => setProviderModelWire(index, model, wire)}
                     />
                   ))}
                 </div>
@@ -714,6 +670,9 @@ export function providerModelRowEqual(
     // 20261126_01 §7.2:价格徽标数据源(漏了改价后徽标不重渲染)。
     a.provider.modelPrices === b.provider.modelPrices &&
     a.provider.models === b.provider.models &&
+    a.provider.modelWires === b.provider.modelWires &&
+    a.provider.endpoints === b.provider.endpoints &&
+    a.provider.type === b.provider.type &&
     // 20261201:检测态勾选与「可用/不可用」徽标。
     a.checkMode === b.checkMode &&
     a.checked === b.checked &&
@@ -732,6 +691,7 @@ type ProviderModelRowProps = {
   onToggleCheck: () => void;
   provider: GatewayProviderConfig;
   removeModel: (providerIndex: number, model: string) => void;
+  setModelWire?: (wire: GatewayProviderProtocol | undefined) => void;
 };
 
 /** 20261126_01 §7.2:模型行价格徽标 —— 有价按录入币种显示「输入 / 输出」
@@ -789,11 +749,18 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   onEditModel,
   onToggleCheck,
   provider,
-  removeModel
+  removeModel,
+  setModelWire
 }: ProviderModelRowProps) {
   const t = useAppText();
   // 2026-09-10:直接展示可调用的全称「供应商/模型名」,名称右侧紧跟复制按钮。
   const fullName = `${provider.name}/${model}`;
+  const defaultWire = toProviderProtocol(provider.type) ?? "openai_chat_completions";
+  const configuredWires = Array.from(new Set([
+    defaultWire,
+    ...(Object.keys(provider.endpoints ?? {}) as GatewayProviderProtocol[])
+  ])).filter((wire) => providerProtocolOptions.some((option) => option.value === wire));
+  const boundWire = provider.modelWires?.[model];
   const supportsVision = providerModelSupportsVision(provider, model);
   const contextWindow = provider.modelContextWindow?.[model];
   const [copied, setCopied] = useState(false);
@@ -845,6 +812,21 @@ export const ProviderModelRow = memo(function ProviderModelRow({
       ) : null}
       {contextWindow ? (
         <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground">{formatContextWindow(contextWindow)}</span>
+      ) : null}
+      {!checkMode && configuredWires.length > 1 ? (
+        <SelectControl
+          aria-label={`${t("API format")} ${fullName}`}
+          className="h-7 w-[132px] shrink-0 text-caption"
+          onChange={(value) => setModelWire?.(value ? value as GatewayProviderProtocol : undefined)}
+          options={[
+            { label: t("Auto"), value: "" },
+            ...configuredWires.map((wire) => ({
+              label: providerProtocolOptions.find((option) => option.value === wire)?.label ?? wire,
+              value: wire
+            }))
+          ]}
+          value={boundWire ?? ""}
+        />
       ) : null}
       {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}
       <ProviderModelPriceBadge model={model} provider={provider} />

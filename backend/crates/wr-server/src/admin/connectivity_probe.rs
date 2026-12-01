@@ -657,6 +657,7 @@ pub async fn probe_model_protocol(
             client_fingerprint,
         ),
         endpoints: Default::default(),
+        model_wires: Default::default(),
     };
     let url = protocol_convert::endpoint_with_query(
         client_protocol,
@@ -1054,6 +1055,131 @@ pub async fn check_connectivity(
         },
         "results": results,
     }))
+}
+
+/// P2:对同一 base URL 依次检测聊天三线格式，返回可填入端点表的建议。
+/// 只检测、不保存；`urlMode=full` 的完整端点无法推导其他协议地址，直接拒绝。
+pub async fn detect_endpoints(
+    payload: &Map<String, Value>,
+    proxy_config: Option<&Map<String, Value>>,
+) -> Result<Value, String> {
+    let base_raw = ["baseUrl", "base_url"]
+        .iter()
+        .find_map(|key| payload.get(*key).filter(|value| py_bool(value)).and_then(py_str))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if base_raw.is_empty() {
+        return Err("baseUrl is required".to_owned());
+    }
+    let url_mode = payload
+        .get("urlMode")
+        .or_else(|| payload.get("url_mode"))
+        .and_then(Value::as_str)
+        .map(UrlMode::parse)
+        .unwrap_or_default();
+    if url_mode.is_full() {
+        return Err("full URL mode cannot detect multiple protocols; use base URL mode".to_owned());
+    }
+    let base = strip_endpoint_suffix(&base_raw);
+    if base.is_empty() {
+        return Err("baseUrl is empty after normalization".to_owned());
+    }
+    let models = str_list(py_iter(payload.get("models"))?);
+    let api_key = pick_api_key(payload);
+    let wires = [
+        "openai_chat_completions",
+        "openai_responses",
+        "anthropic_messages",
+    ];
+    let mut results = Vec::new();
+    for wire in wires {
+        let mut one = Map::new();
+        one.insert("baseUrl".to_owned(), Value::String(base.clone()));
+        one.insert("urlMode".to_owned(), Value::String("base".to_owned()));
+        one.insert(
+            "protocols".to_owned(),
+            Value::Array(vec![Value::String(wire.to_owned())]),
+        );
+        let mut probe_payload = Map::new();
+        probe_payload.insert("apiKey".to_owned(), Value::String(api_key.clone()));
+        probe_payload.insert(
+            "models".to_owned(),
+            Value::Array(models.iter().cloned().map(Value::String).collect()),
+        );
+        probe_payload.insert(
+            "candidates".to_owned(),
+            Value::Array(vec![Value::Object(one)]),
+        );
+        if let Some(proxy) = payload.get("proxy") {
+            probe_payload.insert("proxy".to_owned(), proxy.clone());
+        }
+        if let Some(fingerprint) = payload.get("clientFingerprint") {
+            probe_payload.insert("clientFingerprint".to_owned(), fingerprint.clone());
+        }
+        let report = check_connectivity(&probe_payload, proxy_config).await?;
+        let rows = report
+            .get("results")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let supported = rows.iter().find(|row| {
+            row.get("supported")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+        });
+        let selected = supported.or_else(|| rows.first());
+        let mut result = Map::new();
+        result.insert("wire".to_owned(), Value::String(wire.to_owned()));
+        result.insert("baseUrl".to_owned(), Value::String(base.clone()));
+        if let Some(selected_row) = selected {
+            result.insert(
+                "ok".to_owned(),
+                selected_row
+                    .get("supported")
+                    .cloned()
+                    .unwrap_or(Value::Bool(false)),
+            );
+            result.insert(
+                "model".to_owned(),
+                selected_row.get("model").cloned().unwrap_or(Value::Null),
+            );
+            let protocol = selected_row
+                .get("protocols")
+                .and_then(Value::as_array)
+                .and_then(|items| items.first())
+                .cloned()
+                .unwrap_or(Value::Null);
+            result.insert(
+                "endpoint".to_owned(),
+                protocol.get("endpoint").cloned().unwrap_or(Value::Null),
+            );
+            result.insert(
+                "status".to_owned(),
+                protocol.get("status").cloned().unwrap_or(Value::Null),
+            );
+            result.insert(
+                "message".to_owned(),
+                protocol.get("message").cloned().unwrap_or(Value::Null),
+            );
+            result.insert(
+                "usage".to_owned(),
+                protocol.get("usage").cloned().unwrap_or(Value::Null),
+            );
+            result.insert(
+                "warning".to_owned(),
+                protocol.get("warning").cloned().unwrap_or(Value::Null),
+            );
+        } else {
+            result.insert("ok".to_owned(), Value::Bool(false));
+            result.insert(
+                "message".to_owned(),
+                Value::String("No probe result".to_owned()),
+            );
+        }
+        results.push(Value::Object(result));
+    }
+    Ok(json!({ "results": results }))
 }
 
 // ---------------------------------------------------------------------------

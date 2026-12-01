@@ -139,6 +139,60 @@ fn rejects_invalid_endpoint_declarations() {
 }
 
 #[test]
+fn model_wires_override_client_protocol_and_validate_endpoints() {
+    let parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "type": "openai_chat_completions",
+        "models": ["m-chat", "m-anthropic"],
+        "endpoints": {
+            "anthropic_messages": {
+                "api_base_url": "https://anthropic.example",
+                "urlMode": "base",
+                "models": ["m-anthropic"]
+            }
+        },
+        "modelWires": {"m-anthropic": "anthropic_messages"}
+    }))
+    .unwrap();
+    let bound = parsed.select_endpoint("openai", "m-anthropic");
+    assert_eq!(bound.source, EndpointSource::Attached);
+    assert_eq!(bound.key, "anthropic_messages");
+    assert_eq!(bound.family, ProviderProtocol::Anthropic);
+
+    let auto = parsed.select_endpoint("openai", "m-chat");
+    assert_eq!(auto.source, EndpointSource::Main);
+
+    let missing = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "modelWires": {"m": "openai_responses"}
+    }))
+    .unwrap_err();
+    assert!(missing.contains("unconfigured endpoint"), "{missing}");
+
+    let wrong_models = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "anthropic_messages": {
+                "api_base_url": "https://anthropic.example",
+                "urlMode": "base",
+                "models": ["other"]
+            }
+        },
+        "modelWires": {"m": "anthropic_messages"}
+    }));
+    // provider.models 不含 other，端点本身先被拒绝。
+    assert!(wrong_models.is_err());
+}
+
+#[test]
 fn parses_camel_and_overrides() {
     let provider = provider(json!({
         "id": "prov-x", "name": "X", "api_base_url": "https://api.x.com/v1",

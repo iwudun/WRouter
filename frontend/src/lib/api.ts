@@ -15,6 +15,8 @@ import type {
   GatewayEndpointSpeedTestResult,
   GatewayProviderConnectivityCheckRequest,
   GatewayProviderConnectivityCheckReport,
+  GatewayProviderEndpointDetectionReport,
+  GatewayProviderEndpointDetectionRequest,
   GatewayProviderProbeCandidatesRequest,
   GatewayProviderProbeCandidateResult,
   GatewayProviderModelsFetchRequest,
@@ -89,6 +91,8 @@ export const api = {
     call<ProviderAccountSnapshot[]>("getProviderAccountSnapshots", provider, options),
   checkProviderConnectivity: (request: GatewayProviderConnectivityCheckRequest) =>
     call<GatewayProviderConnectivityCheckReport>("checkProviderConnectivity", request),
+  detectProviderEndpoints: (request: GatewayProviderEndpointDetectionRequest) =>
+    call<GatewayProviderEndpointDetectionReport>("detectProviderEndpoints", request),
   probeProviderCandidates: (request: GatewayProviderProbeCandidatesRequest) =>
     call<GatewayProviderProbeCandidateResult | undefined>("probeProviderCandidates", request),
   // 20261017_01:添加模型弹窗「获取模型」——按协议拉上游模型列表。

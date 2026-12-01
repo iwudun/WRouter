@@ -794,6 +794,7 @@ mod endpoint_tests {
             proxy: None,
             client_fingerprint: None,
             endpoints: Default::default(),
+            model_wires: Default::default(),
         }
     }
 

@@ -217,6 +217,7 @@ export function useProvidersState({
         provider.modelMaxOutputTokens = renameRecordKey(provider.modelMaxOutputTokens, model, newName);
         provider.modelMetadata = renameRecordKey(provider.modelMetadata, model, newName);
         provider.modelPrices = renameRecordKey(provider.modelPrices, model, newName);
+        provider.modelWires = renameRecordKey(provider.modelWires, model, newName);
         key = newName;
       }
       if (patch.contextWindow !== undefined) {
@@ -258,6 +259,73 @@ export function useProvidersState({
         }
         provider.modelInputTypes = modelInputTypesForModels(inputTypes, provider.models);
       }
+      return config;
+    });
+    setConfigDraft(next);
+    void persistConfig(next, setActionError);
+  }
+
+  /** P3:把某个已配置端点提升为默认端点；旧默认降级为附加端点。 */
+  function setProviderDefaultEndpoint(
+    providerIndex: number,
+    wire: GatewayProviderProtocol
+  ) {
+    const next = buildConfigUpdate((config) => {
+      const provider = config.Providers[providerIndex];
+      if (!provider) {
+        return config;
+      }
+      const current = toProviderProtocol(provider.type) ?? "openai_chat_completions";
+      if (current === wire) {
+        return config;
+      }
+      const target = provider.endpoints?.[wire];
+      if (!target) {
+        return config;
+      }
+      const endpoints = { ...(provider.endpoints ?? {}) };
+      delete endpoints[wire];
+      endpoints[current] = {
+        api_base_url: provider.api_base_url ?? "",
+        urlMode: provider.urlMode ?? "base"
+      };
+      provider.endpoints = endpoints;
+      provider.type = wire;
+      provider.protocol = protocolFamily(wire);
+      provider.api_base_url = target.api_base_url;
+      provider.urlMode = target.urlMode === "full" ? "full" : undefined;
+      return config;
+    });
+    setConfigDraft(next);
+    void persistConfig(next, setActionError);
+  }
+
+  /** P3.3:模型级上游格式绑定（undefined = Auto）。绑定到附加端点时，
+   *  若该端点已有 models 白名单，自动把模型补入，避免保存校验冲突。 */
+  function setProviderModelWire(
+    providerIndex: number,
+    model: string,
+    wire: GatewayProviderProtocol | undefined
+  ) {
+    const next = buildConfigUpdate((config) => {
+      const provider = config.Providers[providerIndex];
+      if (!provider || !provider.models.includes(model)) {
+        return config;
+      }
+      const wires = { ...(provider.modelWires ?? {}) };
+      if (wire) {
+        wires[model] = wire;
+        const endpoint = provider.endpoints?.[wire];
+        if (endpoint?.models && !endpoint.models.includes(model)) {
+          provider.endpoints = {
+            ...(provider.endpoints ?? {}),
+            [wire]: { ...endpoint, models: [...endpoint.models, model] }
+          };
+        }
+      } else {
+        delete wires[model];
+      }
+      provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
       return config;
     });
     setConfigDraft(next);
@@ -324,6 +392,18 @@ export function useProvidersState({
       provider.endpoints = endpoints && Object.keys(endpoints).length > 0
         ? endpoints
         : undefined;
+      // 删除/移动端点后，清理指向不存在端点的模型绑定，避免保存被后端拒绝。
+      if (provider.modelWires) {
+        const mainWire = toProviderProtocol(provider.type) ?? "openai_chat_completions";
+        const allowed = new Set<string>([mainWire, ...Object.keys(endpoints ?? {})]);
+        const wires = { ...provider.modelWires };
+        for (const [model, wire] of Object.entries(wires)) {
+          if (!wire || !allowed.has(wire)) {
+            delete wires[model];
+          }
+        }
+        provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
+      }
       return config;
     });
     setConfigDraft(next);
@@ -605,6 +685,11 @@ export function useProvidersState({
       if (provider.modelPrices) {
         provider.modelPrices = modelPricesForModels(provider.modelPrices, models);
       }
+      if (provider.modelWires) {
+        const wires = { ...provider.modelWires };
+        delete wires[model];
+        provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
+      }
       return config;
     });
     setConfigDraft(next);
@@ -636,6 +721,8 @@ export function useProvidersState({
     setProviderBaseUrl,
     setProviderUrlMode,
     setProviderEndpoints,
+    setProviderDefaultEndpoint,
+    setProviderModelWire,
     setProviderClientFingerprint,
     setProviderHeaders,
     setProviderProtocol,

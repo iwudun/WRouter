@@ -166,6 +166,7 @@ function normalizeExternalHttpUrl(value: string): string {
  */
 const businessBridge: Partial<WrApi> = {
   checkProviderConnectivity: (request) => rpc("checkProviderConnectivity", [request]) as ReturnType<WrApi["checkProviderConnectivity"]>,
+  detectProviderEndpoints: (request) => rpc("detectProviderEndpoints", [request]) as ReturnType<WrApi["detectProviderEndpoints"]>,
   getAppInfo: () => rpc("getAppInfo") as ReturnType<WrApi["getAppInfo"]>,
   getCallLogs: (filter) => rpc("getCallLogs", [filter]) as ReturnType<WrApi["getCallLogs"]>,
   getConfig: () => rpc("getConfig") as ReturnType<WrApi["getConfig"]>,

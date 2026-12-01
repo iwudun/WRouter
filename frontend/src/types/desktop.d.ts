@@ -14,6 +14,8 @@ import type {
   GatewayEndpointSpeedTestResult,
   GatewayProviderConnectivityCheckReport,
   GatewayProviderConnectivityCheckRequest,
+  GatewayProviderEndpointDetectionReport,
+  GatewayProviderEndpointDetectionRequest,
   GatewayProviderProbeCandidateResult,
   GatewayProviderProbeCandidatesRequest,
   GatewayProviderModelsFetchRequest,
@@ -78,6 +80,7 @@ declare global {
        */
       toggleDevTools?: () => Promise<void>;
       checkProviderConnectivity: (request: GatewayProviderConnectivityCheckRequest) => Promise<GatewayProviderConnectivityCheckReport>;
+      detectProviderEndpoints: (request: GatewayProviderEndpointDetectionRequest) => Promise<GatewayProviderEndpointDetectionReport>;
       exportData: () => Promise<AppDataExportResult>;
       getAppInfo: () => Promise<AppInfo>;
       getCallLogs: (filter?: CallLogListFilter) => Promise<CallLogPage>;

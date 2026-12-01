@@ -15,7 +15,7 @@ use wiremock::matchers::{body_string_contains, header, method, path, query_param
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use wr_server::admin::connectivity_probe::{
-    check_connectivity, fetch_provider_models, probe_candidate, probe_candidates,
+    check_connectivity, detect_endpoints, fetch_provider_models, probe_candidate, probe_candidates,
     probe_model_protocol,
 };
 
@@ -944,6 +944,48 @@ async fn rpc_probe_provider_candidates_wiring() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["value"]["probe"]["models"], json!(["m1"]));
     assert_eq!(body["value"]["probe"]["detectedProtocol"], "openai");
+}
+
+/// detectProviderEndpoints:对同一 base URL 探测聊天三线格式，返回建议。
+#[tokio::test]
+async fn detect_endpoints_probes_chat_and_anthropic() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(chat_response(
+            "m1",
+            "ok",
+            ok_usage(),
+        )))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "m1",
+            "content": [{"type": "text", "text": "ok"}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 3, "output_tokens": 1}
+        })))
+        .mount(&server)
+        .await;
+    let payload = json!({
+        "baseUrl": server.uri(),
+        "apiKey": "sk-test",
+        "models": ["m1"],
+    });
+    let result = detect_endpoints(payload.as_object().unwrap(), None)
+        .await
+        .unwrap();
+    let rows = result["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["wire"], "openai_chat_completions");
+    assert_eq!(rows[0]["ok"], Value::Bool(true));
+    assert_eq!(rows[2]["wire"], "anthropic_messages");
+    assert_eq!(rows[2]["ok"], Value::Bool(true));
 }
 
 /// REST POST /api/v1/providers/probe:无 id → 400;未知 provider → 404;

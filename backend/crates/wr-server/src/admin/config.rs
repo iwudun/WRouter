@@ -47,6 +47,7 @@ fn is_known(m: &str) -> bool {
             | "getGatewayStatus"
             | "getAppInfo"
             | "checkProviderConnectivity"
+            | "detectProviderEndpoints"
             | "getProviderAccountSnapshots"
             | "probeProviderCandidates"
             | "fetchProviderModels"
@@ -157,6 +158,17 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
             super::connectivity_probe::check_connectivity(&payload, proxy_config.as_ref())
                 .await
                 .map_err(|e| format!("checkProviderConnectivity: {e}"))
+        }
+        "detectProviderEndpoints" => {
+            let payload = args
+                .first()
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let proxy_config = admin_proxy_config(state).await;
+            super::connectivity_probe::detect_endpoints(&payload, proxy_config.as_ref())
+                .await
+                .map_err(|e| format!("detectProviderEndpoints: {e}"))
         }
         "probeProviderCandidates" => {
             let payload = args
