@@ -1118,6 +1118,7 @@ pub async fn detect_endpoints(
             probe_payload.insert("clientFingerprint".to_owned(), fingerprint.clone());
         }
         let report = check_connectivity(&probe_payload, proxy_config).await?;
+        let detected_at = chrono::Utc::now().timestamp_millis();
         let rows = report
             .get("results")
             .and_then(Value::as_array)
@@ -1132,6 +1133,7 @@ pub async fn detect_endpoints(
         let mut result = Map::new();
         result.insert("wire".to_owned(), Value::String(wire.to_owned()));
         result.insert("baseUrl".to_owned(), Value::String(base.clone()));
+        result.insert("detectedAt".to_owned(), json!(detected_at));
         if let Some(selected_row) = selected {
             result.insert(
                 "ok".to_owned(),

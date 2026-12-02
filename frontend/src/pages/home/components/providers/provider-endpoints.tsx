@@ -26,7 +26,7 @@ import type {
 import {
   FieldLabelHint,
   probeProxyPayload,
-  providerApiKey,
+  providerProbeApiKey,
   providerProtocolPathSuffix,
   providerProtocolShortLabel,
   toProviderProtocol,
@@ -45,12 +45,18 @@ const chatWireOrder: GatewayProviderProtocol[] = [
 const wireLabel = (wire: ProviderEndpointProtocol, t: Translate) =>
   t(providerProtocolShortLabel(wire));
 
-function EndpointProtocolLabel({ wire, t }: { wire: ProviderEndpointProtocol; t: Translate }) {
+const wireTitle = (wire: ProviderEndpointProtocol, t: Translate) => {
   const suffix = providerProtocolPathSuffix(wire);
+  return suffix ? `${wireLabel(wire, t)} (${suffix})` : wireLabel(wire, t);
+};
+
+function EndpointProtocolLabel({ wire, t }: { wire: ProviderEndpointProtocol; t: Translate }) {
   return (
-    <span className="flex min-w-0 items-baseline gap-1">
-      <span className="shrink-0 text-body font-medium text-foreground">{wireLabel(wire, t)}</span>
-      {suffix ? <span className="shrink-0 font-mono text-caption text-muted-foreground">({suffix})</span> : null}
+    <span
+      className="block min-w-0 truncate text-body font-medium text-foreground"
+      title={wireTitle(wire, t)}
+    >
+      {wireLabel(wire, t)}
     </span>
   );
 }
@@ -155,12 +161,10 @@ function AddEndpointMenu({
                 onSelect(wire);
               }}
               role="menuitem"
+              title={wireTitle(wire, t)}
               type="button"
             >
               <span className="min-w-0 truncate">{wireLabel(wire, t)}</span>
-              <span className="shrink-0 font-mono text-caption text-muted-foreground">
-                ({providerProtocolPathSuffix(wire)})
-              </span>
             </button>
           ))}
         </PopoverContent>,
@@ -370,9 +374,13 @@ function detectionDuration(result: GatewayProviderEndpointDetectionResult) {
   return typeof result.durationMs === "number" ? `${(result.durationMs / 1000).toFixed(2)}s` : "—";
 }
 
+function detectionTimestamp(result: GatewayProviderEndpointDetectionResult) {
+  return typeof result.detectedAt === "number" ? new Date(result.detectedAt).toLocaleString() : "—";
+}
+
 function detectionTitle(result: GatewayProviderEndpointDetectionResult, t: Translate) {
   return [
-    `${t("Detection time")}: ${detectionDuration(result)}`,
+    `${t("Detected at")}: ${detectionTimestamp(result)}`,
     `${t("Detection result")}: ${result.message || (result.ok ? t("Available") : t("Unavailable"))}`,
     result.status ? `HTTP ${result.status}` : "",
     result.endpoint || "",
@@ -617,12 +625,17 @@ export function ProviderEndpointsSection({
       notify(t("Add at least one model before detecting protocols."));
       return;
     }
+    const apiKey = providerProbeApiKey(provider);
+    if (!apiKey) {
+      notify(t("Add at least one API key before detecting protocols."));
+      return;
+    }
     setDetecting(true);
     setDetections([]);
     setDetectionDialogOpen(false);
     try {
       const report = await api.detectProviderEndpoints({
-        apiKey: providerApiKey(provider),
+        apiKey,
         baseUrl: baseUrlLabel,
         clientFingerprint: provider.clientFingerprint,
         models: provider.models,
@@ -676,17 +689,6 @@ export function ProviderEndpointsSection({
             <RefreshCw className={detecting ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
             {detecting ? t("Detecting") : t("Detect protocols")}
           </Button>
-          {detections.length > 0 ? (
-            <Button
-              className="h-7 px-2 text-body"
-              onClick={() => setDetectionDialogOpen(true)}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {t("View results")}
-            </Button>
-          ) : null}
           <Button
             className="h-7 gap-1 px-2 text-body"
             onClick={onSpeedTest}
@@ -706,20 +708,22 @@ export function ProviderEndpointsSection({
           <div className="w-[196px] shrink-0 min-w-0">
             <EndpointProtocolLabel wire={defaultWire} t={t} />
           </div>
-          <div className="min-w-0 flex-1">
-            <EndpointAddress
-              ariaLabel={t("Default endpoint address")}
-              draft={editValue}
-              editing={editing?.isDefault === true}
-              onCancel={cancelEdit}
-              onCommit={commitEdit}
-              onDraftChange={setEditValue}
-              onStartEdit={() => startEdit(true, defaultWire, baseUrlLabel)}
-              value={baseUrlLabel}
-            />
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <EndpointAddress
+                ariaLabel={t("Default endpoint address")}
+                draft={editValue}
+                editing={editing?.isDefault === true}
+                onCancel={cancelEdit}
+                onCommit={commitEdit}
+                onDraftChange={setEditValue}
+                onStartEdit={() => startEdit(true, defaultWire, baseUrlLabel)}
+                value={baseUrlLabel}
+              />
+            </div>
+            <DetectionBadge result={detectionByWire.get(defaultWire)} t={t} />
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <DetectionBadge result={detectionByWire.get(defaultWire)} t={t} />
             <Badge className="px-1.5 py-0" variant="secondary">{t("Default")}</Badge>
             <UrlModeButton
               mode={provider.urlMode ?? "base"}
@@ -748,20 +752,22 @@ export function ProviderEndpointsSection({
               <div className="w-[196px] shrink-0 min-w-0">
                 <EndpointProtocolLabel wire={wire} t={t} />
               </div>
-              <div className="min-w-0 flex-1">
-                <EndpointAddress
-                  ariaLabel={t("Endpoint address")}
-                  draft={editValue}
-                  editing={editing?.wire === wire && !editing.isDefault}
-                  onCancel={cancelEdit}
-                  onCommit={commitEdit}
-                  onDraftChange={setEditValue}
-                  onStartEdit={() => startEdit(false, wire, endpoint.api_base_url)}
-                  value={endpoint.api_base_url}
-                />
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <EndpointAddress
+                    ariaLabel={t("Endpoint address")}
+                    draft={editValue}
+                    editing={editing?.wire === wire && !editing.isDefault}
+                    onCancel={cancelEdit}
+                    onCommit={commitEdit}
+                    onDraftChange={setEditValue}
+                    onStartEdit={() => startEdit(false, wire, endpoint.api_base_url)}
+                    value={endpoint.api_base_url}
+                  />
+                </div>
+                <DetectionBadge result={detectionByWire.get(wire)} t={t} />
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <DetectionBadge result={detectionByWire.get(wire)} t={t} />
                 {endpoint.models?.length ? (
                   <span className="text-caption text-muted-foreground">{endpoint.models.length} {t("models")}</span>
                 ) : null}

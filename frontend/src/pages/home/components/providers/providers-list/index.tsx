@@ -5,6 +5,7 @@ import { CircleAlert, Layers3, Plus, Search, Server, Trash2, X } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { GatewayProviderConfig, ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
 import {
   GatewayProviderProtocol, ModelGroupConfig,
@@ -342,48 +343,58 @@ export function ProvidersView({
   const addLabel = activeTab === "providers" ? t("Add provider") : t("Add model group");
   const searchLabel = activeTab === "providers" ? t("Search providers and models") : t("Search model groups");
 
-  const tabButtonClass = (active: boolean) =>
-    `rounded-md px-2 py-1.5 text-caption font-semibold transition-colors ${
-      active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-    }`;
+  const tabButtonClass = (active: boolean) => cn(
+    "relative flex h-10 items-center gap-1.5 border-b-2 px-3 text-body font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/30",
+    active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+  );
+  const tabCountClass = (active: boolean) => cn(
+    "rounded-full px-1.5 py-0 text-caption tabular-nums",
+    active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
+  );
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
-      {/* 20261129_02:页面顶部「供应商 / 聚合模型」分区 Tab。 */}
-      <div
-        aria-label={t("Model management sections")}
-        className="mx-auto grid w-[240px] shrink-0 grid-cols-2 gap-1 rounded-lg border border-border/60 bg-muted p-1"
-        role="tablist"
-      >
-        {(["providers", "groups"] as const).map((tab) => (
-          <button
-            aria-controls="providers-tabpanel"
-            aria-selected={activeTab === tab}
-            className={tabButtonClass(activeTab === tab)}
-            id={`providers-tab-${tab}`}
-            key={tab}
-            onClick={() => selectTab(tab)}
-            role="tab"
-            type="button"
-          >
-            {tab === "providers" ? t("Providers") : t("Model groups")}
-          </button>
-        ))}
-      </div>
-
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       {/* 20261104_01:恢复卡片壳 —— 此前为「透出背景」整页摊在页面底色上
           (无边框、无卡片底色),现在 master-detail 回到有边框的卡片容器里;
           左右两栏之间仍用 1px 分隔线分区。 */}
       <motion.div
         animate={{ opacity: 1 }}
-        aria-labelledby={`providers-tab-${activeTab}`}
-        className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-card"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-card"
         data-module="providers-card"
-        id="providers-tabpanel"
         initial={{ opacity: 0 }}
-        role="tabpanel"
         transition={{ duration: 0.15 }}
       >
+        <div
+          aria-label={t("Model management sections")}
+          className="flex h-10 shrink-0 items-stretch gap-1 border-b border-border/60 px-2"
+          role="tablist"
+        >
+          {(["providers", "groups"] as const).map((tab) => {
+            const active = activeTab === tab;
+            const count = tab === "providers" ? providers.length : modelGroups.length;
+            return (
+              <button
+                aria-controls="providers-tabpanel"
+                aria-selected={active}
+                className={tabButtonClass(active)}
+                id={`providers-tab-${tab}`}
+                key={tab}
+                onClick={() => selectTab(tab)}
+                role="tab"
+                type="button"
+              >
+                {tab === "providers" ? t("Providers") : t("Model groups")}
+                <span className={tabCountClass(active)}>{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div
+          aria-labelledby={`providers-tab-${activeTab}`}
+          className="flex min-h-0 min-w-0 flex-1"
+          id="providers-tabpanel"
+          role="tabpanel"
+        >
         <div className="flex w-[280px] min-w-0 shrink-0 flex-col border-r border-border/60">
           <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3">
             <div className="relative min-w-0 flex-1">
@@ -608,6 +619,7 @@ export function ProvidersView({
             onConfirm={confirmGroupDelete}
           />
         ) : null}
+        </div>
       </motion.div>
     </div>
   );

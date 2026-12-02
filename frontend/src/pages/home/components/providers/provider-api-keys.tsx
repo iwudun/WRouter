@@ -577,9 +577,18 @@ function ProviderApiKeyRow({
       <span className="w-[112px] shrink-0 truncate text-body font-medium text-foreground" title={account.label || accountId}>
         {account.label || accountId}
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-body text-muted-foreground" title={t("API key")}>
-        {maskedApiKey(account.api_key, t)}
-      </span>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-mono text-body text-muted-foreground" title={t("API key")}>
+          {maskedApiKey(account.api_key, t)}
+        </span>
+        <Badge
+          className="shrink-0 px-1.5 py-0"
+          title={badgeTitle}
+          variant={state === "ok" ? "success" : state === "cooling" ? "warning" : "outline"}
+        >
+          {state === "cooling" ? `${badgeLabel} ${formatCooldownRemaining(remainingMs)}` : badgeLabel}
+        </Badge>
+      </div>
       {fixedMode ? (
         enabled ? <Badge className="shrink-0 px-1.5 py-0" variant="secondary">{t("Current fixed")}</Badge> : null
       ) : (
@@ -587,14 +596,7 @@ function ProviderApiKeyRow({
           {t("Weight")} {account.weight ?? 1}
         </span>
       )}
-      <Badge
-        className="shrink-0 px-1.5 py-0"
-        title={badgeTitle}
-        variant={state === "ok" ? "success" : state === "cooling" ? "warning" : "outline"}
-      >
-        {state === "cooling" ? `${badgeLabel} ${formatCooldownRemaining(remainingMs)}` : badgeLabel}
-      </Badge>
-      <Toggle checked={enabled} onChange={onToggleEnabled} size="sm" title={t("Key status")} />
+      <Toggle checked={enabled} onChange={onToggleEnabled} size="xs" title={t("Key status")} />
       <ProviderApiKeyRowMenu
         clearing={clearing}
         onClearCooldown={onClearCooldown}

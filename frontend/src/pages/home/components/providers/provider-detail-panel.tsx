@@ -334,8 +334,9 @@ export function ProviderDetailPanel({
     return result.models;
   }
 
-  // 详情页章节标题与左侧供应商列表名称保持同一主文字层级。
+  // 详情页主章节与左侧供应商列表名称保持同一主文字层级；高级设置内部标题再降一级。
   const sectionLabelClassName = "text-body font-medium text-foreground";
+  const advancedSectionLabelClassName = "text-caption font-medium text-muted-foreground";
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -410,7 +411,7 @@ export function ProviderDetailPanel({
               <div className="flex shrink-0 items-center gap-2">
                 <SelectControl
                   aria-label={t("Key strategy")}
-                  className="w-[132px] text-body"
+                  className="h-7 w-[132px] text-body"
                   onChange={(value) => setProviderCredentialMode(index, value as ProviderKeyMode)}
                   options={keyModeOptions}
                   value={keyMode}
@@ -419,12 +420,12 @@ export function ProviderDetailPanel({
                   className="h-7 gap-1 px-2 text-body"
                   onClick={addApiKey}
                   size="sm"
-                  title={t("Add API key")}
+                  title={t("Add key")}
                   type="button"
                   variant="outline"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  {t("Add API key")}
+                  {t("Add key")}
                 </Button>
                 {accounts.length > 0 ? (
                   <RefreshButton
@@ -460,12 +461,12 @@ export function ProviderDetailPanel({
               API 密钥之后)。有非默认配置时默认展开,收起态标题行只摘要
               非默认项。三字段组件/交互原样保留,仅收纳进折叠层。 */}
           <ProviderAdvancedSettings
-            contentClassName="space-y-4"
+            contentClassName="space-y-4 pl-3"
             defaultOpen={advancedConfigured}
             summary={advancedSummary}
           >
             <ProviderProxyField
-              labelClassName={sectionLabelClassName}
+              labelClassName={advancedSectionLabelClassName}
               mode={proxyDraft.mode}
               onChange={changeProxy}
               onOpenProxySettings={onOpenProxySettings}
@@ -474,7 +475,7 @@ export function ProviderDetailPanel({
             />
 
             <ProviderClientFingerprintField
-              labelClassName={sectionLabelClassName}
+              labelClassName={advancedSectionLabelClassName}
               mode={fingerprintDraft.clientFingerprintMode}
               onChange={changeClientFingerprint}
               presetId={fingerprintDraft.clientFingerprintPresetId}
@@ -483,7 +484,7 @@ export function ProviderDetailPanel({
 
             <ProviderHeadersEditor
               headers={provider.headers}
-              labelClassName={sectionLabelClassName}
+              labelClassName={advancedSectionLabelClassName}
               onChange={(next) => setProviderHeaders(index, next)}
             />
           </ProviderAdvancedSettings>

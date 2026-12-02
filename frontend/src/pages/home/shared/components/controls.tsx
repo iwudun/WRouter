@@ -225,7 +225,7 @@ export function TextAreaControl({
   );
 }
 
-export function Toggle({ checked, disabled = false, onChange, size, title }: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void; size?: "default" | "sm"; title?: string }) {
+export function Toggle({ checked, disabled = false, onChange, size, title }: { checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void; size?: "default" | "sm" | "xs"; title?: string }) {
   return <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} size={size} title={title} />;
 }
 

@@ -48,6 +48,7 @@
 | [L-031](#l-031) | 缓存值必须与读取路径的表示一致，有状态引用不进缓存 | 1 | — |
 | [L-032](#l-032) | Windows 上 `child.kill()` 杀不掉 npx 底下的真实进程 | 1 | — |
 | [L-033](#l-033) | 集成测试共用固定临时目录，并行时撞 SQLite 锁 | 1 | — |
+| [L-034](#l-034) | 探测入口必须复用凭据池选钥函数 | 1 | — |
 
 ---
 
@@ -368,3 +369,12 @@
 - **why**：2026-11-14 —— `tests/health.rs` 的 `test_settings()` 让三个测试共用 `wr-server-test-data`，CI 上并行执行同时打开同一个 SQLite 文件，在 `PRAGMA journal_mode=WAL` 阶段争抢锁，报 `Storage("pragma failed: database is locked")`，`unknown_route_is_404` 与 `management_health_matches_python_shape` 偶发失败（`-p wr-server --test health`）。本地 CPU 并发低，前两次 CI 都通过，第三次才暴露，一度被误判成网络抖动去重跑。
 - **证据**：seen 1（2026-11-14，run 43609690913 日志；修复见 `fix(test): health 测试改用独立临时目录`）。
 - **应用**：任何新建的集成测试、任何在测试里 `SqliteStore::open` 或写配置文件的地方。`gateway/common.rs` 与 `routing.rs` 是靠调用点覆盖 `settings.data_dir` 才没踩，新代码不要依赖这种隐式约定。
+
+### L-034
+
+**探测入口必须复用凭据池选钥函数**
+
+- **规则**：供应商探测、协议检测、模型拉取等管理面入口必须复用 `providerProbeApiKey`，不能直接读 legacy `providerApiKey`；解析不到可用密钥时应在前端明确中止，而不是发无认证请求。
+- **why**：2026-12-02 协议检测三个协议均返回 `HTTP 401: 未提供令牌`。根因是密钥已迁入 `accounts` 凭据池，但 `provider-endpoints.tsx` 仍只读 `api_key`，导致空密钥进入探测请求。直接修 URL 或协议编码会完全误判。
+- **证据**：seen 1（2026-12-02，`provider-endpoints.tsx` 的 `detect()` 使用 `providerApiKey`；同仓 `providerProbeApiKey.test.ts` 已覆盖池优先语义）。
+- **应用**：任何新增探测/检测/拉模型入口；改凭据池或 legacy 密钥兼容逻辑时，遍历所有探测调用点确认走同一选钥函数。

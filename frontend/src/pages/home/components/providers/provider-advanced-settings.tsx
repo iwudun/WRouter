@@ -78,19 +78,21 @@ export function ProviderAdvancedSettings({
         onClick={() => setOpen((value) => !value)}
         type="button"
       >
-        {/* 收起=箭头向右,展开=旋转向下(经典 disclosure 语义)。 */}
-        <ChevronRight
-          className={cn(
-            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-90"
-          )}
-        />
-        <span className="shrink-0 text-caption font-medium text-foreground">
-          {t("Advanced settings")}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="shrink-0 text-body font-medium text-foreground">
+            {t("Advanced settings")}
+          </span>
+          {/* 收起=箭头向右,展开=旋转向下(经典 disclosure 语义)。 */}
+          <ChevronRight
+            className={cn(
+              "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-90"
+            )}
+          />
+          {summary ? (
+            <span className="min-w-0 truncate text-caption text-muted-foreground">{summary}</span>
+          ) : null}
         </span>
-        {summary ? (
-          <span className="min-w-0 truncate text-caption text-muted-foreground">{summary}</span>
-        ) : null}
       </button>
       {open ? <div className={cn("min-w-0 pt-2", contentClassName)}>{children}</div> : null}
     </div>
