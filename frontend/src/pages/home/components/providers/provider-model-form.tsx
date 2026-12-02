@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
+import type { GatewayProviderProtocol, ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
 import { cn } from "@/lib/utils";
-import { Field, useAppText } from "../../shared/index";
+import { Field, FieldLabelHint, SelectControl, providerProtocolShortLabel, useAppText } from "../../shared/index";
 
 // F4.3: 从 providers-list.tsx 拆出 —— 模型新增/编辑共用表单对话框。
 // 2026-09-10: 按参考稿重排 —— 名称/上下文窗口/最大输出 Token 三个直填字段
@@ -17,6 +17,7 @@ import { Field, useAppText } from "../../shared/index";
 // 本表单只保留手填新增/编辑。
 
 export type ModelFormFields = {
+  apiFormat?: GatewayProviderProtocol;
   contextWindow?: number;
   inputTypes: ProviderModelInputType[];
   maxOutputTokens?: number;
@@ -77,6 +78,7 @@ function convertPriceText(raw: string, from: "CNY" | "USD", to: "CNY" | "USD", r
 // rejected inline: existingModels must contain every currently registered
 // model name (edit mode includes the model's own name).
 export function ModelFormDialog({
+  configuredWires = [],
   existingModels,
   initial,
   mode,
@@ -85,8 +87,10 @@ export function ModelFormDialog({
   open,
   usdCnyRate
 }: {
+  configuredWires?: GatewayProviderProtocol[];
   existingModels: string[];
   initial?: {
+    apiFormat?: GatewayProviderProtocol;
     contextWindow?: number;
     inputTypes?: ProviderModelInputType[];
     maxOutputTokens?: number;
@@ -105,6 +109,7 @@ export function ModelFormDialog({
   const [contextWindow, setContextWindow] = useState("1000000");
   const [maxOutputTokens, setMaxOutputTokens] = useState("128000");
   const [inputTypes, setInputTypes] = useState<ProviderModelInputType[]>(["text"]);
+  const [apiFormat, setApiFormat] = useState<GatewayProviderProtocol | "">("");
   // 20261126_01 §7.1:定价区(币种默认人民币;缓存两项留空 = 回退输入价)。
   const [priceCurrency, setPriceCurrency] = useState<"CNY" | "USD">("CNY");
   const [priceInput, setPriceInput] = useState("");
@@ -124,6 +129,7 @@ export function ModelFormDialog({
       setContextWindow(mode === "edit" ? String(initial?.contextWindow ?? "") : "1000000");
       setMaxOutputTokens(mode === "edit" ? String(initial?.maxOutputTokens ?? "") : "128000");
       setInputTypes(mode === "edit" ? initial?.inputTypes ?? ["text"] : ["text"]);
+      setApiFormat(mode === "edit" ? initial?.apiFormat ?? "" : "");
       const seededPrice = mode === "edit" ? initial?.price : undefined;
       setPriceCurrency(seededPrice?.currency === "USD" ? "USD" : "CNY");
       setPriceInput(seededPrice ? String(seededPrice.inputPerMillion) : "");
@@ -213,6 +219,7 @@ export function ModelFormDialog({
         }
       : undefined;
   const fields: ModelFormFields = {
+    ...(configuredWires.length > 0 ? { apiFormat: apiFormat || undefined } : {}),
     contextWindow: Number.isFinite(parsedContextWindow) && parsedContextWindow > 0 ? parsedContextWindow : undefined,
     inputTypes,
     maxOutputTokens: Number.isFinite(parsedMaxOutputTokens) && parsedMaxOutputTokens > 0 ? parsedMaxOutputTokens : undefined,
@@ -282,6 +289,25 @@ export function ModelFormDialog({
               ) : null}
             </div>
           </Field>
+          {configuredWires.length > 0 ? (
+            <Field
+              label={t("Protocol binding")}
+              labelHint={<FieldLabelHint>{t("Model protocol binding hint")}</FieldLabelHint>}
+            >
+              <SelectControl
+                aria-label={t("Protocol binding")}
+                onChange={(value) => setApiFormat(value as GatewayProviderProtocol | "")}
+                options={[
+                  { label: t("Auto"), value: "" },
+                  ...configuredWires.map((wire) => ({
+                    label: t(providerProtocolShortLabel(wire)),
+                    value: wire
+                  }))
+                ]}
+                value={apiFormat}
+              />
+            </Field>
+          ) : null}
           <Field label={t("Context window")}>
             <Input
               inputMode="numeric"

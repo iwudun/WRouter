@@ -199,7 +199,7 @@ export function useProvidersState({
     void persistConfig(next, setActionError);
   }
 
-  function updateModel(providerIndex: number, model: string, patch: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice }) {
+  function updateModel(providerIndex: number, model: string, patch: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice }) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const models = provider ? mergeProviderModelLists(provider.models) : [];
@@ -219,6 +219,22 @@ export function useProvidersState({
         provider.modelPrices = renameRecordKey(provider.modelPrices, model, newName);
         provider.modelWires = renameRecordKey(provider.modelWires, model, newName);
         key = newName;
+      }
+      if ("apiFormat" in patch) {
+        const wires = { ...(provider.modelWires ?? {}) };
+        if (patch.apiFormat) {
+          wires[key] = patch.apiFormat;
+          const endpoint = provider.endpoints?.[patch.apiFormat];
+          if (endpoint?.models && !endpoint.models.includes(key)) {
+            provider.endpoints = {
+              ...(provider.endpoints ?? {}),
+              [patch.apiFormat]: { ...endpoint, models: [...endpoint.models, key] }
+            };
+          }
+        } else {
+          delete wires[key];
+        }
+        provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
       }
       if (patch.contextWindow !== undefined) {
         const windows = { ...(provider.modelContextWindow ?? {}) };
@@ -560,7 +576,7 @@ export function useProvidersState({
     void persistConfig(updated, setActionError);
   }
 
-  function addModel(providerIndex: number, name: string, fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice }) {
+  function addModel(providerIndex: number, name: string, fields: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice }) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const trimmed = name.trim();
@@ -569,6 +585,17 @@ export function useProvidersState({
       }
       const models = mergeProviderModelLists([...provider.models, trimmed]);
       provider.models = models;
+      if (fields.apiFormat) {
+        const wires = { ...(provider.modelWires ?? {}), [trimmed]: fields.apiFormat };
+        provider.modelWires = wires;
+        const endpoint = provider.endpoints?.[fields.apiFormat];
+        if (endpoint?.models && !endpoint.models.includes(trimmed)) {
+          provider.endpoints = {
+            ...(provider.endpoints ?? {}),
+            [fields.apiFormat]: { ...endpoint, models: [...endpoint.models, trimmed] }
+          };
+        }
+      }
       if (fields.contextWindow !== undefined) {
         const windows = { ...(provider.modelContextWindow ?? {}) };
         windows[trimmed] = fields.contextWindow;

@@ -480,6 +480,7 @@ export type GatewayProviderEndpointDetectionRequest = {
 
 export type GatewayProviderEndpointDetectionResult = {
   baseUrl: string;
+  durationMs?: number | null;
   endpoint?: string | null;
   message?: string | null;
   model?: string | null;

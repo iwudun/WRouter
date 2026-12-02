@@ -267,6 +267,7 @@ export function ModelGroupPanel({
   providers: GatewayProviderConfig[];
 }) {
   const t = useAppText();
+  const sectionLabelClassName = "text-body font-medium text-foreground";
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickModel, setQuickModel] = useState("");
   // 快捷添加勾选集:默认全选提供该模型的供应商,用户可只勾选部分添加。
@@ -498,6 +499,7 @@ export function ModelGroupPanel({
 
           <Field
             label={t("Group name")}
+            labelClassName={sectionLabelClassName}
             labelHint={
               <FieldLabelHint>
                 {t("Clients call this aggregate as WRouter/<name>; it resolves to the target models below.")}
@@ -541,6 +543,7 @@ export function ModelGroupPanel({
 
           <Field
             label={t("Routing strategy")}
+            labelClassName={sectionLabelClassName}
             labelHint={<FieldLabelHint>{t(STRATEGY_HINTS[strategy])}</FieldLabelHint>}
           >
             <SelectControl
@@ -559,7 +562,7 @@ export function ModelGroupPanel({
             action={
               <div className="flex items-center gap-1.5">
                 <Button
-                  className="h-7 gap-1 px-2 text-caption"
+                  className="h-7 gap-1 px-2 text-body"
                   onClick={() => setQuickAddOpen(true)}
                   size="sm"
                   type="button"
@@ -569,7 +572,7 @@ export function ModelGroupPanel({
                   {t("Quick add")}
                 </Button>
                 <Button
-                  className="h-7 gap-1 px-2 text-caption"
+                  className="h-7 gap-1 px-2 text-body"
                   onClick={addPendingTarget}
                   size="sm"
                   type="button"
@@ -581,6 +584,7 @@ export function ModelGroupPanel({
               </div>
             }
             label={t("Target model pool")}
+            labelClassName={sectionLabelClassName}
             labelHint={
               <FieldLabelHint>
                 {t("Priority follows list order: the higher up, the earlier it is tried.")}

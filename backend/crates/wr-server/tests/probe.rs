@@ -984,6 +984,7 @@ async fn detect_endpoints_probes_chat_and_anthropic() {
     assert_eq!(rows.len(), 3);
     assert_eq!(rows[0]["wire"], "openai_chat_completions");
     assert_eq!(rows[0]["ok"], Value::Bool(true));
+    assert!(rows[0]["durationMs"].as_f64().is_some());
     assert_eq!(rows[2]["wire"], "anthropic_messages");
     assert_eq!(rows[2]["ok"], Value::Bool(true));
 }

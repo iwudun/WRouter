@@ -49,7 +49,7 @@ export function Field({
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
-  label: string;
+  label: React.ReactNode;
   /** 覆盖默认的表单小标签样式(缺省 = 大写 caption);供应商详情页的
    *  章节小标题用它升级为设置页「主题」同款 body-lg 加粗(2026-09-13)。 */
   labelClassName?: string;

@@ -1,52 +1,114 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Reorder, useDragControls } from "motion/react";
-import { CircleAlert, Eye, EyeOff, GripVertical, RotateCcw, Trash2, X } from "lucide-react";
+import {
+  CircleAlert,
+  Eye,
+  EyeOff,
+  GripVertical,
+  MoreHorizontal,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  X
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PopoverContent } from "@/components/ui/popover";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import {
-  GatewayProviderConfig, ProviderCredentialAccountStat, ProviderCredentialConfig,
+  Field,
+  GatewayProviderConfig,
+  ProviderCredentialAccountStat,
+  ProviderCredentialConfig,
   Toggle,
-  fillDefaultAccountLabels, formatCooldownRemaining,
-  numberValue, providerCredentialAccounts, providerKeyMode, useAppText,
+  fillDefaultAccountLabels,
+  formatCooldownRemaining,
+  nextProviderAccountLabel,
+  numberValue,
+  providerCredentialAccounts,
+  providerKeyMode,
+  useAppText
 } from "../../shared";
 
-// K6/K7 (方案 20260905_02;2026-09-06 用户多轮调整):供应商「API key」章节
-// 的多密钥内容。2026-10-11 统一:核心交互抽成 draft 无关的
-// ProviderApiKeysEditor(添加页与详情页同一形态、同一交互),详情面板的
-// ProviderApiKeysSection 只做「已落库供应商」的接线(配置写入 + 健康态)。
-// 策略选择(固定密钥/负载均衡两模式)与刷新按钮在面板标题行;条目单行
-// 格式从左至右:拖拽手柄 / 名称 / apikey / 权重 / 状态 / 开关 / 删除
-// (优先级已移除)。
-// - 密钥修改沿用原 WR 方式:内联输入框 + 眼睛明文切换,onBlur 保存,无
-//   确认按钮;真值来自 get_config 注水的 ``accounts[].api_key``。
-// - 固定密钥模式(= first/pinned)单启用:开启一把即停用其余,经调用方
-//   单次配置写入(含 pinned 记忆同步;原先两次写入会被 buildConfigUpdate
-//   的草稿快照相互覆盖,导致开关点击失效)。
-// - 存量无名称密钥在挂载时补默认名「密钥 N」(历史数据兼容)。
-// - 拖拽排序(2026-09-06 第五轮重做):motion Reorder + 手柄发起
-//   (dragListener=false,不干扰行内输入框)。拖拽期间只在**本地顺序态**
-//   实时重排(被拖行随指针走,其余行弹簧让位,配置零写入),pointerup
-//   一次性提交;拖回原位不产生写入。
-// 数据通道:密钥数组随 GatewayProviderConfig / AddProviderDraft 走现有
-// 保存链路(写 ``accounts`` 键,后端密钥通道只认它)。
+type Translate = (value: string) => string;
+
+export type ProviderApiKeyFormValues = {
+  api_key?: string;
+  label?: string;
+  weight?: number;
+};
 
 type ProviderApiKeysEditorProps = {
   accounts: ProviderCredentialConfig[];
   fixedMode: boolean;
   notify: (message: string) => void;
   onAccountsChange: (accounts: ProviderCredentialConfig[]) => void;
-  /** 固定密钥模式开启一把时的单启用提交(含 pinned 记忆,调用方一次写入;
-   *  详情面板走 setProviderFixedKey,草稿态写草稿字段)。 */
   onFixedKeyPick: (accountId: string) => void;
-  /** 健康态(可选;仅详情面板提供 —— 草稿态没有已落库供应商可查)。 */
   statsByAccountId?: Map<string, ProviderCredentialAccountStat>;
   statsFetchedAt?: number;
-  /** 解冷却(可选;详情面板接线 getProviderCredentialCooldown 清除接口)。 */
   onClearCooldown?: (accountId: string) => Promise<void>;
 };
+
+function useAnchoredPopover() {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) {
+        return;
+      }
+      const panelWidth = 192;
+      const left = Math.max(8, Math.min(rect.right - panelWidth, window.innerWidth - panelWidth - 8));
+      setPosition({ top: rect.bottom + 4, left });
+    };
+    place();
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!triggerRef.current?.contains(target) && !panelRef.current?.contains(target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open]);
+
+  return { open, panelRef, position, setOpen, triggerRef };
+}
+
+const menuItemClassName =
+  "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-caption text-foreground outline-none transition-colors hover:bg-muted focus-visible:bg-muted";
+
+function maskedApiKey(value: string | undefined, t: Translate) {
+  const key = (value ?? "").trim();
+  if (!key) {
+    return t("Not set");
+  }
+  return key.length > 4 ? `••••••••${key.slice(-4)}` : "••••••••";
+}
 
 export function ProviderApiKeysEditor({
   accounts,
@@ -59,41 +121,27 @@ export function ProviderApiKeysEditor({
   onClearCooldown
 }: ProviderApiKeysEditorProps) {
   const t = useAppText();
-
-  // 行内编辑草稿(名称/密钥/权重)按密钥 id 暂存,onBlur 提交,对齐详情
-  // 面板 Base URL/API Key 的 blur-commit 范式。
-  const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
-  const [apiKeyDrafts, setApiKeyDrafts] = useState<Record<string, string>>({});
-  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
-  const [revealedAccountId, setRevealedAccountId] = useState<string>();
+  const [editingAccount, setEditingAccount] = useState<ProviderCredentialConfig>();
   const [clearingAccountId, setClearingAccountId] = useState<string>();
-  // 删除确认(2026-09-06):行内删除按钮先弹确认框,确认才真正移除。
   const [deletingAccountId, setDeletingAccountId] = useState<string>();
-  // 拖拽排序(2026-09-06 第五轮):visualOrder 持有拖拽期间的本地实时顺序,
-  // motion Reorder 每次交换即更新(其余行弹簧让位),pointerup 一次性提交。
   const [visualOrder, setVisualOrder] = useState<ProviderCredentialConfig[]>();
   const [draggingId, setDraggingId] = useState<string>();
   const list = visualOrder ?? accounts;
 
-  // 2026-09-06 历史数据兼容:为无名称的存量密钥补默认名「密钥 N」,
-  // 一次写入;补名后 changed=false,不会循环。
   useEffect(() => {
     const filled = fillDefaultAccountLabels(accounts, t("Key label"));
     if (filled.changed) {
       onAccountsChange(filled.accounts);
     }
-    // eslint 依赖:t / onAccountsChange 随渲染重建,但补名后 changed=false,无循环。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts]);
 
-  // 冷却倒计时:仅本地秒级递减显示,不发轮询请求;归零后徽章回落"正常"。
   const [now, setNow] = useState(() => Date.now());
   const coolingCount = useMemo(
-    () =>
-      accounts.filter((account) => {
-        const stat = statsByAccountId.get(account.id ?? "");
-        return Boolean(stat && stat.state === "cooling" && cooldownRemainingMs(stat, statsFetchedAt, now) > 0);
-      }).length,
+    () => accounts.filter((account) => {
+      const stat = statsByAccountId.get(account.id ?? "");
+      return Boolean(stat && stat.state === "cooling" && cooldownRemainingMs(stat, statsFetchedAt, now) > 0);
+    }).length,
     [accounts, statsByAccountId, statsFetchedAt, now]
   );
   useEffect(() => {
@@ -104,19 +152,13 @@ export function ProviderApiKeysEditor({
     return () => window.clearInterval(timer);
   }, [coolingCount]);
 
-  // 密钥集合变化时重置行内草稿与拖拽态(对齐详情面板既有 effect)。
   useEffect(() => {
-    setLabelDrafts({});
-    setApiKeyDrafts({});
-    setWeightDrafts({});
-    setRevealedAccountId(undefined);
+    setEditingAccount(undefined);
     setVisualOrder(undefined);
     setDraggingId(undefined);
     setDeletingAccountId(undefined);
   }, [accounts]);
 
-  // 拖拽结束提交:motion 的拖拽由内部指针事件驱动,统一在 window 的
-  // pointerup/pointercancel 收口——本地顺序与配置顺序不同才写一次。
   useEffect(() => {
     if (draggingId === undefined) {
       return;
@@ -138,11 +180,27 @@ export function ProviderApiKeysEditor({
       window.removeEventListener("pointerup", commit);
       window.removeEventListener("pointercancel", commit);
     };
-    // 依赖 visualOrder:每次实时重排后重挂监听,保证闭包拿到最新顺序。
   }, [draggingId, visualOrder, accounts, onAccountsChange]);
 
   function updateAccountRow(accountId: string, patch: Partial<ProviderCredentialConfig>) {
     onAccountsChange(accounts.map((account) => (account.id === accountId ? { ...account, ...patch } : account)));
+  }
+
+  function saveAccount(account: ProviderCredentialConfig, values: ProviderApiKeyFormValues) {
+    const patch: Partial<ProviderCredentialConfig> = {};
+    if (values.label !== account.label) {
+      patch.label = values.label;
+    }
+    if (values.api_key && values.api_key !== account.api_key) {
+      patch.api_key = values.api_key;
+    }
+    if (!fixedMode && values.weight !== undefined && values.weight !== (account.weight ?? 1)) {
+      patch.weight = values.weight;
+    }
+    if (Object.keys(patch).length > 0) {
+      updateAccountRow(account.id ?? "", patch);
+    }
+    setEditingAccount(undefined);
   }
 
   function removeAccountRow(accountId: string) {
@@ -158,8 +216,6 @@ export function ProviderApiKeysEditor({
     setDeletingAccountId(undefined);
   }
 
-  /** 开关:固定密钥模式下开启一把即停用其余并同步固定侧记忆(单次写入,
-   *  交由 onFixedKeyPick);负载均衡自由启停。 */
   function toggleAccountRow(accountId: string) {
     const account = accounts.find((item) => item.id === accountId);
     if (!account) {
@@ -171,65 +227,6 @@ export function ProviderApiKeysEditor({
       return;
     }
     updateAccountRow(accountId, { enabled: enabling });
-  }
-
-  function commitLabelDraft(account: ProviderCredentialConfig) {
-    const accountId = account.id ?? "";
-    if (!(accountId in labelDrafts)) {
-      return;
-    }
-    const trimmed = (labelDrafts[accountId] ?? "").trim();
-    // 名称可改但不能重名:与其它行冲突则回退并提示。
-    const duplicate = trimmed !== ""
-      && accounts.some((item) => item.id !== accountId && (item.label ?? "").trim() === trimmed);
-    setLabelDrafts((current) => {
-      const next = { ...current };
-      delete next[accountId];
-      return next;
-    });
-    if (duplicate) {
-      notify(t("Key name already exists."));
-      return;
-    }
-    if (trimmed !== (account.label ?? "")) {
-      updateAccountRow(accountId, trimmed ? { label: trimmed } : { label: undefined });
-    }
-  }
-
-  function commitApiKeyDraft(account: ProviderCredentialConfig) {
-    const accountId = account.id ?? "";
-    if (!(accountId in apiKeyDrafts)) {
-      return;
-    }
-    const draft = apiKeyDrafts[accountId] ?? "";
-    setApiKeyDrafts((current) => {
-      const next = { ...current };
-      delete next[accountId];
-      return next;
-    });
-    // 空值提交视为取消(清密钥随删除走);有变化才写。
-    const trimmed = draft.trim();
-    if (trimmed && trimmed !== account.api_key) {
-      updateAccountRow(accountId, { api_key: trimmed });
-    }
-  }
-
-  function commitWeightDraft(account: ProviderCredentialConfig) {
-    const draftKey = `${account.id ?? ""}:weight`;
-    if (!(draftKey in weightDrafts)) {
-      return;
-    }
-    const raw = (weightDrafts[draftKey] ?? "").trim();
-    setWeightDrafts((current) => {
-      const next = { ...current };
-      delete next[draftKey];
-      return next;
-    });
-    // 清空 = 回到后端 from_dict 缺省(weight 1)。
-    const value = raw === "" ? 1 : numberValue(raw);
-    if (value !== (account.weight ?? 1)) {
-      updateAccountRow(account.id ?? "", { weight: value });
-    }
   }
 
   async function clearCooldown(accountId: string) {
@@ -244,62 +241,60 @@ export function ProviderApiKeysEditor({
     }
   }
 
-  if (accounts.length === 0) {
-    return (
-      <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-5 text-center text-body text-muted-foreground">
-        {t("No API keys yet. Click Add API key to add one.")}
-      </div>
-    );
-  }
-
   const deletingAccount = accounts.find((account) => account.id === deletingAccountId);
 
   return (
     <>
-    <Reorder.Group
-      axis="y"
-      as="div"
-      className="divide-y divide-border/50 overflow-hidden rounded-md border border-border/60 bg-background/60"
-      onReorder={setVisualOrder}
-      values={list}
-    >
-      {list.map((account) => (
-        <ProviderApiKeyRow
-          account={account}
-          clearing={clearingAccountId === account.id}
-          dragging={draggingId === account.id}
-          key={account.id ?? `index-${list.indexOf(account)}`}
-          keyDraft={apiKeyDrafts[account.id ?? ""]}
-          labelDraft={labelDrafts[account.id ?? ""]}
-          onClearCooldown={() => void clearCooldown(account.id ?? "")}
-          onCommitKey={() => commitApiKeyDraft(account)}
-          onCommitLabel={() => commitLabelDraft(account)}
-          onCommitWeight={() => commitWeightDraft(account)}
-          onDragPointerDown={() => setDraggingId(account.id ?? "")}
-          onKeyDraftChange={(value) => setApiKeyDrafts((current) => ({ ...current, [account.id ?? ""]: value }))}
-          onLabelDraftChange={(value) => setLabelDrafts((current) => ({ ...current, [account.id ?? ""]: value }))}
-          onRemove={() => setDeletingAccountId(account.id ?? "")}
-          onReveal={() => setRevealedAccountId(revealedAccountId === account.id ? undefined : account.id)}
-          onToggleEnabled={() => toggleAccountRow(account.id ?? "")}
-          onWeightDraftChange={(value) => setWeightDrafts((current) => ({ ...current, [`${account.id ?? ""}:weight`]: value }))}
-          revealed={revealedAccountId === account.id}
-          showClearCooldown={Boolean(onClearCooldown)}
-          stat={statsByAccountId.get(account.id ?? "")}
-          statsFetchedAt={statsFetchedAt}
-          now={now}
-          weightDraft={weightDrafts[`${account.id ?? ""}:weight`]}
+      {accounts.length === 0 ? (
+        <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-4 text-center text-body text-muted-foreground">
+          {t("No API keys yet. Click Add API key to add one.")}
+        </div>
+      ) : (
+        <Reorder.Group
+          axis="y"
+          as="div"
+          className="divide-y divide-border/50 overflow-hidden rounded-md border border-border/60 bg-background/60"
+          onReorder={setVisualOrder}
+          values={list}
+        >
+          {list.map((account) => (
+            <ProviderApiKeyRow
+              account={account}
+              clearing={clearingAccountId === account.id}
+              dragging={draggingId === account.id}
+              fixedMode={fixedMode}
+              key={account.id ?? `index-${list.indexOf(account)}`}
+              now={now}
+              onClearCooldown={() => void clearCooldown(account.id ?? "")}
+              onDragPointerDown={() => setDraggingId(account.id ?? "")}
+              onEdit={() => setEditingAccount(account)}
+              onRemove={() => setDeletingAccountId(account.id ?? "")}
+              onToggleEnabled={() => toggleAccountRow(account.id ?? "")}
+              showClearCooldown={Boolean(onClearCooldown)}
+              stat={statsByAccountId.get(account.id ?? "")}
+              statsFetchedAt={statsFetchedAt}
+            />
+          ))}
+        </Reorder.Group>
+      )}
+
+      {editingAccount ? (
+        <ApiKeyFormDialog
+          account={editingAccount}
+          accounts={accounts}
+          fixedMode={fixedMode}
+          onClose={() => setEditingAccount(undefined)}
+          onSave={(values) => saveAccount(editingAccount, values)}
         />
-      ))}
-    </Reorder.Group>
-    {/* 条件挂载(对齐 DeleteProviderDialog 模式):Dialog 缺 open 属性时
-        挂载即弹出,故只在有待确认删除时才渲染。 */}
-    {deletingAccount ? (
-      <DeleteApiKeyDialog
-        account={deletingAccount}
-        onClose={() => setDeletingAccountId(undefined)}
-        onConfirm={confirmRemoveAccount}
-      />
-    ) : null}
+      ) : null}
+
+      {deletingAccount ? (
+        <DeleteApiKeyDialog
+          account={deletingAccount}
+          onClose={() => setDeletingAccountId(undefined)}
+          onConfirm={confirmRemoveAccount}
+        />
+      ) : null}
     </>
   );
 }
@@ -310,14 +305,11 @@ type ProviderApiKeysProps = {
   provider: GatewayProviderConfig;
   setProviderAccounts: (providerIndex: number, accounts: ProviderCredentialConfig[]) => void;
   setProviderFixedKey: (providerIndex: number, accountId: string) => void;
-  /** 健康态(详情面板的 getProviderCredentialStats 查询结果,按 accountId 索引)。 */
   statsByAccountId: Map<string, ProviderCredentialAccountStat>;
   statsFetchedAt: number;
-  /** 解冷却后触发面板侧 stats 重取(查询本体在详情面板)。 */
   onStatsRefetch: () => void;
 };
 
-/** 详情面板接线层:把已落库供应商的读写与健康态接到共享编辑器上。 */
 export function ProviderApiKeysSection({
   index,
   notify,
@@ -353,7 +345,111 @@ export function ProviderApiKeysSection({
   );
 }
 
-/** 删除密钥确认对话框(2026-09-06):沿用 DeleteProviderDialog 的交互语言。 */
+export function ApiKeyFormDialog({
+  account,
+  accounts,
+  fixedMode,
+  onClose,
+  onSave
+}: {
+  account?: ProviderCredentialConfig;
+  accounts: ProviderCredentialConfig[];
+  fixedMode: boolean;
+  onClose: () => void;
+  onSave: (values: ProviderApiKeyFormValues) => void;
+}) {
+  const t = useAppText();
+  const [label, setLabel] = useState(() => account?.label ?? nextProviderAccountLabel(accounts, t("Key label")));
+  const [apiKey, setApiKey] = useState(account?.api_key ?? "");
+  const [weight, setWeight] = useState(String(account?.weight ?? 1));
+  const [revealed, setRevealed] = useState(false);
+  const trimmedLabel = label.trim();
+  const trimmedKey = apiKey.trim();
+  const duplicate = Boolean(
+    trimmedLabel && accounts.some((item) => item.id !== account?.id && (item.label ?? "").trim() === trimmedLabel)
+  );
+  const parsedWeight = numberValue(weight.trim() === "" ? "1" : weight);
+  const weightValid = Number.isFinite(parsedWeight) && parsedWeight >= 0;
+  const canSave = !duplicate && (Boolean(account) || Boolean(trimmedKey)) && (fixedMode || weightValid);
+
+  function submit() {
+    if (!canSave) {
+      return;
+    }
+    onSave({
+      api_key: trimmedKey || undefined,
+      label: trimmedLabel || undefined,
+      weight: fixedMode ? undefined : parsedWeight
+    });
+  }
+
+  return (
+    <Dialog onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-[520px]">
+        <DialogHeader>
+          <DialogTitle>{account ? t("Edit API key") : t("Add API key")}</DialogTitle>
+          <Button aria-label={t("Close dialog")} onClick={onClose} size="iconSm" title={t("Close")} type="button" variant="ghost">
+            <X className="h-4 w-4" />
+          </Button>
+        </DialogHeader>
+        <DialogBody className="space-y-4">
+          <Field label={t("Key name")} labelClassName="text-body font-medium text-foreground">
+            <Input
+              aria-label={t("Key name")}
+              autoFocus
+              onChange={(event) => setLabel(event.target.value)}
+              placeholder={t("Key name")}
+              spellCheck={false}
+              value={label}
+            />
+            {duplicate ? <p className="text-caption text-destructive">{t("Key name already exists.")}</p> : null}
+          </Field>
+          <Field label={t("API key")} labelClassName="text-body font-medium text-foreground">
+            <div className="relative">
+              <Input
+                aria-label={t("API key")}
+                className="pr-9 font-mono"
+                onChange={(event) => setApiKey(event.target.value)}
+                placeholder={t("Set key")}
+                spellCheck={false}
+                type={revealed ? "text" : "password"}
+                value={apiKey}
+              />
+              <button
+                aria-label={revealed ? t("Hide") : t("Show")}
+                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+                onClick={() => setRevealed((value) => !value)}
+                title={revealed ? t("Hide") : t("Show")}
+                type="button"
+              >
+                {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </Field>
+          {!fixedMode ? (
+            <Field label={t("Weight")} labelClassName="text-body font-medium text-foreground">
+              <Input
+                aria-label={t("Weight")}
+                className="w-28"
+                inputMode="numeric"
+                min={0}
+                onChange={(event) => setWeight(event.target.value)}
+                type="number"
+                value={weight}
+              />
+              {!weightValid ? <p className="text-caption text-destructive">{t("Weight must be zero or greater.")}</p> : null}
+            </Field>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={onClose} type="button" variant="outline">{t("Cancel")}</Button>
+          <Button disabled={!canSave} onClick={submit} type="button">{t("Save")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DeleteApiKeyDialog({
   account,
   onClose,
@@ -368,14 +464,11 @@ function DeleteApiKeyDialog({
     <Dialog onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-[520px]">
         <DialogHeader>
-          <div className="min-w-0">
-            <DialogTitle>{t("Delete API key")}</DialogTitle>
-          </div>
+          <DialogTitle>{t("Delete API key")}</DialogTitle>
           <Button aria-label={t("Close dialog")} onClick={onClose} size="iconSm" title={t("Close")} type="button" variant="ghost">
             <X className="h-4 w-4" />
           </Button>
         </DialogHeader>
-
         <DialogBody>
           <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5">
             <div className="flex items-start gap-2 text-body font-medium text-destructive">
@@ -390,11 +483,8 @@ function DeleteApiKeyDialog({
             </div>
           </div>
         </DialogBody>
-
         <DialogFooter>
-          <Button autoFocus onClick={onClose} type="button" variant="outline">
-            {t("Cancel")}
-          </Button>
+          <Button autoFocus onClick={onClose} type="button" variant="outline">{t("Cancel")}</Button>
           <Button onClick={onConfirm} type="button" variant="destructive">
             <Trash2 className="h-4 w-4" />
             {t("Delete")}
@@ -413,80 +503,60 @@ type ProviderApiKeyRowProps = {
   account: ProviderCredentialConfig;
   clearing: boolean;
   dragging: boolean;
-  keyDraft?: string;
-  labelDraft?: string;
+  fixedMode: boolean;
   now: number;
-  revealed: boolean;
-  /** 解冷却通道是否可用(草稿态无 stats/清除接口,不渲染该按钮)。 */
+  onClearCooldown: () => void;
+  onDragPointerDown: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+  onToggleEnabled: () => void;
   showClearCooldown: boolean;
   stat?: ProviderCredentialAccountStat;
   statsFetchedAt: number;
-  weightDraft?: string;
-  onClearCooldown: () => void;
-  onCommitKey: () => void;
-  onCommitLabel: () => void;
-  onCommitWeight: () => void;
-  onDragPointerDown: () => void;
-  onKeyDraftChange: (value: string) => void;
-  onLabelDraftChange: (value: string) => void;
-  onRemove: () => void;
-  onReveal: () => void;
-  onToggleEnabled: () => void;
-  onWeightDraftChange: (value: string) => void;
 };
 
-/** 单行条目(2026-09-06 用户调整),从左至右:
- *  拖拽手柄 / 名称 / apikey / 权重 / 状态 / 开关 / 删除。
- *  根节点为 motion Reorder.Item:拖拽期间被拖行随指针移动,其余行弹簧
- *  让位(内置布局补间);拖拽仅由左侧手柄发起(dragListener=false)。 */
 function ProviderApiKeyRow({
   account,
   clearing,
   dragging,
-  keyDraft,
-  labelDraft,
+  fixedMode,
   now,
-  revealed,
+  onClearCooldown,
+  onDragPointerDown,
+  onEdit,
+  onRemove,
+  onToggleEnabled,
   showClearCooldown,
   stat,
-  statsFetchedAt,
-  weightDraft,
-  onClearCooldown,
-  onCommitKey,
-  onCommitLabel,
-  onCommitWeight,
-  onDragPointerDown,
-  onKeyDraftChange,
-  onLabelDraftChange,
-  onRemove,
-  onReveal,
-  onToggleEnabled,
-  onWeightDraftChange
+  statsFetchedAt
 }: ProviderApiKeyRowProps) {
   const t = useAppText();
   const dragControls = useDragControls();
   const accountId = account.id ?? "";
   const enabled = account.enabled !== false;
-  // 健康徽章状态:禁用取自配置(不依赖 stats 时效);冷却取自 stats。
   const cooling = Boolean(stat && stat.state === "cooling");
   const remainingMs = stat && cooling ? cooldownRemainingMs(stat, statsFetchedAt, now) : 0;
-  const state = !enabled ? "disabled" : cooling && remainingMs > 0 ? "cooling" : "ok";
-  const badgeLabel = state === "disabled" ? t("Disabled") : state === "cooling" ? t("Cooling down") : t("Healthy");
+  const state = !enabled ? "disabled" : cooling && remainingMs > 0 ? "cooling" : stat ? "ok" : "unknown";
+  const badgeLabel = state === "disabled"
+    ? t("Disabled")
+    : state === "cooling"
+      ? t("Cooling down")
+      : state === "ok"
+        ? t("Healthy")
+        : t("Not checked");
   const badgeTitle = [
     stat?.cooldownReason,
     stat?.lastStatusCode ? `HTTP ${stat.lastStatusCode}` : undefined
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter(Boolean).join(" · ");
 
   return (
     <Reorder.Item
       as="div"
       value={account}
-      className={
-        "flex min-w-0 flex-wrap items-center gap-2 px-3 py-2"
-        + (dragging ? " relative z-10 rounded-md bg-background/95 shadow-lg shadow-black/10" : "")
-      }
+      className={cn(
+        "group flex min-h-8 items-center gap-2 px-3 py-1",
+        dragging && "relative z-10 rounded-md bg-background/95 shadow-lg shadow-black/10"
+      )}
       dragControls={dragControls}
       dragListener={false}
     >
@@ -494,7 +564,6 @@ function ProviderApiKeyRow({
         aria-label={t("Drag to reorder")}
         className="flex h-6 w-4 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground/50 outline-none transition-colors hover:text-foreground active:cursor-grabbing"
         onPointerDown={(event) => {
-          // touch-none 防止触屏滚动抢占指针;preventDefault 避免拖出文本选区。
           event.preventDefault();
           onDragPointerDown();
           dragControls.start(event);
@@ -505,82 +574,111 @@ function ProviderApiKeyRow({
       >
         <GripVertical className="h-3.5 w-3.5" />
       </span>
-      <Input
-        aria-label={t("Key name")}
-        className="h-7 w-[120px] shrink-0"
-        onBlur={onCommitLabel}
-        onChange={(event) => onLabelDraftChange(event.target.value)}
-        placeholder={t("Key name")}
-        spellCheck={false}
-        value={labelDraft ?? account.label ?? ""}
-      />
-      {/* 密钥内联编辑(原 WR 方式):blur 保存,眼睛切明文,无确认按钮。 */}
-      <div className="relative min-w-0 flex-1">
-        <Input
-          aria-label={`${t("API key")} ${account.label || accountId}`}
-          className="pr-9 font-mono text-caption"
-          onBlur={onCommitKey}
-          onChange={(event) => onKeyDraftChange(event.target.value)}
-          placeholder={t("Set key")}
-          spellCheck={false}
-          type={revealed ? "text" : "password"}
-          value={keyDraft ?? account.api_key ?? ""}
-        />
-        <button
-          aria-label={revealed ? t("Hide") : t("Show")}
-          className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-          onClick={onReveal}
-          title={revealed ? t("Hide") : t("Show")}
-          type="button"
-        >
-          {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-        </button>
-      </div>
-      <label className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
-        <span className="shrink-0">{t("Weight")}</span>
-        <Input
-          aria-label={`${t("Weight")} ${account.label || accountId}`}
-          className="h-7 w-14"
-          inputMode="numeric"
-          onBlur={onCommitWeight}
-          onChange={(event) => onWeightDraftChange(event.target.value)}
-          value={weightDraft ?? String(account.weight ?? 1)}
-        />
-      </label>
-      <span className="flex shrink-0 items-center gap-0.5">
-        <Badge
-          title={badgeTitle}
-          variant={state === "ok" ? "success" : state === "cooling" ? "warning" : "outline"}
-        >
-          {state === "cooling" ? `${badgeLabel} ${formatCooldownRemaining(remainingMs)}` : badgeLabel}
-        </Badge>
-        {state === "cooling" && showClearCooldown ? (
-          <Button
-            aria-label={t("Clear cooldown")}
-            className="h-7 w-7 p-0"
-            disabled={clearing}
-            onClick={onClearCooldown}
-            size="iconSm"
-            title={t("Clear cooldown")}
-            type="button"
-            variant="ghost"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </Button>
-        ) : null}
+      <span className="w-[112px] shrink-0 truncate text-body font-medium text-foreground" title={account.label || accountId}>
+        {account.label || accountId}
       </span>
+      <span className="min-w-0 flex-1 truncate font-mono text-body text-muted-foreground" title={t("API key")}>
+        {maskedApiKey(account.api_key, t)}
+      </span>
+      {fixedMode ? (
+        enabled ? <Badge className="shrink-0 px-1.5 py-0" variant="secondary">{t("Current fixed")}</Badge> : null
+      ) : (
+        <span className="shrink-0 whitespace-nowrap text-caption text-muted-foreground">
+          {t("Weight")} {account.weight ?? 1}
+        </span>
+      )}
+      <Badge
+        className="shrink-0 px-1.5 py-0"
+        title={badgeTitle}
+        variant={state === "ok" ? "success" : state === "cooling" ? "warning" : "outline"}
+      >
+        {state === "cooling" ? `${badgeLabel} ${formatCooldownRemaining(remainingMs)}` : badgeLabel}
+      </Badge>
       <Toggle checked={enabled} onChange={onToggleEnabled} size="sm" title={t("Key status")} />
+      <ProviderApiKeyRowMenu
+        clearing={clearing}
+        onClearCooldown={onClearCooldown}
+        onEdit={onEdit}
+        onRemove={onRemove}
+        showClearCooldown={showClearCooldown && state === "cooling"}
+        t={t}
+      />
+    </Reorder.Item>
+  );
+}
+
+function ProviderApiKeyRowMenu({
+  clearing,
+  onClearCooldown,
+  onEdit,
+  onRemove,
+  showClearCooldown,
+  t
+}: {
+  clearing: boolean;
+  onClearCooldown: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+  showClearCooldown: boolean;
+  t: Translate;
+}) {
+  const { open, panelRef, position, setOpen, triggerRef } = useAnchoredPopover();
+  const run = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+  return (
+    <>
       <Button
-        aria-label={`${t("Remove key")} ${account.label || accountId}`}
-        className="h-7 w-7 shrink-0 p-0 hover:bg-destructive/20 hover:text-destructive"
-        onClick={onRemove}
+        aria-label={t("API key actions")}
+        className="h-6 w-6 shrink-0 p-0 text-muted-foreground opacity-60 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+        onClick={() => setOpen((value) => !value)}
+        ref={triggerRef}
         size="iconSm"
-        title={t("Remove key")}
+        title={t("API key actions")}
         type="button"
         variant="ghost"
       >
-        <Trash2 className="h-3.5 w-3.5" />
+        <MoreHorizontal className="h-3.5 w-3.5" />
       </Button>
-    </Reorder.Item>
+      {open ? createPortal(
+        <PopoverContent
+          aria-label={t("API key actions")}
+          className="fixed z-50 w-48 p-1"
+          ref={panelRef}
+          role="menu"
+          style={{ left: position.left, top: position.top }}
+        >
+          <button aria-label={t("Edit API key")} className={menuItemClassName} onClick={() => run(onEdit)} role="menuitem" type="button">
+            <Pencil className="h-3.5 w-3.5" />
+            {t("Edit API key")}
+          </button>
+          {showClearCooldown ? (
+            <button
+              aria-label={t("Clear cooldown")}
+              className={menuItemClassName}
+              disabled={clearing}
+              onClick={() => run(onClearCooldown)}
+              role="menuitem"
+              type="button"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t("Clear cooldown")}
+            </button>
+          ) : null}
+          <button
+            aria-label={t("Remove key")}
+            className={cn(menuItemClassName, "text-destructive hover:bg-destructive/10 hover:text-destructive")}
+            onClick={() => run(onRemove)}
+            role="menuitem"
+            type="button"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {t("Remove key")}
+          </button>
+        </PopoverContent>,
+        document.body
+      ) : null}
+    </>
   );
 }

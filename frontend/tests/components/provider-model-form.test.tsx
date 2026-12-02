@@ -13,6 +13,7 @@ let root: Root | null = null;
 let container: HTMLElement | null = null;
 
 async function mountDialog(overrides: {
+  configuredWires?: Parameters<typeof ModelFormDialog>[0]["configuredWires"];
   existingModels?: string[];
   initial?: Parameters<typeof ModelFormDialog>[0]["initial"];
   mode?: "add" | "edit";
@@ -23,6 +24,7 @@ async function mountDialog(overrides: {
   root = createRoot(container);
   root.render(
     <ModelFormDialog
+      configuredWires={overrides.configuredWires}
       existingModels={overrides.existingModels ?? []}
       initial={overrides.initial}
       mode={overrides.mode ?? "add"}
@@ -72,6 +74,28 @@ describe("ModelFormDialog", () => {
       inputTypes: ["text"],
       maxOutputTokens: 128000
     });
+  });
+
+  it("多协议时在表单中选择 API 格式并随模型保存", async () => {
+    const onSave = vi.fn();
+    await mountDialog({
+      configuredWires: ["openai_chat_completions", "openai_responses"],
+      onSave
+    });
+    const nameInput = container!.querySelector<HTMLInputElement>("input[placeholder='Model name']");
+    fireEvent.change(nameInput!, { target: { value: "m1" } });
+    const formatSelect = container!.querySelector<HTMLSelectElement>("select[aria-label='Protocol binding']");
+    expect(formatSelect).toBeTruthy();
+    fireEvent.change(formatSelect!, { target: { value: "openai_responses" } });
+    fireEvent.click(buttonWithText("Add")!);
+    expect(onSave).toHaveBeenCalledWith("m1", expect.objectContaining({ apiFormat: "openai_responses" }));
+  });
+
+  it("单端点供应商也显示协议绑定章节", async () => {
+    await mountDialog({ configuredWires: ["openai_chat_completions"] });
+    const formatSelect = container!.querySelector<HTMLSelectElement>("select[aria-label='Protocol binding']");
+    expect(formatSelect).toBeTruthy();
+    expect(container!.textContent).toContain("Protocol binding");
   });
 
   it("重名内联拦截:按钮保持禁用且显示错误", async () => {

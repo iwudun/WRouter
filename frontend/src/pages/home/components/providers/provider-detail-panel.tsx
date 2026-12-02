@@ -20,7 +20,7 @@ import {
   RefreshButton, createProviderAccount, nextProviderAccountLabel,
   providerApiKey, providerBaseUrl, providerCredentialAccounts, providerDisplayIcon, providerIsEnabled, providerKeyMode,
   providerModelSupportsVision,
-  providerProtocolOptions,
+  providerProtocolShortLabel,
   clientFingerprintOverrideFromSelection, clientFingerprintSelectionFromOverride,
   normalizeProviderProxy, probeProxyPayload, proxyOverrideFromSelection, proxySelectionFromOverride,
   SelectControl, toProviderProtocol, translateProbeProtocolMessage, translateProbeWarning, useAppText,
@@ -33,7 +33,7 @@ import {
 import { ProviderHeadersEditor } from "./provider-headers-editor";
 import { ProviderEndpointsSection } from "./provider-endpoints";
 import { ProviderModelsFetchDialog } from "./provider-models-fetch";
-import { ProviderApiKeysSection } from "./provider-api-keys";
+import { ApiKeyFormDialog, ProviderApiKeysSection } from "./provider-api-keys";
 import {
   ProviderAdvancedSettings,
   joinAdvancedSummary,
@@ -65,7 +65,6 @@ export function ProviderDetailPanel({
   setProviderUrlMode,
   setProviderEndpoints,
   setProviderDefaultEndpoint,
-  setProviderModelWire,
   setProviderClientFingerprint,
   setProviderHeaders,
   setProviderCredentialMode,
@@ -104,11 +103,6 @@ export function ProviderDetailPanel({
   setProviderDefaultEndpoint: (
     providerIndex: number,
     wire: GatewayProviderProtocol
-  ) => void;
-  setProviderModelWire: (
-    providerIndex: number,
-    model: string,
-    wire: GatewayProviderProtocol | undefined
   ) => void;
   /** 20261016_03:客户端指纹切换(undefined = 关闭,删掉键)。 */
   setProviderClientFingerprint: (
@@ -177,6 +171,7 @@ export function ProviderDetailPanel({
   const [checkResultOpen, setCheckResultOpen] = useState(false);
   const [fetchModelsOpen, setFetchModelsOpen] = useState(false);
   const [speedTestOpen, setSpeedTestOpen] = useState(false);
+  const [addApiKeyOpen, setAddApiKeyOpen] = useState(false);
   // 检测是异步的(最长 15s):期间切走供应商时,结果不能落到新面板上。
   const activeIndexRef = useRef(index);
 
@@ -263,18 +258,9 @@ export function ProviderDetailPanel({
     setProviderName(index, trimmed);
   }
 
-  // 「添加 API密钥」追加一把新密钥行——首把密钥恒启用;已有密钥时固定
-  // 密钥模式下新行默认停用(单启用约束,填完再开启),负载均衡默认启用
-  // 入池。新行带默认名称「密钥 N」(N 取第一个未占用号)。
+  // 添加密钥改为紧凑表单弹窗;保存时一次写入完整账号行。
   function addApiKey() {
-    const defaultLabel = nextProviderAccountLabel(accounts, t("Key label"));
-    const usedIds = accounts.map((account) => account.id ?? "").filter(Boolean);
-    const account = { ...createProviderAccount(usedIds), label: defaultLabel };
-    const isFirstKey = accounts.length === 0;
-    setProviderAccounts(index, [
-      ...accounts,
-      !isFirstKey && keyMode === "fixed" ? { ...account, enabled: false } : account
-    ]);
+    setAddApiKeyOpen(true);
   }
 
   // 切换供应商时退出检测态并关掉两个结果弹窗;检测记录由父级按供应商存在
@@ -285,6 +271,7 @@ export function ProviderDetailPanel({
     setCheckSelection([]);
     setCheckResultOpen(false);
     setFetchModelsOpen(false);
+    setAddApiKeyOpen(false);
   }, [index]);
 
   /** 检测读取的是已落库的供应商配置,先把 Base URL 输入框的未保存草稿落地
@@ -347,9 +334,8 @@ export function ProviderDetailPanel({
     return result.models;
   }
 
-  // 2026-09-13 二轮:章节小标题与本页「管理与测速」按钮文字同款同大小
-  // (caption 字号、正常大小写、前景色)。
-  const sectionLabelClassName = "text-caption font-medium text-foreground";
+  // 详情页章节标题与左侧供应商列表名称保持同一主文字层级。
+  const sectionLabelClassName = "text-body font-medium text-foreground";
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -384,7 +370,7 @@ export function ProviderDetailPanel({
         {/* 2026-09-10:内容列 720 → 860,全屏下表格/密钥行更舒展。 */}
         <div className="mx-auto max-w-[860px] space-y-4">
           {/* 2026-09-26:供应商名称统一在内容区修改(与添加供应商表单同款字段)。 */}
-          <Field label={t("Provider name")}>
+          <Field label={t("Provider name")} labelClassName={sectionLabelClassName}>
             <Input
               aria-label={t("Provider name")}
               onBlur={saveName}
@@ -424,13 +410,13 @@ export function ProviderDetailPanel({
               <div className="flex shrink-0 items-center gap-2">
                 <SelectControl
                   aria-label={t("Key strategy")}
-                  className="w-[132px]"
+                  className="w-[132px] text-body"
                   onChange={(value) => setProviderCredentialMode(index, value as ProviderKeyMode)}
                   options={keyModeOptions}
                   value={keyMode}
                 />
                 <Button
-                  className="h-7 gap-1 px-2 text-caption"
+                  className="h-7 gap-1 px-2 text-body"
                   onClick={addApiKey}
                   size="sm"
                   title={t("Add API key")}
@@ -450,7 +436,12 @@ export function ProviderDetailPanel({
                 ) : null}
               </div>
             }
-            label={t("API key")}
+            label={
+              <span className="flex items-center gap-1.5">
+                {t("API key")}
+                <Badge className="px-1.5 py-0 tabular-nums" variant="secondary">{accounts.length}</Badge>
+              </span>
+            }
             labelClassName={sectionLabelClassName}
           >
             <ProviderApiKeysSection
@@ -504,7 +495,7 @@ export function ProviderDetailPanel({
                 {checkMode ? (
                   <>
                     <Button
-                      className="h-7 px-2 text-caption"
+                      className="h-7 px-2 text-body"
                       disabled={checkBusy || provider.models.length === 0}
                       onClick={() => setCheckSelection(provider.models)}
                       size="sm"
@@ -514,7 +505,7 @@ export function ProviderDetailPanel({
                       {t("Select all")}
                     </Button>
                     <Button
-                      className="h-7 px-2 text-caption"
+                      className="h-7 px-2 text-body"
                       disabled={checkBusy || checkSelection.length === 0}
                       onClick={() => setCheckSelection([])}
                       size="sm"
@@ -524,7 +515,7 @@ export function ProviderDetailPanel({
                       {t("Clear all")}
                     </Button>
                     <Button
-                      className="h-7 gap-1 px-2 text-caption"
+                      className="h-7 gap-1 px-2 text-body"
                       disabled={checkBusy || checkSelection.length === 0}
                       onClick={() => void startCheck()}
                       size="sm"
@@ -539,7 +530,7 @@ export function ProviderDetailPanel({
                       {t("Start check")}
                     </Button>
                     <Button
-                      className="h-7 px-2 text-caption"
+                      className="h-7 px-2 text-body"
                       disabled={checkBusy}
                       onClick={exitCheckMode}
                       size="sm"
@@ -552,7 +543,7 @@ export function ProviderDetailPanel({
                 ) : (
                   <>
                     <Button
-                      className="h-7 gap-1 px-2 text-caption"
+                      className="h-7 gap-1 px-2 text-body"
                       disabled={!baseUrl.trim() || !hasUsableKey || provider.models.length === 0}
                       onClick={enterCheckMode}
                       size="sm"
@@ -564,7 +555,7 @@ export function ProviderDetailPanel({
                       {t("Check Availability")}
                     </Button>
                     <Button
-                      className="h-7 gap-1 px-2 text-caption"
+                      className="h-7 gap-1 px-2 text-body"
                       disabled={!baseUrl.trim()}
                       onClick={() => setFetchModelsOpen(true)}
                       size="sm"
@@ -577,7 +568,7 @@ export function ProviderDetailPanel({
                     </Button>
                     <Button
                       aria-label={t("Add model")}
-                      className="h-7 gap-1 px-2 text-caption"
+                      className="h-7 gap-1 px-2 text-body"
                       onClick={addModel}
                       size="sm"
                       title={t("Add model")}
@@ -609,7 +600,6 @@ export function ProviderDetailPanel({
                       onToggleCheck={() => toggleCheckModel(model)}
                       provider={provider}
                       removeModel={removeModel}
-                      setModelWire={(wire) => setProviderModelWire(index, model, wire)}
                     />
                   ))}
                 </div>
@@ -638,6 +628,28 @@ export function ProviderDetailPanel({
         onClose={() => setFetchModelsOpen(false)}
         open={fetchModelsOpen}
       />
+
+      {addApiKeyOpen ? (
+        <ApiKeyFormDialog
+          accounts={accounts}
+          fixedMode={keyMode === "fixed"}
+          onClose={() => setAddApiKeyOpen(false)}
+          onSave={(values) => {
+            const defaultLabel = nextProviderAccountLabel(accounts, t("Key label"));
+            const usedIds = accounts.map((account) => account.id ?? "").filter(Boolean);
+            const account = {
+              ...createProviderAccount(usedIds),
+              api_key: values.api_key,
+              label: values.label ?? defaultLabel,
+              weight: values.weight ?? 1,
+              enabled: accounts.length === 0 || keyMode !== "fixed"
+            };
+            setProviderAccounts(index, [...accounts, account]);
+            setAddApiKeyOpen(false);
+            notify(`${t("Added")} ${account.label}`);
+          }}
+        />
+      ) : null}
 
       <ProviderSpeedTestDialog
         baseUrl={baseUrlDraft}
@@ -691,7 +703,6 @@ type ProviderModelRowProps = {
   onToggleCheck: () => void;
   provider: GatewayProviderConfig;
   removeModel: (providerIndex: number, model: string) => void;
-  setModelWire?: (wire: GatewayProviderProtocol | undefined) => void;
 };
 
 /** 20261126_01 §7.2:模型行价格徽标 —— 有价按录入币种显示「输入 / 输出」
@@ -749,17 +760,11 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   onEditModel,
   onToggleCheck,
   provider,
-  removeModel,
-  setModelWire
+  removeModel
 }: ProviderModelRowProps) {
   const t = useAppText();
   // 2026-09-10:直接展示可调用的全称「供应商/模型名」,名称右侧紧跟复制按钮。
   const fullName = `${provider.name}/${model}`;
-  const defaultWire = toProviderProtocol(provider.type) ?? "openai_chat_completions";
-  const configuredWires = Array.from(new Set([
-    defaultWire,
-    ...(Object.keys(provider.endpoints ?? {}) as GatewayProviderProtocol[])
-  ])).filter((wire) => providerProtocolOptions.some((option) => option.value === wire));
   const boundWire = provider.modelWires?.[model];
   const supportsVision = providerModelSupportsVision(provider, model);
   const contextWindow = provider.modelContextWindow?.[model];
@@ -813,20 +818,14 @@ export const ProviderModelRow = memo(function ProviderModelRow({
       {contextWindow ? (
         <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground">{formatContextWindow(contextWindow)}</span>
       ) : null}
-      {!checkMode && configuredWires.length > 1 ? (
-        <SelectControl
-          aria-label={`${t("API format")} ${fullName}`}
-          className="h-7 w-[132px] shrink-0 text-caption"
-          onChange={(value) => setModelWire?.(value ? value as GatewayProviderProtocol : undefined)}
-          options={[
-            { label: t("Auto"), value: "" },
-            ...configuredWires.map((wire) => ({
-              label: providerProtocolOptions.find((option) => option.value === wire)?.label ?? wire,
-              value: wire
-            }))
-          ]}
-          value={boundWire ?? ""}
-        />
+      {!checkMode && boundWire ? (
+        <Badge
+          className="shrink-0 px-1.5 py-0"
+          title={t("Protocol binding")}
+          variant="outline"
+        >
+          {t(providerProtocolShortLabel(boundWire))}
+        </Badge>
       ) : null}
       {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}
       <ProviderModelPriceBadge model={model} provider={provider} />

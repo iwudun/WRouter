@@ -1155,6 +1155,10 @@ pub async fn detect_endpoints(
                 protocol.get("endpoint").cloned().unwrap_or(Value::Null),
             );
             result.insert(
+                "durationMs".to_owned(),
+                protocol.get("durationMs").cloned().unwrap_or(Value::Null),
+            );
+            result.insert(
                 "status".to_owned(),
                 protocol.get("status").cloned().unwrap_or(Value::Null),
             );

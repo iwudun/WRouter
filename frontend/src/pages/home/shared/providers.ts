@@ -859,6 +859,33 @@ export function providerProtocolLabel(protocol: GatewayProviderProtocol | string
   return providerProtocolOptions.find((option) => option.value === protocol)?.label ?? String(protocol);
 }
 
+/** 紧凑场景使用的协议短名；路径后缀由 providerProtocolPathSuffix 单独提供。 */
+export function providerProtocolShortLabel(protocol: GatewayProviderProtocol | string): string {
+  if (protocol === "openai_chat_completions") {
+    return "OpenAI Chat";
+  }
+  if (protocol === "openai_responses") {
+    return "Responses";
+  }
+  if (protocol === "anthropic_messages") {
+    return "Anthropic";
+  }
+  return String(protocol);
+}
+
+export function providerProtocolPathSuffix(protocol: GatewayProviderProtocol | string): string | undefined {
+  if (protocol === "openai_chat_completions") {
+    return "/chat/completions";
+  }
+  if (protocol === "openai_responses") {
+    return "/responses";
+  }
+  if (protocol === "anthropic_messages") {
+    return "/v1/messages";
+  }
+  return undefined;
+}
+
 export function translatedProviderProtocolLabel(protocol: GatewayProviderProtocol | string, translate: (value: string) => string): string {
   return translate(providerProtocolLabel(protocol));
 }

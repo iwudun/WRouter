@@ -12,7 +12,7 @@ import {
   ProviderClientFingerprintOverride, ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
   ProxyUpstreamConfig, globalProxySummary,
   providerMatchesQuery, providerModelInputTypes, providerProxyOverride, providerProxySummary,
-  resolvedProxyIconMode, useAppText,
+  providerProtocolOptions, resolvedProxyIconMode, toProviderProtocol, useAppText,
 } from "../../../shared/index";
 import { ProviderDetailPanel } from "../provider-detail-panel";
 import { ModelFormDialog, createDefaultModelFields, type ModelFormFields } from "../provider-model-form";
@@ -43,7 +43,6 @@ export function ProvidersView({
   setProviderUrlMode,
   setProviderEndpoints,
   setProviderDefaultEndpoint,
-  setProviderModelWire,
   setProviderEnabled, setProviderFixedKey, migrateProviderLegacyKey, setProviderAccounts,
   setProviderProtocol, setProviderProxy, setProviderName, updateModel,
   onOpenProxySettings, proxyPresets, proxyUpstream, usdCnyRate,
@@ -77,11 +76,6 @@ export function ProvidersView({
   setProviderDefaultEndpoint: (
     providerIndex: number,
     wire: GatewayProviderProtocol
-  ) => void;
-  setProviderModelWire: (
-    providerIndex: number,
-    model: string,
-    wire: GatewayProviderProtocol | undefined
   ) => void;
   /** 20261016_03:客户端指纹切换(undefined = 关闭,删掉键)。 */
   setProviderClientFingerprint: (
@@ -246,8 +240,18 @@ export function ProvidersView({
 
   const selected = selectedProvider !== undefined ? providers[selectedProvider] : undefined;
   const groupDeleteItem = modelGroups.find((group) => group.id === groupDeleteId);
+  const configuredWires = useMemo(() => {
+    const provider = selected?.provider;
+    const defaultWire = toProviderProtocol(provider?.type) ?? "openai_chat_completions";
+    const wires = Array.from(new Set([
+      defaultWire,
+      ...(Object.keys(provider?.endpoints ?? {}) as GatewayProviderProtocol[])
+    ]));
+    return wires.filter((wire) => providerProtocolOptions.some((option) => option.value === wire));
+  }, [selected?.provider]);
 
   const [editTarget, setEditTarget] = useState<{
+    apiFormat?: GatewayProviderProtocol;
     contextWindow?: number;
     inputTypes: ProviderModelInputType[];
     maxOutputTokens?: number;
@@ -258,6 +262,7 @@ export function ProvidersView({
 
   function openEditModel(provider: GatewayProviderConfig, providerIndex: number, model: string) {
     setEditTarget({
+      apiFormat: provider.modelWires?.[model],
       contextWindow: provider.modelContextWindow?.[model],
       inputTypes: providerModelInputTypes(provider, model),
       maxOutputTokens: provider.modelMaxOutputTokens?.[model],
@@ -526,7 +531,6 @@ export function ProvidersView({
                 setProviderUrlMode={setProviderUrlMode}
                 setProviderEndpoints={setProviderEndpoints}
                 setProviderDefaultEndpoint={setProviderDefaultEndpoint}
-                setProviderModelWire={setProviderModelWire}
                 setProviderClientFingerprint={setProviderClientFingerprint}
                 setProviderHeaders={setProviderHeaders}
                 setProviderCredentialMode={setProviderCredentialMode}
@@ -572,6 +576,7 @@ export function ProvidersView({
         </div>
 
         <ModelFormDialog
+          configuredWires={configuredWires}
           existingModels={selected?.provider.models ?? []}
           mode="add"
           onClose={() => setAddModelOpen(false)}
@@ -580,9 +585,11 @@ export function ProvidersView({
           usdCnyRate={usdCnyRate}
         />
         <ModelFormDialog
+          configuredWires={configuredWires}
           existingModels={selected?.provider.models ?? []}
           mode="edit"
           initial={editTarget ? {
+            apiFormat: editTarget.apiFormat,
             contextWindow: editTarget.contextWindow,
             inputTypes: editTarget.inputTypes,
             maxOutputTokens: editTarget.maxOutputTokens,
