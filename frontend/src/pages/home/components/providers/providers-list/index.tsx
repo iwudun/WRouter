@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { GatewayProviderConfig, ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
+import type { GatewayProviderConfig, ProviderModelInputType, ProviderModelMetadata, ProviderModelPrice } from "@/contracts/app";
 import {
   GatewayProviderProtocol, ModelGroupConfig,
   ProviderConnectivityCheckReport, ProviderCredentialConfig, ProviderKeyMode,
@@ -256,6 +256,7 @@ export function ProvidersView({
     contextWindow?: number;
     inputTypes: ProviderModelInputType[];
     maxOutputTokens?: number;
+    metadata?: ProviderModelMetadata;
     model: string;
     price?: ProviderModelPrice;
     providerIndex: number;
@@ -267,6 +268,7 @@ export function ProvidersView({
       contextWindow: provider.modelContextWindow?.[model],
       inputTypes: providerModelInputTypes(provider, model),
       maxOutputTokens: provider.modelMaxOutputTokens?.[model],
+      metadata: provider.modelMetadata?.[model],
       model,
       price: provider.modelPrices?.[model],
       providerIndex
@@ -604,6 +606,7 @@ export function ProvidersView({
             contextWindow: editTarget.contextWindow,
             inputTypes: editTarget.inputTypes,
             maxOutputTokens: editTarget.maxOutputTokens,
+            metadata: editTarget.metadata,
             name: editTarget.model,
             price: editTarget.price
           } : undefined}

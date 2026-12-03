@@ -55,6 +55,18 @@ function buttonWithText(text: string): HTMLButtonElement | undefined {
   );
 }
 
+function labelWithText(text: string, parent: ParentNode = container!): HTMLLabelElement | undefined {
+  return Array.from(parent.querySelectorAll("label")).find(
+    (label) => label.textContent?.trim() === text
+  );
+}
+
+function sectionWithText(text: string): HTMLElement | undefined {
+  return Array.from(container!.querySelectorAll<HTMLElement>('section:not([role="dialog"])')).find(
+    (section) => section.textContent?.includes(text)
+  );
+}
+
 describe("ModelFormDialog", () => {
   it("新增:默认元数据随模型名一起提交,不再提供「获取模型」入口", async () => {
     const onSave = vi.fn();
@@ -70,9 +82,12 @@ describe("ModelFormDialog", () => {
 
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith("m1", {
+      capabilities: [],
       contextWindow: 1000000,
       inputTypes: ["text"],
-      maxOutputTokens: 128000
+      maxOutputTokens: 128000,
+      outputTypes: ["text"],
+      price: undefined
     });
   });
 
@@ -122,7 +137,13 @@ describe("ModelFormDialog", () => {
     const onSave = vi.fn();
     await mountDialog({
       existingModels: ["m1"],
-      initial: { contextWindow: 200000, inputTypes: ["text", "image"], maxOutputTokens: 8192, name: "m1" },
+      initial: {
+        contextWindow: 200000,
+        inputTypes: ["text", "image"],
+        maxOutputTokens: 8192,
+        metadata: { capabilities: ["reasoning", "toolCall"], outputTypes: ["image"] },
+        name: "m1"
+      },
       mode: "edit",
       onSave
     });
@@ -134,9 +155,51 @@ describe("ModelFormDialog", () => {
     });
     fireEvent.click(buttonWithText("Save")!);
     expect(onSave).toHaveBeenCalledWith("m2", {
+      capabilities: ["reasoning", "toolCall"],
       contextWindow: 200000,
       inputTypes: ["text", "image"],
-      maxOutputTokens: 8192
+      maxOutputTokens: 8192,
+      outputTypes: ["image"],
+      price: undefined
     });
+  });
+
+  it("输出类型至少选一项，能力可多选并随模型保存", async () => {
+    const onSave = vi.fn();
+    await mountDialog({ onSave });
+    fireEvent.change(container!.querySelector<HTMLInputElement>("input[placeholder='Model name']")!, { target: { value: "m1" } });
+
+    const outputSection = sectionWithText("Output types")!;
+    const capabilitySection = sectionWithText("Model capabilities")!;
+    fireEvent.click(labelWithText("Text", outputSection)!.querySelector("input")!);
+    expect(buttonWithText("Add")?.disabled).toBe(true);
+    expect(container!.textContent).toContain("Select at least one output type");
+
+    fireEvent.click(labelWithText("Image", outputSection)!.querySelector("input")!);
+    fireEvent.click(labelWithText("Tool calling", capabilitySection)!.querySelector("input")!);
+    fireEvent.click(labelWithText("Structured output", capabilitySection)!.querySelector("input")!);
+    expect(buttonWithText("Add")?.disabled).toBe(false);
+    fireEvent.click(buttonWithText("Add")!);
+
+    expect(onSave).toHaveBeenCalledWith("m1", expect.objectContaining({
+      capabilities: ["toolCall", "structuredOutput"],
+      outputTypes: ["image"]
+    }));
+  });
+
+  it("弹窗限制最大高度，内容区可滚动，币种使用分段控件", async () => {
+    await mountDialog();
+    const dialog = container!.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.className).toContain("max-h-[min(640px,calc(100dvh-1.5rem))]");
+    expect(dialog.querySelector(".overflow-y-auto")).toBeTruthy();
+
+    const currencyGroup = container!.querySelector<HTMLElement>('[role="group"][aria-label="Pricing"]')!;
+    expect(currencyGroup.className).toContain("rounded-[7px]");
+    expect(currencyGroup.className).toContain("bg-muted");
+    expect(buttonWithText("CNY")?.getAttribute("aria-pressed")).toBe("true");
+    expect(buttonWithText("CNY")?.className).toContain("bg-background");
+    expect(container!.textContent).not.toContain("Output types hint");
+    expect(container!.textContent).not.toContain("Model capabilities hint");
+    expect(sectionWithText("Output types")?.querySelector('[tabindex="0"]')).toBeTruthy();
   });
 });

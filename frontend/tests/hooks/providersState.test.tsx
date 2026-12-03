@@ -238,9 +238,11 @@ describe("useProvidersState URL 模式与批量加模型", () => {
     );
 
     act(() => result.current.addModels(0, ["m1", "m2", "m3"], {
+      capabilities: ["toolCall"],
       contextWindow: 200000,
       inputTypes: ["text", "image"],
-      maxOutputTokens: 64000
+      maxOutputTokens: 64000,
+      outputTypes: ["text", "image"]
     }));
 
     const provider = result.current.config.Providers[0]!;
@@ -248,6 +250,10 @@ describe("useProvidersState URL 模式与批量加模型", () => {
     expect(provider.modelContextWindow).toEqual({ m2: 200000, m3: 200000 });
     expect(provider.modelMaxOutputTokens).toEqual({ m2: 64000, m3: 64000 });
     expect(provider.modelInputTypes).toEqual({ m2: ["text", "image"], m3: ["text", "image"] });
+    expect(provider.modelMetadata).toEqual({
+      m2: { capabilities: ["toolCall"], outputTypes: ["text", "image"] },
+      m3: { capabilities: ["toolCall"], outputTypes: ["text", "image"] }
+    });
     expect(persist).toHaveBeenCalledTimes(1);
 
     act(() => result.current.addModels(0, ["m2"], {
@@ -257,6 +263,69 @@ describe("useProvidersState URL 模式与批量加模型", () => {
     }));
     expect(persist).toHaveBeenCalledTimes(1);
     expect(result.current.config.Providers[0]!.modelContextWindow).toEqual({ m2: 200000, m3: 200000 });
+  });
+});
+
+describe("useProvidersState 模型输出类型与能力元数据", () => {
+  it("updateModel 合并新字段并保留已有元数据，默认值摘键", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: {
+        Providers: [seedProvider({
+          modelMetadata: {
+            m1: { capabilities: ["toolCall"], outputTypes: ["text"], supportsReasoningSummaries: true }
+          }
+        })]
+      }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.updateModel(0, "m1", {
+      capabilities: ["reasoning"],
+      outputTypes: ["image"]
+    }));
+    expect(result.current.config.Providers[0]?.modelMetadata?.m1).toEqual({
+      capabilities: ["reasoning"],
+      outputTypes: ["image"],
+      supportsReasoningSummaries: true
+    });
+
+    act(() => result.current.updateModel(0, "m1", { capabilities: [], outputTypes: ["text"] }));
+    expect(result.current.config.Providers[0]?.modelMetadata?.m1).toEqual({ supportsReasoningSummaries: true });
+  });
+
+  it("元数据全空时删除条目，重命名同步模型键", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: { Providers: [seedProvider()] }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.updateModel(0, "m1", { capabilities: [], outputTypes: ["text"] }));
+    expect(result.current.config.Providers[0]?.modelMetadata).toBeUndefined();
+
+    act(() => result.current.updateModel(0, "m1", {
+      capabilities: ["toolCall"],
+      name: "m2",
+      outputTypes: ["image"]
+    }));
+    expect(result.current.config.Providers[0]?.models).toEqual(["m2"]);
+    expect(result.current.config.Providers[0]?.modelMetadata).toEqual({
+      m2: { capabilities: ["toolCall"], outputTypes: ["image"] }
+    });
+  });
+
+  it("addModel 写入非默认元数据，默认值不落库", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: { Providers: [seedProvider()] }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.addModel(0, "m2", { capabilities: [], outputTypes: ["text"] }));
+    expect(result.current.config.Providers[0]?.modelMetadata).toBeUndefined();
+
+    act(() => result.current.addModel(0, "m3", { capabilities: ["streaming"], outputTypes: ["video"] }));
+    expect(result.current.config.Providers[0]?.modelMetadata).toEqual({
+      m3: { capabilities: ["streaming"], outputTypes: ["video"] }
+    });
   });
 });
 

@@ -184,14 +184,24 @@ export type ProviderModelPrice = {
  *  视为视觉模型。 */
 export type ProviderModelInputType = "text" | "image" | "video" | "pdf";
 
+/** 模型输出模态；缺省 ["text"]。仅描述产物，不决定请求操作或路由。 */
+export type ProviderModelOutputType = "text" | "image" | "video" | "audio" | "vector";
+
+/** 模型声明能力；视觉能力由输入类型中的 image 推导，不重复维护。 */
+export type ProviderModelCapability = "toolCall" | "reasoning" | "structuredOutput" | "streaming";
+
 export type ProviderModelMetadata = {
   additionalSpeedTiers?: unknown[];
+  capabilities?: ProviderModelCapability[];
   defaultReasoningLevel?: string | null;
   defaultReasoningSummary?: string;
+  outputTypes?: ProviderModelOutputType[];
   serviceTiers?: unknown[];
   supportedReasoningLevels?: ProviderReasoningLevel[];
   supportsReasoningSummaries?: boolean;
 };
+
+export type ProviderModelMetadataPatch = Pick<ProviderModelMetadata, "capabilities" | "outputTypes">;
 
 export type ProviderCredentialConfig = {
   api_key?: string;

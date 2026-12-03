@@ -9,6 +9,7 @@
 import { useRef, useState } from "react";
 import {
   AppConfig, AppSaveConfigOptions,
+  applyProviderModelMetadataPatch,
   createProviderDraftFromProvider,
   GatewayProviderConfig, GatewayProviderProtocol,
   mergeProviderModelLists, modelContextWindowForModels, modelDescriptionsForModels, modelDisplayNamesForModels,
@@ -31,7 +32,14 @@ import {
 } from "../shared/index";
 import { api, hasBridge } from "@/lib/api";
 import { normalizeProviderEndpointBaseUrl } from "@/lib/url";
-import type { ProviderClientFingerprintOverride, ProviderEndpointProtocol, ProviderModelInputType, ProviderModelPrice, ProviderUrlMode } from "@/contracts/app";
+import type {
+  ProviderClientFingerprintOverride,
+  ProviderEndpointProtocol,
+  ProviderModelInputType,
+  ProviderModelMetadataPatch,
+  ProviderModelPrice,
+  ProviderUrlMode,
+} from "@/contracts/app";
 import { configuredProviderChatWires, isGatewayChatProtocol, providerEndpointDescriptor } from "../shared/provider-endpoints";
 import {
   applyProviderAccounts, applyProviderCredentialMode, applyProviderFixedKey,
@@ -248,7 +256,7 @@ export function useProvidersState({
     void persistConfig(next, setActionError);
   }
 
-  function updateModel(providerIndex: number, model: string, patch: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice }) {
+  function updateModel(providerIndex: number, model: string, patch: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const models = provider ? mergeProviderModelLists(provider.models) : [];
@@ -330,6 +338,19 @@ export function useProvidersState({
           delete inputTypes[key];
         }
         provider.modelInputTypes = modelInputTypesForModels(inputTypes, provider.models);
+      }
+      if ("outputTypes" in patch || "capabilities" in patch) {
+        const metadata = { ...(provider.modelMetadata ?? {}) };
+        const nextMetadata = applyProviderModelMetadataPatch(metadata[key], {
+          ...("outputTypes" in patch ? { outputTypes: patch.outputTypes } : {}),
+          ...("capabilities" in patch ? { capabilities: patch.capabilities } : {}),
+        });
+        if (nextMetadata) {
+          metadata[key] = nextMetadata;
+        } else {
+          delete metadata[key];
+        }
+        provider.modelMetadata = modelMetadataForModels(metadata, provider.models);
       }
       return config;
     });
@@ -684,7 +705,7 @@ export function useProvidersState({
     void persistConfig(updated, setActionError);
   }
 
-  function addModel(providerIndex: number, name: string, fields: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice }) {
+  function addModel(providerIndex: number, name: string, fields: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const trimmed = name.trim();
@@ -726,6 +747,19 @@ export function useProvidersState({
           models
         );
       }
+      if ("outputTypes" in fields || "capabilities" in fields) {
+        const metadata = { ...(provider.modelMetadata ?? {}) };
+        const nextMetadata = applyProviderModelMetadataPatch(metadata[trimmed], {
+          ...("outputTypes" in fields ? { outputTypes: fields.outputTypes } : {}),
+          ...("capabilities" in fields ? { capabilities: fields.capabilities } : {}),
+        });
+        if (nextMetadata) {
+          metadata[trimmed] = nextMetadata;
+        } else {
+          delete metadata[trimmed];
+        }
+        provider.modelMetadata = modelMetadataForModels(metadata, models);
+      }
       return config;
     });
     setConfigDraft(next);
@@ -735,7 +769,7 @@ export function useProvidersState({
   // 20261017_01:批量添加(获取模型面板多选)。单次 buildConfigUpdate +
   // 单次 persist(循环 addModel 会写 N 次库);已存在的模型跳过,不覆盖
   // 既有元数据;元数据值作为批量默认值。全部已存在 = 无操作不落库。
-  function addModels(providerIndex: number, names: string[], fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice }) {
+  function addModels(providerIndex: number, names: string[], fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
     let changed = false;
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
@@ -781,6 +815,21 @@ export function useProvidersState({
           map[name] = inputTypes;
         }
         provider.modelInputTypes = modelInputTypesForModels(map, models);
+      }
+      if ("outputTypes" in fields || "capabilities" in fields) {
+        const metadata = { ...(provider.modelMetadata ?? {}) };
+        for (const name of fresh) {
+          const nextMetadata = applyProviderModelMetadataPatch(metadata[name], {
+            ...("outputTypes" in fields ? { outputTypes: fields.outputTypes } : {}),
+            ...("capabilities" in fields ? { capabilities: fields.capabilities } : {}),
+          });
+          if (nextMetadata) {
+            metadata[name] = nextMetadata;
+          } else {
+            delete metadata[name];
+          }
+        }
+        provider.modelMetadata = modelMetadataForModels(metadata, models);
       }
       return config;
     });

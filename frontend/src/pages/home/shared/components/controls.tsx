@@ -143,7 +143,7 @@ export function FieldLabelHint({ children, className }: { children: React.ReactN
       {position
         ? createPortal(
             <span
-              className="pointer-events-none fixed z-[80] w-[300px] pl-2"
+              className="pointer-events-none fixed z-[120] w-[300px] pl-2"
               style={{
                 left: position.left,
                 maxHeight: Math.max(80, window.innerHeight - position.top - viewportMargin),

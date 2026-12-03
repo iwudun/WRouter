@@ -1086,19 +1086,15 @@ export function ProviderEndpointsSection({
           {t("Legacy Gemini provider type is read-only")}
         </div>
       ) : null}
-      {endpointTab === "decision" ? (
-        <div className="text-caption text-muted-foreground">{t("Decision endpoints do not participate in default routing or model wire binding.")}</div>
-      ) : null}
-
       <div
         aria-labelledby={`provider-endpoint-tab-${endpointTab}`}
-        className="divide-y divide-border/50 overflow-hidden rounded-lg border border-border/60"
+        className="flex h-[130px] flex-col divide-y divide-border/50 overflow-y-auto rounded-lg border border-border/60"
         id={`provider-endpoint-panel-${endpointTab}`}
         role="tabpanel"
       >
         {endpointTab === "chat" ? (
           <>
-            <div className="group flex min-h-8 items-center gap-3 px-3 py-1">
+            <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1">
               <div className="w-[196px] shrink-0 min-w-0">
                 <EndpointProtocolLabel wire={defaultWire ?? provider.type ?? "Unknown"} t={t} />
               </div>
@@ -1156,7 +1152,7 @@ export function ProviderEndpointsSection({
               }
               const mode = effectiveUrlMode(provider, wire);
               return (
-                <div className="group flex min-h-8 items-center gap-3 px-3 py-1" key={wire}>
+                <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1" key={wire}>
                   <div className="w-[196px] shrink-0 min-w-0">
                     <EndpointProtocolLabel wire={wire} t={t} />
                   </div>
@@ -1211,7 +1207,7 @@ export function ProviderEndpointsSection({
               );
             })}
             {attachedChatWires.length === 0 ? (
-              <div className="px-3 py-2 text-caption text-muted-foreground">{t("No additional chat endpoints")}</div>
+              <div className="flex flex-1 items-center justify-center px-3 py-2 text-center text-caption text-muted-foreground">{t("No additional chat endpoints")}</div>
             ) : null}
           </>
         ) : (
@@ -1223,7 +1219,7 @@ export function ProviderEndpointsSection({
               }
               const mode = effectiveUrlMode(provider, wire);
               return (
-                <div className="group flex min-h-8 items-center gap-3 px-3 py-1" key={wire}>
+                <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1" key={wire}>
                   <div className="flex w-[196px] shrink-0 min-w-0 items-center gap-1.5">
                     <EndpointProtocolLabel wire={wire} t={t} />
                     <Badge className="px-1.5 py-0" variant="secondary">{t("Decision")}</Badge>
@@ -1274,7 +1270,7 @@ export function ProviderEndpointsSection({
               );
             })}
             {configuredDecisionWires.length === 0 ? (
-              <div className="px-3 py-4 text-center text-caption text-muted-foreground">{t("No decision endpoints configured")}</div>
+              <div className="flex flex-1 items-center justify-center px-3 py-4 text-center text-caption text-muted-foreground">{t("No decision endpoints configured")}</div>
             ) : null}
           </>
         )}

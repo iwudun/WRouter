@@ -1,26 +1,43 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Lock, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { GatewayProviderProtocol, ProviderModelInputType, ProviderModelPrice } from "@/contracts/app";
+import type {
+  GatewayProviderProtocol,
+  ProviderModelCapability,
+  ProviderModelInputType,
+  ProviderModelMetadata,
+  ProviderModelOutputType,
+  ProviderModelPrice,
+} from "@/contracts/app";
 import { cn } from "@/lib/utils";
-import { Field, FieldLabelHint, SelectControl, providerProtocolShortLabel, useAppText } from "../../shared/index";
+import {
+  Field,
+  FieldLabelHint,
+  SelectControl,
+  providerModelCapabilities,
+  providerModelOutputTypes,
+  providerProtocolShortLabel,
+  useAppText,
+} from "../../shared/index";
 
 // F4.3: 从 providers-list.tsx 拆出 —— 模型新增/编辑共用表单对话框。
 // 2026-09-10: 按参考稿重排 —— 名称/上下文窗口/最大输出 Token 三个直填字段
-// + 输入类型(文本恒选锁定,勾「图片」即视觉模型)/输出类型(暂只有文本)。
+// + 输入类型(文本恒选锁定,勾「图片」即视觉模型)/输出类型/模型能力。
 // 默认值对齐参考稿:上下文窗口 1000000、最大输出 128000。
 // 20261201:「获取模型」入口移到模型列表标题行(见 provider-models-fetch),
 // 本表单只保留手填新增/编辑。
 
 export type ModelFormFields = {
   apiFormat?: GatewayProviderProtocol;
+  capabilities: ProviderModelCapability[];
   contextWindow?: number;
   inputTypes: ProviderModelInputType[];
   maxOutputTokens?: number;
+  outputTypes: ProviderModelOutputType[];
   /** 定价(20261126_01 §7.1):输入/输出留空 = 未定价(不落键);缓存留空
    *  = 回退输入价;分档阈值必须递增。非法条目由 canConfirm 拦截。 */
   price?: ProviderModelPrice;
@@ -30,7 +47,13 @@ export type ModelFormFields = {
  *  (上下文窗口 1,000,000 / 最大输出 128,000 / 仅文本),用户之后可在
  *  「编辑模型」里补充。 */
 export function createDefaultModelFields(): ModelFormFields {
-  return { contextWindow: 1000000, inputTypes: ["text"], maxOutputTokens: 128000 };
+  return {
+    capabilities: [],
+    contextWindow: 1000000,
+    inputTypes: ["text"],
+    maxOutputTokens: 128000,
+    outputTypes: ["text"],
+  };
 }
 
 // 分档行的表单草稿(全字符串,空串 = 未填)。
@@ -94,6 +117,7 @@ export function ModelFormDialog({
     contextWindow?: number;
     inputTypes?: ProviderModelInputType[];
     maxOutputTokens?: number;
+    metadata?: ProviderModelMetadata;
     name: string;
     price?: ProviderModelPrice;
   };
@@ -109,6 +133,8 @@ export function ModelFormDialog({
   const [contextWindow, setContextWindow] = useState("1000000");
   const [maxOutputTokens, setMaxOutputTokens] = useState("128000");
   const [inputTypes, setInputTypes] = useState<ProviderModelInputType[]>(["text"]);
+  const [outputTypes, setOutputTypes] = useState<ProviderModelOutputType[]>(["text"]);
+  const [capabilities, setCapabilities] = useState<ProviderModelCapability[]>([]);
   const [apiFormat, setApiFormat] = useState<GatewayProviderProtocol | "">("");
   // 20261126_01 §7.1:定价区(币种默认人民币;缓存两项留空 = 回退输入价)。
   const [priceCurrency, setPriceCurrency] = useState<"CNY" | "USD">("CNY");
@@ -129,6 +155,8 @@ export function ModelFormDialog({
       setContextWindow(mode === "edit" ? String(initial?.contextWindow ?? "") : "1000000");
       setMaxOutputTokens(mode === "edit" ? String(initial?.maxOutputTokens ?? "") : "128000");
       setInputTypes(mode === "edit" ? initial?.inputTypes ?? ["text"] : ["text"]);
+      setOutputTypes(mode === "edit" ? providerModelOutputTypes(initial?.metadata) : ["text"]);
+      setCapabilities(mode === "edit" ? providerModelCapabilities(initial?.metadata) : []);
       setApiFormat(mode === "edit" ? initial?.apiFormat ?? "" : "");
       const seededPrice = mode === "edit" ? initial?.price : undefined;
       setPriceCurrency(seededPrice?.currency === "USD" ? "USD" : "CNY");
@@ -220,17 +248,31 @@ export function ModelFormDialog({
       : undefined;
   const fields: ModelFormFields = {
     ...(configuredWires.length > 0 ? { apiFormat: apiFormat || undefined } : {}),
+    capabilities,
     contextWindow: Number.isFinite(parsedContextWindow) && parsedContextWindow > 0 ? parsedContextWindow : undefined,
     inputTypes,
     maxOutputTokens: Number.isFinite(parsedMaxOutputTokens) && parsedMaxOutputTokens > 0 ? parsedMaxOutputTokens : undefined,
+    outputTypes,
     price
   };
   const priceInvalid = priceDirty && (!priceValid || !priceComplete);
-  const canConfirm = !priceInvalid && Boolean(trimmedName) && !duplicateName;
+  const canConfirm = !priceInvalid && outputTypes.length > 0 && Boolean(trimmedName) && !duplicateName;
 
   function toggleInputType(type: ProviderModelInputType, checked: boolean) {
     setInputTypes((current) =>
       checked ? Array.from(new Set(["text", ...current, type])) as ProviderModelInputType[] : current.filter((item) => item !== type)
+    );
+  }
+
+  function toggleOutputType(type: ProviderModelOutputType, checked: boolean) {
+    setOutputTypes((current) =>
+      checked ? Array.from(new Set([...current, type])) : current.filter((item) => item !== type)
+    );
+  }
+
+  function toggleCapability(capability: ProviderModelCapability, checked: boolean) {
+    setCapabilities((current) =>
+      checked ? Array.from(new Set([...current, capability])) : current.filter((item) => item !== capability)
     );
   }
 
@@ -270,12 +312,12 @@ export function ModelFormDialog({
 
   return (
     <Dialog onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }} open={open}>
-      <DialogContent className="max-w-[480px]">
+      <DialogContent className="max-h-[min(640px,calc(100dvh-1.5rem))] max-w-[520px]">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("Edit model") : t("Add model")}</DialogTitle>
         </DialogHeader>
-        <DialogBody className="space-y-3">
-          <Field label={t("Model name")}>
+        <DialogBody className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
+          <Field labelClassName="text-body font-semibold text-foreground" label={t("Model name")}>
             <div className="space-y-1">
               <Input
                 autoFocus
@@ -291,6 +333,7 @@ export function ModelFormDialog({
           </Field>
           {configuredWires.length > 0 ? (
             <Field
+              labelClassName="text-body font-semibold text-foreground"
               label={t("Protocol binding")}
               labelHint={<FieldLabelHint>{t("Model protocol binding hint")}</FieldLabelHint>}
             >
@@ -308,7 +351,7 @@ export function ModelFormDialog({
               />
             </Field>
           ) : null}
-          <Field label={t("Context window")}>
+          <Field labelClassName="text-body font-semibold text-foreground" label={t("Context window")}>
             <Input
               inputMode="numeric"
               min={1}
@@ -319,7 +362,7 @@ export function ModelFormDialog({
               value={contextWindow}
             />
           </Field>
-          <Field label={t("Max output tokens")}>
+          <Field labelClassName="text-body font-semibold text-foreground" label={t("Max output tokens")}>
             <Input
               inputMode="numeric"
               min={1}
@@ -330,7 +373,7 @@ export function ModelFormDialog({
               value={maxOutputTokens}
             />
           </Field>
-          <Field label={t("Input types")}>
+          <Field labelClassName="text-body font-semibold text-foreground" label={t("Input types")}>
             <div className="flex flex-wrap gap-2">
               <InputTypeChip checked disabled label={t("Text")} locked />
               <InputTypeChip
@@ -350,9 +393,42 @@ export function ModelFormDialog({
               />
             </div>
           </Field>
+          <ModelFormSection
+            description={t("Output types hint")}
+            error={outputTypes.length === 0 ? t("Select at least one output type") : undefined}
+            title={t("Output types")}
+          >
+            <div className="flex flex-wrap gap-2">
+              {(["text", "image", "video", "audio", "vector"] as const).map((type) => (
+                <InputTypeChip
+                  checked={outputTypes.includes(type)}
+                  key={type}
+                  label={t(type === "text" ? "Text" : type === "image" ? "Image" : type === "video" ? "Video" : type === "audio" ? "Audio" : "Vector")}
+                  onCheckedChange={(checked) => toggleOutputType(type, checked)}
+                />
+              ))}
+            </div>
+          </ModelFormSection>
+          <ModelFormSection description={t("Model capabilities hint")} title={t("Model capabilities")}>
+            <div className="flex flex-wrap gap-2">
+              {([
+                ["toolCall", "Tool calling"],
+                ["reasoning", "Reasoning capability"],
+                ["structuredOutput", "Structured output"],
+                ["streaming", "Streaming output"],
+              ] as const).map(([capability, label]) => (
+                <InputTypeChip
+                  checked={capabilities.includes(capability)}
+                  key={capability}
+                  label={t(label)}
+                  onCheckedChange={(checked) => toggleCapability(capability, checked)}
+                />
+              ))}
+            </div>
+          </ModelFormSection>
           <Field
             action={
-              <div className="flex gap-1">
+              <div aria-label={t("Pricing")} className="inline-flex items-center rounded-[7px] bg-muted p-0.5" role="group">
                 <PriceCurrencyChip
                   active={priceCurrency === "CNY"}
                   label={t("CNY")}
@@ -365,6 +441,7 @@ export function ModelFormDialog({
                 />
               </div>
             }
+            labelClassName="text-body font-semibold text-foreground"
             label={t("Pricing")}
           >
             <div className="grid grid-cols-2 gap-2">
@@ -412,7 +489,7 @@ export function ModelFormDialog({
               ) : (
                 <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
               )}
-              <span className="min-w-0 flex-1 text-left">{t("Long-context tiers")}</span>
+              <span className="min-w-0 flex-1 text-left font-semibold text-foreground">{t("Long-context tiers")}</span>
               {priceTiers.length > 0 ? <Badge className="shrink-0" variant="secondary">{priceTiers.length}</Badge> : null}
             </button>
             {priceTiersOpen ? (
@@ -510,6 +587,29 @@ export function ModelFormDialog({
   );
 }
 
+function ModelFormSection({
+  children,
+  description,
+  error,
+  title,
+}: {
+  children: ReactNode;
+  description?: string;
+  error?: string;
+  title: string;
+}) {
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center gap-1 text-body font-semibold text-foreground">
+        <span>{title}</span>
+        {description ? <FieldLabelHint>{description}</FieldLabelHint> : null}
+      </div>
+      {error ? <div className="text-caption text-destructive">{error}</div> : null}
+      {children}
+    </section>
+  );
+}
+
 // 定价数字框(标签 + 行内单位后缀;缓存两项留空 = 回退输入价)。
 function PriceInput({
   invalid,
@@ -549,7 +649,7 @@ function PriceInput({
   );
 }
 
-// 录入币种切换胶囊(选中态 primary 实色)。
+// 录入币种切换:与端点 Tab 一致的 magpie 分段控件。
 function PriceCurrencyChip({
   active,
   label,
@@ -561,9 +661,12 @@ function PriceCurrencyChip({
 }) {
   return (
     <button
+      aria-pressed={active}
       className={cn(
-        "rounded-md border border-border px-2.5 py-1 text-caption transition-colors",
-        active ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:border-muted-foreground/45"
+        "relative z-[1] inline-flex h-5 items-center whitespace-nowrap rounded-[5px] px-2.5 text-caption leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/30",
+        active
+          ? "bg-background text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.06)]"
+          : "text-muted-foreground hover:text-foreground"
       )}
       onClick={onClick}
       type="button"

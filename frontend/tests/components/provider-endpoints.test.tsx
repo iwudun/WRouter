@@ -156,6 +156,23 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(container!.textContent).not.toContain("OpenAI Decisions");
   });
 
+  it("切换 Tab 保持四行端点区高度，且不增加说明行", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        openai_decisions: { api_base_url: "https://example.test/decisions", models: ["m1"], urlMode: "base" }
+      }
+    }));
+
+    const panel = container!.querySelector<HTMLElement>('[role="tabpanel"]')!;
+    expect(panel.className).toContain("h-[130px]");
+    expect(panel.className).toContain("overflow-y-auto");
+    await act(async () => fireEvent.click(tab("decision")));
+    expect(container!.querySelector('[role="tabpanel"]')).toBe(panel);
+    expect(panel.className).toContain("h-[130px]");
+    expect(container!.textContent).not.toContain("Decision endpoints do not participate in default routing or model wire binding.");
+  });
+
   it("决策 Tab 展示已有决策端点，且不提供设为默认", async () => {
     mockWindowWr();
     await mountSection(makeProvider({

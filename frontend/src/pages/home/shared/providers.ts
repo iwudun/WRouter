@@ -7,8 +7,11 @@ import type {
   GatewayProviderProtocol,
   ProviderClientFingerprintOverride,
   ProviderCredentialConfig,
+  ProviderModelCapability,
   ProviderModelInputType,
   ProviderModelMetadata,
+  ProviderModelMetadataPatch,
+  ProviderModelOutputType,
   ProviderModelPrice,
   ProviderProxyOverride,
   ProviderEndpointProtocol,
@@ -378,6 +381,62 @@ export function providerModelInputTypes(provider: GatewayProviderConfig, model: 
 
 export function providerModelSupportsVision(provider: GatewayProviderConfig, model: string): boolean {
   return providerModelInputTypes(provider, model).includes("image");
+}
+
+export const DEFAULT_MODEL_OUTPUT_TYPES: ProviderModelOutputType[] = ["text"];
+
+const MODEL_OUTPUT_TYPE_VALUES: readonly ProviderModelOutputType[] = ["text", "image", "video", "audio", "vector"];
+const MODEL_CAPABILITY_VALUES: readonly ProviderModelCapability[] = ["toolCall", "reasoning", "structuredOutput", "streaming"];
+
+// 输出类型缺省/空值按文本回显；等于默认值时摘键，避免配置噪声。
+export function normalizeModelOutputTypes(
+  value: readonly string[] | undefined
+): ProviderModelOutputType[] | undefined {
+  const allowed = new Set<string>(MODEL_OUTPUT_TYPE_VALUES);
+  const types = Array.from(new Set((value ?? []).filter((item): item is ProviderModelOutputType => allowed.has(item))));
+  const sameAsDefault = types.length === DEFAULT_MODEL_OUTPUT_TYPES.length && types.every((item, index) => item === DEFAULT_MODEL_OUTPUT_TYPES[index]);
+  return sameAsDefault || types.length === 0 ? undefined : types;
+}
+
+export function normalizeModelCapabilities(
+  value: readonly string[] | undefined
+): ProviderModelCapability[] | undefined {
+  const allowed = new Set<string>(MODEL_CAPABILITY_VALUES);
+  const capabilities = Array.from(new Set((value ?? []).filter((item): item is ProviderModelCapability => allowed.has(item))));
+  return capabilities.length > 0 ? capabilities : undefined;
+}
+
+export function providerModelOutputTypes(metadata: ProviderModelMetadata | undefined): ProviderModelOutputType[] {
+  return normalizeModelOutputTypes(metadata?.outputTypes) ?? DEFAULT_MODEL_OUTPUT_TYPES;
+}
+
+export function providerModelCapabilities(metadata: ProviderModelMetadata | undefined): ProviderModelCapability[] {
+  return normalizeModelCapabilities(metadata?.capabilities) ?? [];
+}
+
+// 只 patch 输出类型/能力，保留 reasoning、speed tier、service tier 等已有元数据。
+export function applyProviderModelMetadataPatch(
+  metadata: ProviderModelMetadata | undefined,
+  patch: ProviderModelMetadataPatch
+): ProviderModelMetadata | undefined {
+  const next: ProviderModelMetadata = { ...metadata };
+  if ("outputTypes" in patch) {
+    const outputTypes = normalizeModelOutputTypes(patch.outputTypes);
+    if (outputTypes) {
+      next.outputTypes = outputTypes;
+    } else {
+      delete next.outputTypes;
+    }
+  }
+  if ("capabilities" in patch) {
+    const capabilities = normalizeModelCapabilities(patch.capabilities);
+    if (capabilities) {
+      next.capabilities = capabilities;
+    } else {
+      delete next.capabilities;
+    }
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 export function modelMaxOutputTokensForModels(
