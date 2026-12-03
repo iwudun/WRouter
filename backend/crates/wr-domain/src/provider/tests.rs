@@ -1,4 +1,3 @@
-
 use super::*;
 use serde_json::json;
 
@@ -56,15 +55,15 @@ fn effective_wire_protocol_merges_family_and_style() {
         provider(raw).unwrap().effective_wire_protocol().to_owned()
     };
     assert_eq!(wire("openai", Some("openai_responses")), "openai_responses");
-    assert_eq!(
-        wire("openai", Some("openai_chat_completions")),
-        "openai"
-    );
+    assert_eq!(wire("openai", Some("openai_chat_completions")), "openai");
     assert_eq!(wire("openai", None), "openai");
     assert_eq!(wire("anthropic", Some("anthropic_messages")), "anthropic");
     assert_eq!(wire("gemini", None), "gemini");
     // type 大小写/空白宽容,与读取侧现算口径一致。
-    assert_eq!(wire("openai", Some(" OpenAI_Responses ")), "openai_responses");
+    assert_eq!(
+        wire("openai", Some(" OpenAI_Responses ")),
+        "openai_responses"
+    );
 }
 
 #[test]
@@ -88,7 +87,7 @@ fn parses_and_selects_attached_endpoints() {
         }
     }))
     .unwrap();
-    let anthropic = provider.select_endpoint("anthropic", "m1");
+    let anthropic = provider.select_endpoint("anthropic", "m1").unwrap();
     assert_eq!(anthropic.source, EndpointSource::Attached);
     assert_eq!(anthropic.key, "anthropic_messages");
     assert_eq!(anthropic.family, ProviderProtocol::Anthropic);
@@ -98,11 +97,11 @@ fn parses_and_selects_attached_endpoints() {
     assert_eq!(view.protocol, ProviderProtocol::Anthropic);
     assert_eq!(view.url_mode, UrlMode::Full);
 
-    let responses = provider.select_endpoint("openai_responses", "m2");
+    let responses = provider.select_endpoint("openai_responses", "m2").unwrap();
     assert_eq!(responses.source, EndpointSource::Attached);
     assert!(responses.native_responses);
 
-    let fallback = provider.select_endpoint("anthropic", "m2");
+    let fallback = provider.select_endpoint("anthropic", "m2").unwrap();
     assert_eq!(fallback.source, EndpointSource::Main);
     assert_eq!(fallback.family, ProviderProtocol::OpenAi);
 }
@@ -156,12 +155,12 @@ fn model_wires_override_client_protocol_and_validate_endpoints() {
         "modelWires": {"m-anthropic": "anthropic_messages"}
     }))
     .unwrap();
-    let bound = parsed.select_endpoint("openai", "m-anthropic");
+    let bound = parsed.select_endpoint("openai", "m-anthropic").unwrap();
     assert_eq!(bound.source, EndpointSource::Attached);
     assert_eq!(bound.key, "anthropic_messages");
     assert_eq!(bound.family, ProviderProtocol::Anthropic);
 
-    let auto = parsed.select_endpoint("openai", "m-chat");
+    let auto = parsed.select_endpoint("openai", "m-chat").unwrap();
     assert_eq!(auto.source, EndpointSource::Main);
 
     let missing = provider(json!({
@@ -190,6 +189,202 @@ fn model_wires_override_client_protocol_and_validate_endpoints() {
     }));
     // provider.models 不含 other，端点本身先被拒绝。
     assert!(wrong_models.is_err());
+}
+
+#[test]
+fn gemini_endpoint_and_model_wire_roundtrip() {
+    let parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "type": "openai_chat_completions",
+        "models": ["gemini-model", "other"],
+        "endpoints": {
+            "gemini_generate_content": {
+                "api_base_url": "https://gemini.example/v1beta",
+                "urlMode": "full",
+                "models": ["gemini-model"]
+            }
+        },
+        "modelWires": {"gemini-model": "gemini_generate_content"}
+    }))
+    .unwrap();
+    let selected = parsed.select_endpoint("openai", "gemini-model").unwrap();
+    assert_eq!(selected.source, EndpointSource::Attached);
+    assert_eq!(selected.key, endpoint_wire::GEMINI_GENERATE_CONTENT);
+    assert_eq!(selected.family, ProviderProtocol::Gemini);
+    assert!(
+        selected
+            .identity()
+            .starts_with("attached:gemini_generate_content:")
+    );
+    assert!(!selected.identity().contains("gemini.example"));
+    assert_eq!(selected.url_mode, UrlMode::Full, "Gemini full 枚举仍合法");
+    assert_eq!(
+        parsed.to_dict(true)["endpoints"]["gemini_generate_content"]["api_base_url"],
+        json!("https://gemini.example/v1beta")
+    );
+    assert_eq!(
+        parsed.to_dict(true)["modelWires"]["gemini-model"],
+        json!("gemini_generate_content")
+    );
+}
+
+#[test]
+fn endpoint_identity_changes_with_address_or_url_mode_but_not_query() {
+    let parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "gemini_generate_content": {
+                "api_base_url": "https://gemini.example/v1beta?key=secret#frag",
+                "urlMode": "base"
+            }
+        }
+    }))
+    .unwrap();
+    let mut selected = parsed
+        .select_endpoint(client_protocol::GEMINI, "m")
+        .unwrap();
+    let original = selected.identity();
+    assert!(!original.contains("secret"));
+    selected.base_url = "https://gemini.example/v1beta?key=rotated".to_owned();
+    assert_eq!(selected.identity(), original, "query 不参与端点身份");
+    selected.base_url = "https://gemini.example/v1".to_owned();
+    assert_ne!(selected.identity(), original, "地址变化必须换身份");
+    selected.base_url = "https://gemini.example/v1beta".to_owned();
+    selected.url_mode = UrlMode::Full;
+    assert_ne!(selected.identity(), original, "urlMode 变化必须换身份");
+}
+
+#[test]
+fn gemini_auto_selection_respects_whitelist_and_explicit_binding_never_falls_back() {
+    let mut parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["allowed", "blocked"],
+        "endpoints": {
+            "gemini_generate_content": {
+                "api_base_url": "https://gemini.example/v1beta",
+                "urlMode": "base",
+                "models": ["allowed"]
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        parsed
+            .select_endpoint(client_protocol::GEMINI, "allowed")
+            .unwrap()
+            .family,
+        ProviderProtocol::Gemini
+    );
+    assert_eq!(
+        parsed
+            .select_endpoint(client_protocol::GEMINI_STREAM, "blocked")
+            .unwrap()
+            .source,
+        EndpointSource::Main
+    );
+
+    parsed.model_wires.insert(
+        "blocked".to_owned(),
+        endpoint_wire::GEMINI_GENERATE_CONTENT.to_owned(),
+    );
+    assert_eq!(
+        parsed.select_endpoint("openai", "blocked"),
+        Err(EndpointSelectionError::BoundEndpointUnavailable {
+            model: "blocked".to_owned(),
+            wire: endpoint_wire::GEMINI_GENERATE_CONTENT.to_owned(),
+        })
+    );
+
+    parsed.model_wires.clear();
+    parsed.model_wires.insert(
+        "allowed".to_owned(),
+        endpoint_wire::OPENAI_RESPONSES.to_owned(),
+    );
+    assert!(matches!(
+        parsed.select_endpoint("openai", "allowed"),
+        Err(EndpointSelectionError::BoundEndpointUnavailable { .. })
+    ));
+}
+
+#[test]
+fn decision_endpoint_family_is_always_openai() {
+    for protocol in ["anthropic", "gemini"] {
+        let parsed = provider(json!({
+            "id": "prov-x",
+            "api_base_url": "https://main.example/v1",
+            "protocol": protocol,
+            "models": ["decision-model"],
+            "endpoints": {
+                "openai_decisions": {
+                    "api_base_url": "https://decisions.example/v1",
+                    "urlMode": "base"
+                },
+                "systemone": {
+                    "api_base_url": "https://systemone.example/v1",
+                    "urlMode": "base"
+                }
+            }
+        }))
+        .unwrap();
+        for wire in [endpoint_wire::OPENAI_DECISIONS, endpoint_wire::SYSTEMONE] {
+            let selected = parsed
+                .select_decision_endpoint(wire, "decision-model")
+                .unwrap();
+            assert_eq!(selected.family, ProviderProtocol::OpenAi);
+        }
+    }
+}
+
+#[test]
+fn rejects_decision_model_wire_and_invalid_gemini_endpoint_fields() {
+    let decision_wire = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "openai_decisions": {"api_base_url": "https://d.example", "urlMode": "base"}
+        },
+        "modelWires": {"m": "openai_decisions"}
+    }))
+    .unwrap_err();
+    assert!(
+        decision_wire.contains("must be a chat wire"),
+        "{decision_wire}"
+    );
+
+    let bad_mode = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "gemini_generate_content": {"api_base_url": "https://g.example", "urlMode": "stream"}
+        }
+    }))
+    .unwrap_err();
+    assert!(bad_mode.contains("urlMode"), "{bad_mode}");
+
+    let bad_models = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "gemini_generate_content": {
+                "api_base_url": "https://g.example", "urlMode": "base", "models": []
+            }
+        }
+    }))
+    .unwrap_err();
+    assert!(bad_models.contains("must not be empty"), "{bad_models}");
 }
 
 #[test]

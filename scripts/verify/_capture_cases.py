@@ -50,6 +50,44 @@ def _write_upstream_sample(case_dir: Path, case_id: str, spec_ref: str, requests
     )
 
 
+def _assert_live_expectations(case, live: dict) -> None:
+    if case.expected_status is not None and live.get("status") != case.expected_status:
+        raise RuntimeError(f"{case.id}: status {live.get('status')!r} != expected {case.expected_status!r}")
+    if case.expected_response_contains:
+        if live.get("kind") == "sse":
+            text = "\n".join(live.get("events", []))
+        else:
+            text = json.dumps(live.get("json"), ensure_ascii=False, sort_keys=True)
+        for expected in case.expected_response_contains:
+            if expected not in text:
+                raise RuntimeError(f"{case.id}: response does not contain expected text {expected!r}")
+
+
+def _assert_upstream_expectations(case, requests: list[dict]) -> None:
+    """Fail before writing a snapshot when routing/auth contradicts the case."""
+    if case.expected_upstream_paths is not None:
+        actual_paths = [request.get("path") for request in requests]
+        if actual_paths != case.expected_upstream_paths:
+            raise RuntimeError(
+                f"{case.id}: upstream paths {actual_paths!r} != expected {case.expected_upstream_paths!r}"
+            )
+    if case.expected_upstream_headers and len(case.expected_upstream_headers) != len(requests):
+        raise RuntimeError(
+            f"{case.id}: expected header assertions for {len(case.expected_upstream_headers)} requests, got {len(requests)}"
+        )
+    for index, request in enumerate(requests):
+        expected = case.expected_upstream_headers[index] if index < len(case.expected_upstream_headers) else {}
+        headers = request.get("headers", {})
+        for name, value in expected.items():
+            if headers.get(name) != value:
+                raise RuntimeError(
+                    f"{case.id}: upstream[{index}].headers.{name}={headers.get(name)!r} != expected {value!r}"
+                )
+        for name in case.forbidden_upstream_headers:
+            if name in headers:
+                raise RuntimeError(f"{case.id}: upstream[{index}] unexpectedly sent {name}")
+
+
 def capture_one(case_id: str, command: str) -> dict:
     case = next(c for c in ALL_CASES if c.id == case_id)
     case_dir = GOLDEN_DIR / "cases" / case_id
@@ -68,6 +106,8 @@ def capture_one(case_id: str, command: str) -> dict:
         rg.reset_upstream_log(case_id)
         live = rg._request(case_dir, case)
         upstream_requests = rg.fetch_upstream_log(case_id)
+        _assert_live_expectations(case, live)
+        _assert_upstream_expectations(case, upstream_requests)
     finally:
         if gateway is not None:
             gateway.stop()

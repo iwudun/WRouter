@@ -2,6 +2,34 @@
 // 20261013_01 C1 自 forward.rs 纯搬移;经 `use super::*` 复用共享类型。
 
 use super::*;
+use wr_domain::provider::SelectedEndpoint;
+
+#[derive(Clone, Copy)]
+pub(super) struct EndpointSelectionContext<'a> {
+    pub client_wire: &'a str,
+    pub selected_endpoint: &'a SelectedEndpoint,
+}
+
+#[derive(Clone, Copy)]
+struct ExpectedEndpointContext<'a> {
+    client_wire: &'a str,
+    target_wire: &'a str,
+    endpoint_id: &'a str,
+}
+
+#[derive(Clone, Copy)]
+struct PinnedTargetContext<'a> {
+    resolved: &'a ResolvedSavings,
+    session_key: Option<&'a str>,
+    payload: &'a Value,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BoundTargetContext<'a> {
+    pub provider: &'a Provider,
+    pub account_id: Option<&'a str>,
+    pub model: &'a str,
+}
 
 // ---------------------------------------------------------------------------
 // 选路辅助(forward_json / forward_stream 共享)
@@ -30,6 +58,34 @@ pub fn resolve_client_prefix(
 /// 仍跑 provider 候选链。
 pub fn build_fallback_plan(snapshot: &ConfigSnapshot, model: &str) -> RouteExecutionPlan {
     resolve_execution_plan(&snapshot.compiled, Some(model), true)
+}
+
+/// 响应缓存只覆盖单 provider、单计划 attempt 的非聚合请求；端点解析
+/// 失败时返回 None，让候选层记录配置错误而不是命中旧缓存。
+pub(super) fn response_cache_endpoint(
+    snapshot: &ConfigSnapshot,
+    protocol: &str,
+    plan: &RouteExecutionPlan,
+    effective_target: Option<&RouteModelRef>,
+) -> Option<(Provider, SelectedEndpoint)> {
+    if plan.attempts.len() != 1 {
+        return None;
+    }
+    let Some(RouteModelRef::Provider(reference)) = effective_target else {
+        return None;
+    };
+    let target_id = reference
+        .provider
+        .get("id")
+        .and_then(Value::as_str)
+        .or_else(|| reference.provider.get("name").and_then(Value::as_str))
+        .unwrap_or("");
+    let provider = snapshot
+        .providers
+        .iter()
+        .find(|provider| provider.id == target_id)?;
+    let endpoint = provider.select_endpoint(protocol, &reference.model).ok()?;
+    Some((provider.clone(), endpoint))
 }
 
 /// `_select_provider`(provider_selection.py 主路径):仅显式 Provider 引用
@@ -79,13 +135,14 @@ pub(super) fn provider_serves_model(provider: &Provider, model: &str) -> bool {
 /// 粘性/钉扎目标的健康门(方案 §7.3:粘性是优化不是承诺):provider
 /// 存在 + enabled + 未熔断 + 能服务当前模型;指定账号存在 + enabled +
 /// 未冷却。任一失效 → `None`(读取方释放绑定落正常链)。
-pub(super) async fn pin_target_checked(
+async fn pin_target_checked(
     deps: &GatewayDeps,
     snapshot: &ConfigSnapshot,
     breaker_config: &CircuitBreakerConfig,
     provider_id: &str,
     account_id: Option<&str>,
     model: &str,
+    endpoint: &ExpectedEndpointContext<'_>,
 ) -> Option<(Provider, Option<String>)> {
     let provider = snapshot.providers.iter().find(|p| p.id == provider_id)?;
     if !provider.enabled
@@ -96,6 +153,10 @@ pub(super) async fn pin_target_checked(
         return None;
     }
     if !provider_serves_model(provider, model) {
+        return None;
+    }
+    let selected = provider.select_endpoint(endpoint.client_wire, model).ok()?;
+    if selected.key != endpoint.target_wire || selected.identity() != endpoint.endpoint_id {
         return None;
     }
     if let Some(account_id) = account_id {
@@ -152,21 +213,26 @@ fn sticky_binding_worth_keeping(
 ///
 /// 健康门失败 → 立即释放对应绑定并返回 `None`(落正常链);前缀绑定
 /// 不健康时不降级到会话粘性(两表键空间不同,钉扎表已给出失效意见)。
-pub(super) async fn resolve_pinned_target(
+async fn resolve_pinned_target(
     deps: &GatewayDeps,
     snapshot: &ConfigSnapshot,
     breaker_config: &CircuitBreakerConfig,
     attempt_model: &str,
-    resolved: &ResolvedSavings,
-    session_key: Option<&str>,
-    payload: &Value,
+    protocol: &str,
+    context: &PinnedTargetContext<'_>,
 ) -> Option<(Provider, Option<String>)> {
+    let resolved = context.resolved;
+    let session_key = context.session_key;
+    let payload = context.payload;
     let now = session_affinity::now_ms();
     // 1. 前缀钉扎:请求体有 cache_control 断点才可能命中。
     if resolved.prefix_pin
-        && let Some(key) = prefix_pin_key(payload)
+        && let Some(key) = prefix_pin_key_for_client(payload, protocol)
+        && let Some(entry) = deps.prefix_pins.prefix_get(&key, now)
     {
-        if let Some(entry) = deps.prefix_pins.prefix_get(&key, now) {
+        if let (Some(target_wire), Some(endpoint_id)) =
+            (entry.target_wire.as_deref(), entry.endpoint_id.as_deref())
+        {
             return match pin_target_checked(
                 deps,
                 snapshot,
@@ -174,6 +240,11 @@ pub(super) async fn resolve_pinned_target(
                 &entry.provider_id,
                 entry.account_id.as_deref(),
                 attempt_model,
+                &ExpectedEndpointContext {
+                    client_wire: protocol,
+                    target_wire,
+                    endpoint_id,
+                },
             )
             .await
             {
@@ -184,7 +255,8 @@ pub(super) async fn resolve_pinned_target(
                 }
             };
         }
-        // 无绑定 → 继续尝试会话粘性。
+        // 旧条目没有端点身份：按未命中处理，继续会话粘性。
+        deps.prefix_pins.prefix_remove(&key);
     }
     // 2. 会话粘性:会话键存在才可能命中;命中要求 model 与当前一致。
     if resolved.sticky_session
@@ -198,6 +270,9 @@ pub(super) async fn resolve_pinned_target(
             return None;
         }
         if entry.model == attempt_model
+            && entry.client_wire.as_deref() == Some(protocol)
+            && let Some(target_wire) = entry.target_wire.as_deref()
+            && let Some(endpoint_id) = entry.endpoint_id.as_deref()
             && let Some(pinned) = pin_target_checked(
                 deps,
                 snapshot,
@@ -205,6 +280,11 @@ pub(super) async fn resolve_pinned_target(
                 &entry.provider_id,
                 entry.account_id.as_deref(),
                 attempt_model,
+                &ExpectedEndpointContext {
+                    client_wire: protocol,
+                    target_wire,
+                    endpoint_id,
+                },
             )
             .await
         {
@@ -227,9 +307,8 @@ pub(super) fn bind_savings_targets(
     resolved: &ResolvedSavings,
     session_key: Option<&str>,
     payload: &Value,
-    provider: &Provider,
-    account_id: Option<&str>,
-    model: &str,
+    endpoint: &EndpointSelectionContext<'_>,
+    target: &BoundTargetContext<'_>,
     usage: &wr_domain::usage::Usage,
 ) {
     let now = session_affinity::now_ms();
@@ -239,9 +318,12 @@ pub(super) fn bind_savings_targets(
         deps.session_affinity.sticky_bind_observed(
             key,
             AffinityEntry {
-                provider_id: provider.id.clone(),
-                model: model.to_owned(),
-                account_id: account_id.map(str::to_owned),
+                provider_id: target.provider.id.clone(),
+                model: target.model.to_owned(),
+                account_id: target.account_id.map(str::to_owned),
+                client_wire: Some(endpoint.client_wire.to_owned()),
+                target_wire: Some(endpoint.selected_endpoint.key.clone()),
+                endpoint_id: Some(endpoint.selected_endpoint.identity()),
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
                 hits: 0,
@@ -253,13 +335,15 @@ pub(super) fn bind_savings_targets(
         );
     }
     if resolved.prefix_pin
-        && let Some(key) = prefix_pin_key(payload)
+        && let Some(key) = prefix_pin_key_for_client(payload, endpoint.client_wire)
     {
         deps.prefix_pins.prefix_bind(
             &key,
             PrefixPinEntry {
-                provider_id: provider.id.clone(),
-                account_id: account_id.map(str::to_owned),
+                provider_id: target.provider.id.clone(),
+                account_id: target.account_id.map(str::to_owned),
+                target_wire: Some(endpoint.selected_endpoint.key.clone()),
+                endpoint_id: Some(endpoint.selected_endpoint.identity()),
             },
             now,
         );
@@ -276,6 +360,7 @@ pub(super) fn release_sticky_targets(
     resolved: &ResolvedSavings,
     session_key: Option<&str>,
     payload: &Value,
+    protocol: &str,
     group: Option<&ModelGroup>,
 ) {
     if resolved.sticky_session
@@ -284,7 +369,7 @@ pub(super) fn release_sticky_targets(
         deps.session_affinity.sticky_remove(key);
     }
     if resolved.prefix_pin
-        && let Some(key) = prefix_pin_key(payload)
+        && let Some(key) = prefix_pin_key_for_client(payload, protocol)
     {
         deps.prefix_pins.prefix_remove(&key);
     }
@@ -293,7 +378,7 @@ pub(super) fn release_sticky_targets(
         && let Some(key) = session_key
     {
         deps.group_sticky
-            .sticky_remove(&group_sticky_key(&group.id, key));
+            .sticky_remove(&group_sticky_key(&group.id, key, protocol));
     }
 }
 
@@ -310,14 +395,27 @@ pub(super) fn group_sticky_hit(
     breaker_config: &CircuitBreakerConfig,
     group: &ModelGroup,
     session_key: Option<&str>,
+    protocol: &str,
 ) -> Option<ModelGroupTarget> {
     if group.strategy != ModelGroupStrategy::Sticky {
         return None;
     }
     let key = session_key?;
-    let store_key = group_sticky_key(&group.id, key);
+    let store_key = group_sticky_key(&group.id, key, protocol);
     let now = session_affinity::now_ms();
     let entry = deps.group_sticky.sticky_get(&store_key, now)?;
+    if entry.client_wire.as_deref() != Some(protocol) {
+        deps.group_sticky.sticky_remove(&store_key);
+        return None;
+    }
+    let Some(target_wire) = entry.target_wire.as_deref() else {
+        deps.group_sticky.sticky_remove(&store_key);
+        return None;
+    };
+    let Some(endpoint_id) = entry.endpoint_id.as_deref() else {
+        deps.group_sticky.sticky_remove(&store_key);
+        return None;
+    };
     let healthy = group.targets.iter().any(|target| {
         target.enabled
             && target.provider_id == entry.provider_id
@@ -328,6 +426,12 @@ pub(super) fn group_sticky_hit(
                     && !deps
                         .breaker
                         .is_open(&provider.id, Some(provider), breaker_config)
+                    && provider
+                        .select_endpoint(protocol, &target.model)
+                        .ok()
+                        .is_some_and(|selected| {
+                            selected.key == target_wire && selected.identity() == endpoint_id
+                        })
             })
     });
     if healthy {
@@ -372,6 +476,7 @@ pub(super) async fn route_candidates_for_attempt(
     breaker_config: &CircuitBreakerConfig,
     attempt_model: &str,
     attempt_target: Option<&RouteModelRef>,
+    protocol: &str,
     resolved: &ResolvedSavings,
     session_key: Option<&str>,
     payload: &Value,
@@ -390,9 +495,12 @@ pub(super) async fn route_candidates_for_attempt(
             snapshot,
             breaker_config,
             attempt_model,
-            resolved,
-            session_key,
-            payload,
+            protocol,
+            &PinnedTargetContext {
+                resolved,
+                session_key,
+                payload,
+            },
         )
         .await
     {
@@ -410,7 +518,8 @@ pub(super) async fn route_candidates_for_attempt(
         );
     }
     if let Some(group) = group {
-        let sticky_hit = group_sticky_hit(deps, snapshot, breaker_config, group, session_key);
+        let sticky_hit =
+            group_sticky_hit(deps, snapshot, breaker_config, group, session_key, protocol);
         let mut rng = crate::gateway::credential_pool::WeightedRng::from_entropy();
         let expanded = expand_group_candidates(
             group,
@@ -483,6 +592,7 @@ pub(super) fn bind_group_sticky(
     deps: &GatewayDeps,
     group: Option<&ModelGroup>,
     session_key: Option<&str>,
+    endpoint: &EndpointSelectionContext<'_>,
     provider: &Provider,
     account_id: Option<&str>,
     actual_model: &str,
@@ -496,7 +606,7 @@ pub(super) fn bind_group_sticky(
     let Some(key) = session_key else {
         return;
     };
-    let store_key = group_sticky_key(&group.id, key);
+    let store_key = group_sticky_key(&group.id, key, endpoint.client_wire);
     let now = session_affinity::now_ms();
     deps.group_sticky.sticky_bind(
         &store_key,
@@ -504,6 +614,9 @@ pub(super) fn bind_group_sticky(
             provider_id: provider.id.clone(),
             model: actual_model.to_owned(),
             account_id: account_id.map(str::to_owned),
+            client_wire: Some(endpoint.client_wire.to_owned()),
+            target_wire: Some(endpoint.selected_endpoint.key.clone()),
+            endpoint_id: Some(endpoint.selected_endpoint.identity()),
             // 阶段五 C-1:聚合 sticky 不消费缓存收益(统计恒为默认)。
             cache_read_tokens: 0,
             cache_write_tokens: 0,

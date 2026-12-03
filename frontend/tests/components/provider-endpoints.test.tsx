@@ -1,5 +1,6 @@
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { createRoot, type Root } from "react-dom/client";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GatewayProviderConfig, GatewayProviderEndpointDetectionReport } from "@/contracts/app";
 import { ProviderEndpointsSection } from "@/pages/home/components/providers/provider-endpoints";
@@ -7,6 +8,11 @@ import { mockWindowWr } from "../helpers/mockWindowWr";
 
 let root: Root | null = null;
 let container: HTMLElement | null = null;
+let setProviderBaseUrl = vi.fn();
+let setProviderDefaultEndpoint = vi.fn();
+let setProviderEndpoints = vi.fn();
+let setProviderEndpointModels = vi.fn();
+let setProviderUrlMode = vi.fn();
 
 const detectedAt = Date.UTC(2026, 11, 2, 12, 34, 56);
 
@@ -21,6 +27,7 @@ const detectionReport: GatewayProviderEndpointDetectionReport = {
       model: "m1",
       ok: true,
       status: 200,
+      urlMode: "base",
       wire: "openai_chat_completions"
     },
     {
@@ -32,6 +39,7 @@ const detectionReport: GatewayProviderEndpointDetectionReport = {
       model: "m1",
       ok: false,
       status: 401,
+      urlMode: "base",
       wire: "openai_responses"
     },
     {
@@ -43,7 +51,20 @@ const detectionReport: GatewayProviderEndpointDetectionReport = {
       model: "m1",
       ok: false,
       status: 401,
+      urlMode: "base",
       wire: "anthropic_messages"
+    },
+    {
+      baseUrl: "https://example.test",
+      detectedAt,
+      durationMs: 60,
+      endpoint: "https://example.test/v1beta/models/m1:generateContent",
+      message: "HTTP 200",
+      model: "m1",
+      ok: true,
+      status: 200,
+      urlMode: "base",
+      wire: "gemini_generate_content"
     }
   ]
 };
@@ -54,7 +75,7 @@ function makeProvider(overrides: Partial<GatewayProviderConfig> = {}): GatewayPr
     api_base_url: "https://example.test",
     credentialStrategy: "first",
     id: "p1",
-    models: ["m1"],
+    models: ["m1", "m2"],
     name: "P1",
     type: "openai_chat_completions",
     ...overrides
@@ -72,23 +93,33 @@ async function mountSection(provider: GatewayProviderConfig, notify = vi.fn()) {
         notify={notify}
         onSpeedTest={() => undefined}
         provider={provider}
-        setProviderBaseUrl={vi.fn()}
-        setProviderDefaultEndpoint={vi.fn()}
-        setProviderEndpoints={vi.fn()}
-        setProviderProtocol={vi.fn()}
-        setProviderUrlMode={vi.fn()}
+        setProviderBaseUrl={setProviderBaseUrl}
+        setProviderDefaultEndpoint={setProviderDefaultEndpoint}
+        setProviderEndpoints={setProviderEndpoints}
+        setProviderEndpointModels={setProviderEndpointModels}
+        setProviderUrlMode={setProviderUrlMode}
       />
     );
   });
   return notify;
 }
 
-function findButtonByText(text: string) {
-  const button = Array.from(container!.querySelectorAll("button")).find(
+function findButtonByText(text: string, parent: ParentNode = container!) {
+  const button = Array.from(parent.querySelectorAll("button")).find(
     (element) => element.textContent?.trim() === text
   );
   expect(button, `button "${text}" not found`).toBeTruthy();
   return button!;
+}
+
+function tab(id: "chat" | "decision") {
+  return container!.querySelector<HTMLButtonElement>(`#provider-endpoint-tab-${id}`)!;
+}
+
+function checkboxFor(label: string) {
+  const element = Array.from(document.querySelectorAll("label")).find((item) => item.textContent?.trim() === label);
+  expect(element, `checkbox label "${label}" not found`).toBeTruthy();
+  return element!.querySelector<HTMLInputElement>("input[type=checkbox]")!;
 }
 
 afterEach(() => {
@@ -97,63 +128,283 @@ afterEach(() => {
   container?.remove();
   container = null;
   document.body.innerHTML = "";
+  setProviderBaseUrl = vi.fn();
+  setProviderDefaultEndpoint = vi.fn();
+  setProviderEndpoints = vi.fn();
+  setProviderEndpointModels = vi.fn();
+  setProviderUrlMode = vi.fn();
   vi.restoreAllMocks();
 });
 
-describe("ProviderEndpointsSection detection", () => {
-  it("shows endpoint path suffixes only in hover titles", async () => {
-    mockWindowWr({ detectProviderEndpoints: vi.fn(async () => detectionReport) });
-    await mountSection(makeProvider());
+describe("ProviderEndpointsSection 聊天/决策分组", () => {
+  it("默认展示聊天 Tab，使用无数字的分段控件", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" },
+        openai_decisions: { api_base_url: "https://example.test/decisions", models: ["m1"], urlMode: "base" }
+      }
+    }));
 
-    const type = container!.querySelector('[title="OpenAI Chat (/chat/completions)"]');
-    expect(type).toBeTruthy();
-    expect(container!.textContent).not.toContain("(/chat/completions)");
-
-    await act(async () => {
-      fireEvent.click(findButtonByText("Add endpoint"));
-    });
-    const menuItem = document.body.querySelector('button[title="Responses (/responses)"]');
-    expect(menuItem).toBeTruthy();
-    expect(menuItem!.textContent).not.toContain("(/responses)");
+    expect(tab("chat").getAttribute("aria-selected")).toBe("true");
+    expect(tab("chat").textContent?.trim()).toBe("Chat");
+    expect(tab("decision").textContent?.trim()).toBe("Decision");
+    expect(tab("chat").parentElement?.className).toContain("bg-muted");
+    expect(tab("chat").className).toContain("bg-background");
+    expect(container!.textContent).toContain("OpenAI Chat");
+    expect(container!.textContent).toContain("Gemini");
+    expect(container!.textContent).not.toContain("OpenAI Decisions");
   });
 
-  it("uses credential-pool key, opens the one-shot report, and shows detection time on badges", async () => {
+  it("决策 Tab 展示已有决策端点，且不提供设为默认", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        openai_decisions: { api_base_url: "https://example.test/decisions", models: ["m1"], urlMode: "base" },
+        systemone: { api_base_url: "https://example.test/systemone", models: ["m2"], urlMode: "full" }
+      }
+    }));
+
+    await act(async () => fireEvent.click(tab("decision")));
+    expect(container!.textContent).toContain("OpenAI Decisions");
+    expect(container!.textContent).toContain("System One");
+    expect(container!.textContent).not.toContain("Default");
+    await act(async () => fireEvent.click(container!.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
+    expect(document.body.textContent).not.toContain("Set as default");
+  });
+
+  it("删除最后一个决策端点后仍停留在决策空状态", async () => {
+    mockWindowWr();
+    function StatefulSection() {
+      const [provider, setProvider] = useState(makeProvider({
+        endpoints: {
+          openai_decisions: { api_base_url: "https://example.test/decisions", models: ["m1"], urlMode: "base" }
+        }
+      }));
+      return (
+        <ProviderEndpointsSection
+          index={0}
+          notify={vi.fn()}
+          onSpeedTest={() => undefined}
+          provider={provider}
+          setProviderBaseUrl={vi.fn()}
+          setProviderDefaultEndpoint={vi.fn()}
+          setProviderEndpoints={(_index, endpoints) => setProvider((current) => ({ ...current, endpoints }))}
+          setProviderEndpointModels={vi.fn()}
+          setProviderUrlMode={vi.fn()}
+        />
+      );
+    }
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<StatefulSection />));
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => fireEvent.click(container!.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
+    await act(async () => fireEvent.click(findButtonByText("Remove endpoint", document.body)));
+    expect(tab("decision").getAttribute("aria-selected")).toBe("true");
+    expect(container!.textContent).toContain("No decision endpoints configured");
+  });
+
+  it("添加菜单随 Tab 切换，不出现另一类 wire", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider());
+
+    await act(async () => fireEvent.click(findButtonByText("Add chat endpoint")));
+    expect(document.body.querySelector('button[title="Gemini (/models/{model}:generateContent)"]')).toBeTruthy();
+    expect(document.body.textContent).not.toContain("OpenAI Decisions");
+    await act(async () => fireEvent.click(findButtonByText("Add chat endpoint")));
+
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => fireEvent.click(findButtonByText("Add decision endpoint")));
+    expect(document.body.textContent).toContain("OpenAI Decisions");
+    expect(document.body.textContent).toContain("System One");
+    expect(document.body.textContent).not.toContain("Gemini");
+  });
+
+  it("Gemini 行不显示 Full 切换", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", models: ["m1"], urlMode: "full" }
+      }
+    }));
+
+    expect(container!.textContent).toContain("Base compatibility");
+    const geminiRow = container!.querySelector('[title="Gemini (/models/{model}:generateContent)"]')!.closest(".group")!;
+    expect(Array.from(geminiRow.querySelectorAll("button")).some(
+      (button) => button.getAttribute("aria-label")?.startsWith("URL mode:")
+    )).toBe(false);
+  });
+
+  it("模型范围弹窗通过原子 setter 写入当前端点", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", models: ["m1", "m2"], urlMode: "base" }
+      },
+      modelWires: { m1: "gemini_generate_content", m2: "gemini_generate_content" }
+    }));
+
+    await act(async () => fireEvent.click(findButtonByText("2 models")));
+    expect(document.body.textContent).toContain("Model scope - Gemini");
+    await act(async () => fireEvent.click(checkboxFor("m1")));
+    expect(document.body.textContent).toContain("Endpoint model scope conflicts with bindings");
+    await act(async () => fireEvent.click(findButtonByText("Save", document.body)));
+    expect(setProviderEndpointModels).toHaveBeenCalledTimes(1);
+    expect(setProviderEndpointModels).toHaveBeenCalledWith(0, "gemini_generate_content", ["m2"]);
+    expect(setProviderEndpoints).not.toHaveBeenCalled();
+  });
+
+  it("新建决策端点必须选择模型后才写入", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider());
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => fireEvent.click(findButtonByText("Add decision endpoint")));
+    await act(async () => fireEvent.click(findButtonByText("OpenAI Decisions", document.body)));
+    const input = container!.querySelector<HTMLInputElement>('input[aria-label="New endpoint address"]')!;
+    await act(async () => fireEvent.change(input, { target: { value: "https://example.test/decisions" } }));
+    await act(async () => fireEvent.click(container!.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+
+    expect(document.body.textContent).toContain("Model scope - OpenAI Decisions");
+    expect(findButtonByText("Save", document.body).disabled).toBe(true);
+    await act(async () => fireEvent.click(checkboxFor("m1")));
+    await act(async () => fireEvent.click(findButtonByText("Save", document.body)));
+    expect(setProviderEndpoints).toHaveBeenCalledWith(0, expect.objectContaining({
+      openai_decisions: expect.objectContaining({ models: ["m1"], urlMode: "base" })
+    }));
+  });
+
+  it("默认菜单只列已配置聊天端点，提升白名单端点前二次确认", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", models: ["m1"], urlMode: "base" }
+      }
+    }));
+
+    const defaultRow = container!.querySelector('[title="OpenAI Chat (/chat/completions)"]')!.closest(".group")!;
+    await act(async () => fireEvent.click(defaultRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
+    expect(document.body.textContent).toContain("Gemini");
+    expect(document.body.textContent).not.toContain("Responses");
+    expect(document.body.textContent).not.toContain("Anthropic");
+    await act(async () => fireEvent.click(defaultRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
+
+    const geminiRow = container!.querySelector('[title="Gemini (/models/{model}:generateContent)"]')!.closest(".group")!;
+    await act(async () => fireEvent.click(geminiRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
+    expect(document.body.textContent).not.toContain("Responses");
+    expect(document.body.textContent).not.toContain("Anthropic");
+    await act(async () => fireEvent.click(findButtonByText("Set as default", document.body)));
+    expect(document.body.textContent).toContain("Promoting endpoint drops model scope");
+    expect(setProviderDefaultEndpoint).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(findButtonByText("Confirm", document.body)));
+    expect(setProviderDefaultEndpoint).toHaveBeenCalledWith(0, "gemini_generate_content");
+  });
+
+  it("存量 gemini_interactions 主类型只读展示且不提供默认切换", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({ type: "gemini_interactions" }));
+    expect(container!.textContent).toContain("Legacy Gemini provider type is read-only");
+    expect(container!.querySelector<HTMLButtonElement>('button[aria-label="Default endpoint address"]')?.disabled).toBe(true);
+    expect(container!.querySelector('button[aria-label="Endpoint actions"]')).toBeNull();
+  });
+});
+
+describe("ProviderEndpointsSection 聊天/决策检测", () => {
+  it("聊天检测携带 kind/headers，结果徽标悬停信息正确", async () => {
     const detectProviderEndpoints = vi.fn(async () => detectionReport);
     mockWindowWr({ detectProviderEndpoints });
-    await mountSection(makeProvider());
+    await mountSection(makeProvider({ headers: { "x-custom": "yes" } }));
 
-    await act(async () => {
-      fireEvent.click(findButtonByText("Detect protocols"));
-    });
-
-    await waitFor(() => {
-      expect(detectProviderEndpoints).toHaveBeenCalledWith(expect.objectContaining({ apiKey: "sk-account" }));
-    });
-    await waitFor(() => {
-      expect(document.body.textContent).toContain("Detection results");
-    });
-
-    expect(document.body.textContent).toContain("0.17s");
-    expect(Array.from(document.body.querySelectorAll("button")).some(
-      (button) => button.textContent?.trim() === "View results"
-    )).toBe(false);
-
+    await act(async () => fireEvent.click(findButtonByText("Detect chat protocols")));
+    await waitFor(() => expect(document.body.textContent).toContain("Detection results"));
+    expect(detectProviderEndpoints).toHaveBeenCalledWith(expect.objectContaining({
+      apiKey: "sk-account",
+      headers: { "x-custom": "yes" },
+      kind: "chat"
+    }));
     const badge = container!.querySelector<HTMLSpanElement>('span[title^="Detected at:"]');
-    expect(badge).toBeTruthy();
-    expect(badge!.title).toContain("HTTP 200");
-    expect(badge!.title).not.toContain("Detection time:");
+    expect(badge?.title).toContain("HTTP 200");
+    expect(badge?.title).not.toContain("Detection time:");
   });
 
-  it("does not send an unauthenticated probe when no usable key exists", async () => {
+  it("决策检测只发送决策端点，并应用结果保留 models/urlMode", async () => {
+    const detectProviderEndpoints = vi.fn(async () => ({
+      results: [{
+        baseUrl: "https://decision.test/decisions",
+        detectedAt,
+        durationMs: 12,
+        endpoint: "https://decision.test/decisions",
+        model: "m1",
+        ok: true,
+        status: 200,
+        urlMode: "base" as const,
+        wire: "openai_decisions" as const
+      }]
+    }));
+    mockWindowWr({ detectProviderEndpoints });
+    await mountSection(makeProvider({
+      endpoints: {
+        openai_decisions: { api_base_url: "https://old.test/decisions", models: ["m1"], urlMode: "base" }
+      }
+    }));
+
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => fireEvent.click(findButtonByText("Detect decision endpoints")));
+    await waitFor(() => expect(document.body.textContent).toContain("Detection results"));
+    expect(detectProviderEndpoints).toHaveBeenCalledWith(expect.objectContaining({
+      endpoints: [expect.objectContaining({ wire: "openai_decisions", models: ["m1"], urlMode: "base" })],
+      kind: "decision"
+    }));
+    await act(async () => fireEvent.click(findButtonByText("Apply and save", document.body)));
+    expect(setProviderEndpoints).toHaveBeenCalledWith(0, {
+      openai_decisions: {
+        api_base_url: "https://decision.test/decisions",
+        models: ["m1"],
+        urlMode: "base"
+      }
+    });
+  });
+
+  it("无密钥/无模型时不发请求", async () => {
     const detectProviderEndpoints = vi.fn(async () => detectionReport);
     mockWindowWr({ detectProviderEndpoints });
     const notify = await mountSection(makeProvider({ accounts: [], api_key: "" }));
-
-    await act(async () => {
-      fireEvent.click(findButtonByText("Detect protocols"));
-    });
-
+    await act(async () => fireEvent.click(findButtonByText("Detect chat protocols")));
     expect(notify).toHaveBeenCalledWith("Add at least one API key before detecting protocols.");
     expect(detectProviderEndpoints).not.toHaveBeenCalled();
+  });
+
+  it("决策端点无探针模型时不发请求", async () => {
+    const detectProviderEndpoints = vi.fn(async () => detectionReport);
+    mockWindowWr({ detectProviderEndpoints });
+    const notify = await mountSection(makeProvider({
+      endpoints: {
+        openai_decisions: { api_base_url: "https://old.test/decisions", models: [], urlMode: "base" }
+      },
+      models: []
+    }));
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => fireEvent.click(findButtonByText("Detect decision endpoints")));
+    expect(notify).toHaveBeenCalledWith("No probe model available for decision endpoint.");
+    expect(detectProviderEndpoints).not.toHaveBeenCalled();
+  });
+
+  it("检测在途切 Tab 后，过期响应不会重新打开弹窗", async () => {
+    let resolveDetection!: (value: GatewayProviderEndpointDetectionReport) => void;
+    const detectProviderEndpoints = vi.fn(() => new Promise<GatewayProviderEndpointDetectionReport>((resolve) => {
+      resolveDetection = resolve;
+    }));
+    mockWindowWr({ detectProviderEndpoints });
+    await mountSection(makeProvider({
+      endpoints: {
+        openai_decisions: { api_base_url: "https://old.test/decisions", models: ["m1"], urlMode: "base" }
+      }
+    }));
+
+    await act(async () => fireEvent.click(findButtonByText("Detect chat protocols")));
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => resolveDetection(detectionReport));
+    expect(document.body.textContent).not.toContain("Detection results");
   });
 });

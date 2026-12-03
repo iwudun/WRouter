@@ -11,12 +11,14 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use wiremock::matchers::{body_string_contains, header, method, path, query_param, query_param_is_missing};
+use wiremock::matchers::{
+    body_string_contains, header, method, path, query_param, query_param_is_missing,
+};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use wr_server::admin::connectivity_probe::{
-    check_connectivity, detect_endpoints, fetch_provider_models, probe_candidate, probe_candidates,
-    probe_model_protocol,
+    ProbeRequest, check_connectivity, detect_endpoints, fetch_provider_models, probe_candidate,
+    probe_candidates, probe_model_protocol, probe_model_protocol_with_headers,
 };
 
 fn chat_response(model: &str, content: &str, usage: Value) -> Value {
@@ -49,7 +51,8 @@ async fn probe_model_5_gates_happy_path() {
         )))
         .mount(&server)
         .await;
-    let result = probe_model_protocol(&server.uri(), "sk-x", "openai", "m1", None, false, None).await;
+    let result =
+        probe_model_protocol(&server.uri(), "sk-x", "openai", "m1", None, false, None).await;
     assert_eq!(result["ok"], Value::Bool(true));
     assert_eq!(result["status"], 200);
     assert_eq!(result["message"], "HTTP 200");
@@ -84,7 +87,12 @@ async fn full_url_mode_probe_hits_path_verbatim() {
     let base = format!("{}/llm/claude", server.uri());
     let result = probe_model_protocol(&base, "sk-x", "openai", "m1", None, true, None).await;
     assert_eq!(result["ok"], Value::Bool(true), "full 模式应命中原样路径");
-    assert!(result["endpoint"].as_str().unwrap().ends_with("/llm/claude"));
+    assert!(
+        result["endpoint"]
+            .as_str()
+            .unwrap()
+            .ends_with("/llm/claude")
+    );
 }
 
 #[tokio::test]
@@ -129,7 +137,8 @@ async fn probe_model_rejects_error_object_2xx() {
         )
         .mount(&server)
         .await;
-    let result = probe_model_protocol(&server.uri(), "", "openai", "m1", None, false, None).await;
+    let result =
+        probe_model_protocol(&server.uri(), "sk-test", "openai", "m1", None, false, None).await;
     assert_eq!(result["ok"], Value::Bool(false));
     assert_eq!(result["message"], "Model not available: boom");
 }
@@ -145,7 +154,8 @@ async fn probe_model_rejects_empty_output() {
         )))
         .mount(&server)
         .await;
-    let result = probe_model_protocol(&server.uri(), "", "openai", "m1", None, false, None).await;
+    let result =
+        probe_model_protocol(&server.uri(), "sk-test", "openai", "m1", None, false, None).await;
     assert_eq!(result["ok"], Value::Bool(false));
     assert_eq!(
         result["message"],
@@ -164,7 +174,8 @@ async fn probe_model_rejects_missing_usage() {
         )))
         .mount(&server)
         .await;
-    let result = probe_model_protocol(&server.uri(), "", "openai", "m1", None, false, None).await;
+    let result =
+        probe_model_protocol(&server.uri(), "sk-test", "openai", "m1", None, false, None).await;
     assert_eq!(result["ok"], Value::Bool(false));
     assert_eq!(
         result["message"],
@@ -185,7 +196,16 @@ async fn probe_model_allows_swapped_model_echo_with_warning() {
         )))
         .mount(&server)
         .await;
-    let result = probe_model_protocol(&server.uri(), "", "openai", "gpt-4o", None, false, None).await;
+    let result = probe_model_protocol(
+        &server.uri(),
+        "sk-test",
+        "openai",
+        "gpt-4o",
+        None,
+        false,
+        None,
+    )
+    .await;
     assert_eq!(result["ok"], Value::Bool(true));
     assert_eq!(result["message"], "HTTP 200");
     assert_eq!(
@@ -205,14 +225,32 @@ async fn probe_model_accepts_dated_version_alias() {
         )))
         .mount(&server)
         .await;
-    let result = probe_model_protocol(&server.uri(), "", "openai", "deepseek-v4-flash", None, false, None).await;
+    let result = probe_model_protocol(
+        &server.uri(),
+        "sk-test",
+        "openai",
+        "deepseek-v4-flash",
+        None,
+        false,
+        None,
+    )
+    .await;
     assert_eq!(result["ok"], Value::Bool(true));
 }
 
 #[tokio::test]
 async fn probe_model_unreachable_reports_transport() {
     // 连接不存在的端口 → HTTPError 分支:message = "Endpoint unreachable: …"。
-    let result = probe_model_protocol("http://127.0.0.1:9", "", "openai", "m1", None, false, None).await;
+    let result = probe_model_protocol(
+        "http://127.0.0.1:9",
+        "sk-test",
+        "openai",
+        "m1",
+        None,
+        false,
+        None,
+    )
+    .await;
     assert_eq!(result["ok"], Value::Bool(false));
     assert_eq!(result["status"], Value::Null);
     assert!(
@@ -462,6 +500,320 @@ async fn fetch_models_no_base_url() {
 }
 
 // ---------------------------------------------------------------------------
+// P3:Gemini / 决策探针
+// ---------------------------------------------------------------------------
+
+fn gemini_response() -> Value {
+    json!({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}, "finishReason": "STOP"}],
+        "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 1, "totalTokenCount": 4},
+        "modelVersion": "gemini-2.5-pro",
+    })
+}
+
+#[tokio::test]
+async fn gemini_probe_native_body_usage_and_model_version() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/gemini-2.5-pro:generateContent"))
+        .and(header("x-goog-api-key", "sk-gemini"))
+        .and(body_string_contains("\"contents\""))
+        .and(body_string_contains("\"maxOutputTokens\":256"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gemini_response()))
+        .mount(&server)
+        .await;
+    let result = probe_model_protocol(
+        &format!("{}/v1beta", server.uri()),
+        "sk-gemini",
+        "gemini_generate_content",
+        "gemini-2.5-pro",
+        None,
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(result["ok"], Value::Bool(true), "{result}");
+    assert_eq!(
+        result["usage"],
+        json!({"prompt_tokens": 3, "completion_tokens": 1})
+    );
+    assert_eq!(result["warning"], "");
+}
+
+#[tokio::test]
+async fn gemini_probe_query_key_custom_header_and_model_warning() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/models/gemini-pro:generateContent"))
+        .and(query_param("key", "sk gemini/+"))
+        .and(|request: &wiremock::Request| !request.headers.contains_key("x-goog-api-key"))
+        .and(header("x-custom-auth", "custom-secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "candidates": gemini_response()["candidates"].clone(),
+            "usageMetadata": {"promptTokenCount": 1},
+            "modelVersion": "gemini-other",
+        })))
+        .mount(&server)
+        .await;
+    let headers = json!({
+        "x-wrouter-gemini-key-mode": "query",
+        "authorization": "Custom custom-secret",
+        "x-custom-auth": "custom-secret",
+    });
+    let base_url = format!("{}/v1", server.uri());
+    let result = probe_model_protocol_with_headers(
+        "gemini",
+        ProbeRequest {
+            base_url: &base_url,
+            api_key: "sk gemini/+",
+            model: "gemini-pro",
+            proxy_config: None,
+            url_mode_full: false,
+            client_fingerprint: None,
+            provider_headers: headers.as_object(),
+        },
+    )
+    .await;
+    assert_eq!(result["ok"], Value::Bool(true), "{result}");
+    assert_eq!(
+        result["warning"],
+        "Upstream echoed model 'gemini-other' instead of requested 'gemini-pro'."
+    );
+    let shown = result.to_string();
+    assert!(!shown.contains("sk+gemini") && !shown.contains("custom-secret"));
+}
+
+#[tokio::test]
+async fn decision_probes_base_and_full_shapes_with_model_warning() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/decisions"))
+        .and(header("authorization", "Bearer sk-decision"))
+        .and(body_string_contains(
+            "\"questions\":[{\"type\":\"predicate\",\"name\":\"ok\"}]",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "actual-decision", "answers": [{"type": "predicate", "probability": 0.9}],
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/custom/system-one"))
+        .and(header("authorization", "Bearer sk-decision"))
+        .and(body_string_contains(
+            "\"questions\":{\"ok\":{\"type\":\"noul\"}}",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "system-model", "answers": {"ok": {"type": "noul", "noul": 1}},
+        })))
+        .mount(&server)
+        .await;
+    let payload = json!({
+        "kind": "decision", "apiKey": "sk-decision", "models": ["fallback-model"],
+        "endpoints": [
+            {"wire": "openai_decisions", "baseUrl": server.uri(), "urlMode": "base", "models": ["decision-model"]},
+            {"wire": "systemone", "baseUrl": format!("{}/custom/system-one", server.uri()), "urlMode": "full"},
+        ],
+    });
+    let report = detect_endpoints(payload.as_object().unwrap(), None)
+        .await
+        .unwrap();
+    let rows = report["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["ok"], Value::Bool(true), "{report}");
+    assert_eq!(rows[0]["urlMode"], "base");
+    assert_eq!(rows[0]["model"], "decision-model");
+    assert_eq!(
+        rows[0]["endpoint"],
+        format!("{}/v1/decisions", server.uri())
+    );
+    assert_eq!(
+        rows[0]["warning"],
+        "Upstream echoed model 'actual-decision' instead of requested 'decision-model'."
+    );
+    assert_eq!(rows[1]["ok"], Value::Bool(true), "{report}");
+    assert_eq!(rows[1]["urlMode"], "full");
+    assert_eq!(
+        rows[1]["endpoint"],
+        format!("{}/custom/system-one", server.uri())
+    );
+}
+
+#[tokio::test]
+async fn decision_probe_rejects_missing_answer_type_and_value() {
+    let server = MockServer::start().await;
+    for body in [
+        json!({"answers": []}),
+        json!({"answers": [{"type": "choice", "choice": "a"}]}),
+        json!({"answers": [{"type": "predicate"}]}),
+        json!({"error": {"message": "boom"}}),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/v1/decisions"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+    for _ in 0..4 {
+        let report = detect_endpoints(&json!({
+            "kind": "decision", "apiKey": "sk", "models": ["m"],
+            "endpoints": [{"wire": "openai_decisions", "baseUrl": server.uri(), "urlMode": "base"}],
+        }).as_object().unwrap().clone(), None).await.unwrap();
+        assert_eq!(report["results"][0]["ok"], Value::Bool(false), "{report}");
+    }
+}
+
+#[tokio::test]
+async fn decision_detection_isolates_endpoint_failures_and_limits_concurrency() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start().await;
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let responder_active = active.clone();
+    let responder_peak = peak.clone();
+    Mock::given(method("POST"))
+        .and(path("/v1/decisions"))
+        .respond_with(move |_: &wiremock::Request| {
+            let now = responder_active.fetch_add(1, Ordering::SeqCst) + 1;
+            responder_peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            responder_active.fetch_sub(1, Ordering::SeqCst);
+            ResponseTemplate::new(200).set_body_json(json!({
+                "answers": [{"type": "predicate", "probability": 0.5}]
+            }))
+        })
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let endpoints = (0..4).map(|_| json!({
+        "wire": "openai_decisions", "baseUrl": format!("{}/v1", server.uri()), "urlMode": "base",
+    })).chain([json!({
+        "wire": "systemone", "baseUrl": format!("{}/v1", server.uri()), "urlMode": "base",
+    })]).collect::<Vec<_>>();
+    let report = detect_endpoints(
+        &json!({
+            "kind": "decision", "apiKey": "sk", "models": ["m"], "endpoints": endpoints,
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    let rows = report["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert!(rows[..4].iter().all(|row| row["ok"] == Value::Bool(true)));
+    assert_eq!(rows[4]["ok"], Value::Bool(false));
+    assert!(
+        peak.load(Ordering::SeqCst) <= 3,
+        "peak={}",
+        peak.load(Ordering::SeqCst)
+    );
+}
+
+#[tokio::test]
+async fn detection_without_key_or_model_sends_no_requests() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gemini_response()))
+        .mount(&server)
+        .await;
+    for payload in [
+        json!({"baseUrl": server.uri(), "apiKey": "", "models": ["m"]}),
+        json!({"baseUrl": server.uri(), "apiKey": "sk", "models": []}),
+    ] {
+        let report = detect_endpoints(payload.as_object().unwrap(), None)
+            .await
+            .unwrap();
+        assert_eq!(report["results"].as_array().unwrap().len(), 4);
+        assert!(
+            report["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["ok"] == Value::Bool(false))
+        );
+    }
+    let report = detect_endpoints(
+        &json!({
+            "kind": "decision", "apiKey": "sk", "models": [],
+            "endpoints": [{"wire": "openai_decisions", "baseUrl": server.uri(), "urlMode": "base"}],
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(report["results"][0]["ok"], Value::Bool(false));
+    assert_eq!(server.received_requests().await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn fetch_models_gemini_query_key_custom_header_and_pagination() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .and(query_param("key", "sk-gemini"))
+        .and(|request: &wiremock::Request| !request.headers.contains_key("x-goog-api-key"))
+        .and(header("authorization", "Custom list-secret"))
+        .and(query_param_is_missing("pageToken"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "models": [{"name": "models/a"}], "nextPageToken": "next",
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .and(query_param("key", "sk-gemini"))
+        .and(|request: &wiremock::Request| !request.headers.contains_key("x-goog-api-key"))
+        .and(header("authorization", "Custom list-secret"))
+        .and(query_param("pageToken", "next"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "models": [{"name": "models/b"}],
+        })))
+        .mount(&server)
+        .await;
+    let report = fetch_provider_models(&json!({
+        "baseUrl": server.uri(), "protocol": "gemini_generate_content", "apiKey": "sk-gemini",
+        "headers": {"x-wrouter-gemini-key-mode": "query", "authorization": "Custom list-secret"},
+    }).as_object().unwrap().clone(), None).await.unwrap();
+    assert_eq!(report["models"], json!(["a", "b"]), "{report}");
+}
+
+#[tokio::test]
+async fn fetch_models_preset_fingerprint_and_explicit_header_override() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/models"))
+        .and(header("originator", "codex_cli_rs"))
+        .and(header("x-app", "override"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [{"id": "m"}]})))
+        .mount(&server)
+        .await;
+    let report = fetch_provider_models(
+        &json!({
+            "baseUrl": server.uri(), "protocol": "openai_responses", "apiKey": "sk",
+            "headers": {"x-app": "override"},
+            "clientFingerprint": {"mode": "preset", "presetId": "codex"},
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(report["ok"], Value::Bool(true), "{report}");
+}
+
+// ---------------------------------------------------------------------------
 // check_connectivity / probe_candidates 聚合
 // ---------------------------------------------------------------------------
 
@@ -505,29 +857,23 @@ async fn check_connectivity_matrix_and_detection() {
     let payload = json!({
         "apiKey": "sk",
         "models": ["m1", "m2"],
-        "candidates": [{"baseUrl": format!("{}/", server.uri().trim_end_matches('/')), "protocols": ["openai", "gemini"]}],
+        "candidates": [{"baseUrl": format!("{}/", server.uri().trim_end_matches('/')), "protocols": ["openai"]}],
     });
     let result = check_connectivity(&payload.as_object().unwrap().clone(), None)
         .await
         .unwrap();
-    // openai 行 supported(m1/m2),gemini 行短路不支持。
+    // openai 行 supported(m1/m2);能力按 protocol 去重。
     assert_eq!(result["probe"]["detectedProtocol"], "openai");
     assert_eq!(result["probe"]["models"], json!(["m1", "m2"]));
     let passed = result["passed"].as_array().unwrap();
     assert_eq!(passed.len(), 2);
-    let failed = result["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 2);
-    assert_eq!(failed[0]["protocols"][0]["protocol"], "gemini");
-    assert_eq!(
-        failed[0]["protocols"][0]["message"],
-        "This API format does not support real chat probing."
-    );
+    assert!(result["failed"].as_array().unwrap().is_empty());
     // capabilities 按 (base_url, protocol) 去重,首见 protocol 行进 probe。
     let caps = result["probe"]["capabilities"].as_array().unwrap();
-    assert_eq!(caps.len(), 2);
+    assert_eq!(caps.len(), 1);
     assert_eq!(caps[0]["source"], "preset");
     let protos = result["probe"]["protocols"].as_array().unwrap();
-    assert_eq!(protos.len(), 2);
+    assert_eq!(protos.len(), 1);
     assert_eq!(protos[0]["protocol"], "openai");
     // durationMs camelCase;usage 保留 snake_case 键。
     assert!(passed[0]["protocols"][0]["durationMs"].as_f64().is_some());
@@ -981,13 +1327,115 @@ async fn detect_endpoints_probes_chat_and_anthropic() {
         .await
         .unwrap();
     let rows = result["results"].as_array().unwrap();
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 4);
     assert_eq!(rows[0]["wire"], "openai_chat_completions");
     assert_eq!(rows[0]["ok"], Value::Bool(true));
     assert!(rows[0]["durationMs"].as_f64().is_some());
     assert!(rows[0]["detectedAt"].as_i64().is_some());
     assert_eq!(rows[2]["wire"], "anthropic_messages");
     assert_eq!(rows[2]["ok"], Value::Bool(true));
+}
+
+/// detectProviderEndpoints RPC:旧 chat 载荷(kind 缺省)兼容并返回四行。
+#[tokio::test]
+async fn rpc_detect_provider_endpoints_legacy_chat_payload() {
+    let (app, _store, _deps) = build_app("rpc-detect-chat").await;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/m:generateContent"))
+        .and(header("authorization", "Custom chat-secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gemini_response()))
+        .mount(&server)
+        .await;
+    let (status, body) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some(json!({
+            "method": "detectProviderEndpoints",
+            "args": [{
+                "baseUrl": format!("{}/v1beta/models/m:generateContent", server.uri()),
+                "apiKey": "sk", "models": ["m"],
+                "headers": {"authorization": "Custom chat-secret"},
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true), "{body}");
+    let rows = body["value"]["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert!(rows.iter().all(|row| row["urlMode"] == "base"));
+    assert_eq!(rows[3]["wire"], "gemini_generate_content");
+    assert_eq!(rows[3]["ok"], Value::Bool(true), "{body}");
+    assert_eq!(rows[3]["baseUrl"], format!("{}/v1beta", server.uri()));
+}
+
+/// decision RPC:Full URL 逐端点失败隔离,结果保留 wire/baseUrl/urlMode。
+#[tokio::test]
+async fn rpc_detect_provider_endpoints_decision_payload() {
+    let (app, _store, _deps) = build_app("rpc-detect-decision").await;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/custom/decide"))
+        .and(header("x-custom-auth", "decision-secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "answers": [{"type": "predicate", "probability": 0.8}],
+        })))
+        .mount(&server)
+        .await;
+    let (status, body) = send_json(app, "POST", "/api/wr/rpc", Some(json!({
+        "method": "detectProviderEndpoints",
+        "args": [{
+            "kind": "decision", "apiKey": "sk", "models": ["m"],
+            "headers": {"x-custom-auth": "decision-secret"},
+            "endpoints": [
+                {"wire": "openai_decisions", "baseUrl": format!("{}/custom/decide", server.uri()), "urlMode": "full"},
+                {"wire": "systemone", "baseUrl": format!("{}/missing", server.uri()), "urlMode": "full"},
+            ],
+        }]
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true), "{body}");
+    let rows = body["value"]["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["ok"], Value::Bool(true), "{body}");
+    assert_eq!(rows[0]["urlMode"], "full");
+    assert_eq!(rows[1]["ok"], Value::Bool(false), "{body}");
+    assert!(!body.to_string().contains("decision-secret"));
+}
+
+/// fetchProviderModels RPC:clientFingerprint/headers 确实进入出站请求。
+#[tokio::test]
+async fn rpc_fetch_provider_models_payload_headers_and_fingerprint() {
+    let (app, _store, _deps) = build_app("rpc-fetch-models").await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1beta/models"))
+        .and(query_param("key", "sk"))
+        .and(header("x-custom-auth", "models-secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "models": [{"name": "models/gemini-pro"}],
+        })))
+        .mount(&server)
+        .await;
+    let (status, body) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some(json!({
+            "method": "fetchProviderModels",
+            "args": [{
+                "baseUrl": server.uri(), "protocol": "gemini_generate_content", "apiKey": "sk",
+                "headers": {"x-wrouter-gemini-key-mode": "query", "x-custom-auth": "models-secret"},
+                "clientFingerprint": {"mode": "passthrough"},
+            }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["ok"], Value::Bool(true), "{body}");
+    assert_eq!(body["value"]["models"], json!(["gemini-pro"]));
 }
 
 /// REST POST /api/v1/providers/probe:无 id → 400;未知 provider → 404;

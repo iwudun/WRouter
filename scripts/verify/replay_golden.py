@@ -8,7 +8,7 @@ inside each ``data:`` payload (chunk boundaries and ordering are exact).
 
 Usage::
 
-    python scripts/verify/replay_golden.py                  # 全量 22 case
+    python scripts/verify/replay_golden.py                  # 全量 25 case
     python scripts/verify/replay_golden.py --only openai-chat-basic
     python scripts/verify/replay_golden.py --skip-build     # 跳过 cargo build
 
@@ -30,6 +30,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -140,8 +141,19 @@ def fetch_upstream_log(case_id: str) -> list[dict]:
     return list(resp.json().get("requests", []))
 
 
+def _provider_upstream_urls(provider) -> list[str]:
+    """主端点与全部附加端点的出站地址(供 loopback 门禁统一遍历)。"""
+    urls = [provider.base_url]
+    for wire, endpoint in provider.endpoints.items():
+        base_url = endpoint.get("api_base_url") if isinstance(endpoint, dict) else None
+        if not isinstance(base_url, str) or not base_url:
+            sys.exit(f"golden provider {provider.id} endpoint {wire} requires api_base_url")
+        urls.append(base_url)
+    return urls
+
+
 def _assert_loopback_upstreams() -> None:
-    """硬门禁:任何 golden case 的上游 base_url 必须是回环地址。
+    """硬门禁:任何 golden case 的主/附加上游地址必须是回环地址。
 
     golden 回放会真的起网关打真实 HTTP —— 上游必须是本机 mock,绝不允许指向
     公网(那会让「跑一次回放」变成一次真的外联)。环境变量式断网对网关的直连
@@ -150,9 +162,10 @@ def _assert_loopback_upstreams() -> None:
     offenders: list[str] = []
     for case in ALL_CASES:
         for provider in case.providers:
-            host = provider.base_url.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0]
-            if host not in LOOPBACK_HOSTS:
-                offenders.append(f"{case.id} → {provider.base_url}")
+            for base_url in _provider_upstream_urls(provider):
+                parsed = urlsplit(base_url)
+                if parsed.scheme not in {"http", "https"} or parsed.hostname not in LOOPBACK_HOSTS:
+                    offenders.append(f"{case.id} → {base_url}")
     if offenders:
         sys.exit(
             "golden case 的上游必须是回环地址(禁止外联):\n  " + "\n  ".join(offenders)

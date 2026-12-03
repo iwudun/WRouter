@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { AppConfig } from "@/contracts/app";
 import {
   createProviderAccount,
   createProviderAccountId,
   createProviderDraftFromProvider,
   createRouteModelOptions,
+  fetchProviderModelsForProvider,
   formatCooldownRemaining,
   fillDefaultAccountLabels,
   nextProviderAccountLabel,
@@ -17,9 +18,53 @@ import {
   providerCredentialAccounts,
   providerNameSlug,
   providerProbeCandidates,
+  providerWireProtocol,
   uniqueProviderId
 } from "@/pages/home/shared/providers";
+import { configuredProviderChatWires, providerDecisionScope } from "@/pages/home/shared/provider-endpoints";
 import type { GatewayProviderConfig } from "@/contracts/app";
+
+describe("providerWireProtocol 与端点分组", () => {
+  it("Gemini 返回独立家族，不落入 OpenAI", () => {
+    expect(providerWireProtocol("gemini_generate_content")).toBe("gemini");
+  });
+
+  it("configuredWires 只聚合聊天 wire，决策永不进入", () => {
+    const provider: GatewayProviderConfig = {
+      api_base_url: "https://host",
+      endpoints: {
+        gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" },
+        openai_decisions: { api_base_url: "https://host/decisions", urlMode: "base", models: ["m1"] },
+        systemone: { api_base_url: "https://host/systemone", urlMode: "full" }
+      },
+      models: ["m1"],
+      name: "P",
+      type: "openai_chat_completions"
+    };
+    expect(configuredProviderChatWires(provider)).toEqual(["openai_chat_completions", "gemini_generate_content"]);
+    expect(providerDecisionScope(provider, "m1")).toEqual({ explicit: true, all: true });
+  });
+
+  it("拉取模型携带 headers/clientFingerprint，Gemini 不发送 full", async () => {
+    const fetchProviderModels = vi.fn(async () => ({ ok: true, models: [] }));
+    Object.defineProperty(window, "wr", { configurable: true, value: { fetchProviderModels }, writable: true });
+    await fetchProviderModelsForProvider({
+      api_base_url: "https://gemini.test/v1beta",
+      clientFingerprint: { mode: "preset", presetId: "zcode" },
+      headers: { "x-goog-api-key": "custom" },
+      models: [],
+      name: "G",
+      type: "gemini_generate_content",
+      urlMode: "full"
+    });
+    expect(fetchProviderModels).toHaveBeenCalledWith(expect.objectContaining({
+      clientFingerprint: { mode: "preset", presetId: "zcode" },
+      headers: { "x-goog-api-key": "custom" },
+      protocol: "gemini_generate_content",
+      urlMode: undefined
+    }));
+  });
+});
 
 /**
  * Provider id generation: the id doubles as the backend secrets-table key

@@ -11,9 +11,12 @@ import type {
   ProviderModelMetadata,
   ProviderModelPrice,
   ProviderProxyOverride,
+  ProviderEndpointProtocol,
 } from "@/contracts/app";
+import { BUILTIN_CLIENT_FINGERPRINT_PRESETS } from "@/contracts/app";
 import { providerUrlWithDefaultScheme } from "@/lib/url";
 import { providerProtocolOptions } from "./options";
+import { PROVIDER_ENDPOINT_DESCRIPTORS, isGatewayChatProtocol, providerEndpointDescriptor } from "./provider-endpoints";
 
 import { normalizeProviderModelSelector } from "./common";
 import { isModelGroupEnabled, RESERVED_PROVIDER_SLUG, type ModelGroupConfig } from "./model-groups";
@@ -134,9 +137,12 @@ export function createProviderDraftFromProvider(provider: GatewayProviderConfig)
 // 20261016_03:客户端指纹(草稿两键 ↔ 落库覆盖字段;镜像 proxy 同名函数)。
 
 /** 前端 API 格式 → 后端线格式口径(预设 compatibleProtocols 的取值域)。 */
-export function providerWireProtocol(protocol: GatewayProviderProtocol): "anthropic" | "openai" | "openai_responses" {
+export function providerWireProtocol(protocol: GatewayProviderProtocol): "anthropic" | "gemini" | "openai" | "openai_responses" {
   if (protocol === "anthropic_messages") {
     return "anthropic";
+  }
+  if (protocol === "gemini_generate_content") {
+    return "gemini";
   }
   return protocol === "openai_responses" ? "openai_responses" : "openai";
 }
@@ -176,8 +182,21 @@ export function clientFingerprintPresetCompatible(
   return preset.compatibleProtocols.includes(providerWireProtocol(protocol));
 }
 
+/** 内置预设是否兼容供应商当前所有有效聊天 wire；未知预设由后端门禁裁决。 */
+export function providerPresetCompatibleWithWire(
+  provider: Pick<GatewayProviderConfig, "clientFingerprint">,
+  wire: GatewayProviderProtocol
+): boolean {
+  const fingerprint = provider.clientFingerprint;
+  if (fingerprint?.mode !== "preset" || !fingerprint.presetId) {
+    return true;
+  }
+  const preset = BUILTIN_CLIENT_FINGERPRINT_PRESETS.find((item) => item.id === fingerprint.presetId);
+  return !preset || clientFingerprintPresetCompatible(preset, wire);
+}
+
 export function toProviderProtocol(value: string | undefined): GatewayProviderProtocol | undefined {
-  return providerProtocolOptions.some((option) => option.value === value) ? value as GatewayProviderProtocol : undefined;
+  return isGatewayChatProtocol(value) ? value : undefined;
 }
 
 export function shouldAutoProbeProviderBaseUrl(value: string): boolean {
@@ -603,12 +622,15 @@ export function providerProbeApiKey(provider: ProviderProbeKeySource | undefined
 
 /** 同上,已保存供应商形态(详情页添加模型)。 */
 export async function fetchProviderModelsForProvider(provider: GatewayProviderConfig): Promise<GatewayProviderModelsFetchResult | undefined> {
+  const protocol = toProviderProtocol(provider.type) ?? toProviderProtocol(provider.provider) ?? "openai_chat_completions";
   return await window.wr?.fetchProviderModels({
     apiKey: providerProbeApiKey(provider),
     baseUrl: (provider.api_base_url ?? "").trim(),
-    protocol: toProviderProtocol(provider.type) ?? toProviderProtocol(provider.provider) ?? "openai_chat_completions",
+    clientFingerprint: provider.clientFingerprint,
+    headers: provider.headers,
+    protocol,
     proxy: probeProxyPayload(provider.proxy),
-    urlMode: provider.urlMode === "full" ? "full" : undefined
+    urlMode: protocol === "gemini_generate_content" ? undefined : provider.urlMode === "full" ? "full" : undefined
   });
 }
 
@@ -856,32 +878,23 @@ export function providerNameEquals(left: string, right: string): boolean {
 }
 
 export function providerProtocolLabel(protocol: GatewayProviderProtocol | string): string {
+  if (protocol in PROVIDER_ENDPOINT_DESCRIPTORS) {
+    return providerEndpointDescriptor(protocol as ProviderEndpointProtocol).label;
+  }
   return providerProtocolOptions.find((option) => option.value === protocol)?.label ?? String(protocol);
 }
 
 /** 紧凑场景使用的协议短名；路径后缀由 providerProtocolPathSuffix 单独提供。 */
 export function providerProtocolShortLabel(protocol: GatewayProviderProtocol | string): string {
-  if (protocol === "openai_chat_completions") {
-    return "OpenAI Chat";
-  }
-  if (protocol === "openai_responses") {
-    return "Responses";
-  }
-  if (protocol === "anthropic_messages") {
-    return "Anthropic";
+  if (protocol in PROVIDER_ENDPOINT_DESCRIPTORS) {
+    return providerEndpointDescriptor(protocol as ProviderEndpointProtocol).label;
   }
   return String(protocol);
 }
 
 export function providerProtocolPathSuffix(protocol: GatewayProviderProtocol | string): string | undefined {
-  if (protocol === "openai_chat_completions") {
-    return "/chat/completions";
-  }
-  if (protocol === "openai_responses") {
-    return "/responses";
-  }
-  if (protocol === "anthropic_messages") {
-    return "/v1/messages";
+  if (protocol in PROVIDER_ENDPOINT_DESCRIPTORS) {
+    return providerEndpointDescriptor(protocol as ProviderEndpointProtocol).pathHint;
   }
   return undefined;
 }

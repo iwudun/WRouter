@@ -172,7 +172,6 @@ async fn reject_upstream_error(
         })
 }
 
-
 fn now_epoch_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
@@ -227,7 +226,10 @@ fn round_ms(value: f64) -> f64 {
 
 /// 心跳记录(SSE 注释行 / NDJSON 空行 / Anthropic ping)不算上游活动:
 /// 20261108_01 §4.2 的空闲超时必须能穿透「只发 ping、永不发终态帧」的挂连接。
-fn record_is_heartbeat(protocol: wr_domain::provider::ProviderProtocol, record: &RawRecord) -> bool {
+fn record_is_heartbeat(
+    protocol: wr_domain::provider::ProviderProtocol,
+    record: &RawRecord,
+) -> bool {
     match record.view() {
         RecordView::Sse(view) => {
             let comment_only =
@@ -271,7 +273,6 @@ fn answer_timing(
         reasoning_observed: pump.saw_reasoning(),
     }
 }
-
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_stream_pipeline(
@@ -327,8 +328,7 @@ pub(super) async fn run_stream_pipeline(
     // (`Finish` → 终态帧之间的拖尾)与连续无任何上游记录的空闲上限。
     let terminal_grace =
         Duration::from_millis(snapshot.config.reliability.stream_terminal_grace_ms);
-    let idle_timeout =
-        Duration::from_millis(snapshot.config.reliability.stream_idle_timeout_ms);
+    let idle_timeout = Duration::from_millis(snapshot.config.reliability.stream_idle_timeout_ms);
     deps.concurrency
         .sync_config(&snapshot.config.reliability.concurrency);
 
@@ -445,8 +445,7 @@ pub(super) async fn run_stream_pipeline(
     // 出现「先接 precheck、白名单仍可绕过」。流式此前完全没接这条判定
     // → per-key 模型白名单在流式请求上可被绕过。
     // 拒绝只能走 SSE 信封(响应头已发,HTTP 状态恒 200)。
-    if let Some(message) = api_key_model_error(&snapshot, identity, &client_requested_model)
-    {
+    if let Some(message) = api_key_model_error(&snapshot, identity, &client_requested_model) {
         deps.record_log_extra(
             &snapshot,
             request_id,
@@ -606,12 +605,30 @@ pub(super) async fn run_stream_pipeline(
         key.eq_ignore_ascii_case("x-wr-no-cache") && value.trim().eq_ignore_ascii_case("true")
     });
     // 20260905_04:聚合请求不进响应缓存(与非流式同口径)。
-    let response_cache_key =
-        if resolved_savings.response_cache && !cache_bypass && !is_aggregate_model {
-            wr_domain::gateway::response_cache_key(protocol, payload)
-        } else {
-            None
-        };
+    let cache_endpoint = response_cache_endpoint(
+        &snapshot,
+        protocol,
+        &plan,
+        route_target.as_ref().or_else(|| {
+            plan.attempts
+                .first()
+                .and_then(|attempt| attempt.target.as_ref())
+        }),
+    );
+    let response_cache_key = if resolved_savings.response_cache
+        && !cache_bypass
+        && !is_aggregate_model
+        && let Some((_, endpoint)) = &cache_endpoint
+    {
+        wr_domain::gateway::response_cache_key(
+            protocol,
+            payload,
+            &endpoint.key,
+            &endpoint.identity(),
+        )
+    } else {
+        None
+    };
     if replay_cached_response(
         deps,
         &snapshot,
@@ -626,6 +643,7 @@ pub(super) async fn run_stream_pipeline(
         &attempts,
         &savings_extra,
         response_cache_key.as_deref(),
+        cache_endpoint.as_ref(),
     )
     .await?
     {
@@ -636,6 +654,7 @@ pub(super) async fn run_stream_pipeline(
     // 注:流式路径不做 should_fallback_mode 门控(镜像 Python)——
     // 候选耗尽即推进下一计划 attempt,失败状态直接走信封/中断分支。
     let mut last_error: Option<String> = None;
+    let mut endpoint_config_error = false;
     // 全候选耗尽时的真实失败状态(协议规划 400 / 响应表示 502 / 默认 502)。
     let mut last_status: Option<u16> = None;
     let mut success = false;
@@ -675,6 +694,7 @@ pub(super) async fn run_stream_pipeline(
             &breaker_config,
             &attempt_model,
             attempt_target,
+            protocol,
             &resolved_savings,
             session_key.as_deref(),
             payload,
@@ -733,7 +753,49 @@ pub(super) async fn run_stream_pipeline(
             let logs_enabled = RequestLogRecorder::call_logs_enabled(&snapshot);
             let capture_enabled = RequestLogRecorder::capture_enabled(&snapshot) && logs_enabled;
             let capture_budget = deps.settings.body_capture_max_bytes;
-            let selected_endpoint = provider.select_endpoint(protocol, candidate_model);
+            let selected_endpoint = match provider.select_endpoint(protocol, candidate_model) {
+                Ok(endpoint) => endpoint,
+                Err(error) => {
+                    endpoint_config_error = true;
+                    last_error = Some(error.to_string());
+                    let provider_endpoint = match &error {
+                        wr_domain::provider::EndpointSelectionError::BoundEndpointUnavailable {
+                            wire,
+                            ..
+                        } => Some(json!({
+                            "source": "attached",
+                            "key": wire,
+                            "wire": wire,
+                        })),
+                    };
+                    trail_push(
+                        &attempts,
+                        AttemptRecord {
+                            attempt_id: attempt_id_for(&provider.id, 0),
+                            provider: provider.id.clone(),
+                            model: candidate_model.to_owned(),
+                            account: account_id.clone(),
+                            status: 0,
+                            error: Some(error.to_string()),
+                            duration_ms: 0.0,
+                            wait_ms: 0.0,
+                            wait_source: None,
+                            queued_ms: 0.0,
+                            sent_offset_ms: None,
+                            started_at: iso_now(),
+                            upstream_request: None,
+                            upstream_request_headers: None,
+                            upstream_response: None,
+                            upstream_headers: None,
+                            conversion: None,
+                            response_truncated: false,
+                            provider_endpoint,
+                            response_size: None,
+                        },
+                    );
+                    continue;
+                }
+            };
             let effective_provider = provider.with_endpoint(&selected_endpoint);
             let provider = &effective_provider;
             let push_record = |status: u16,
@@ -1026,6 +1088,7 @@ pub(super) async fn run_stream_pipeline(
                                 &resolved_savings,
                                 session_key.as_deref(),
                                 payload,
+                                protocol,
                                 group_ref,
                             );
                             push_record(
@@ -1424,7 +1487,8 @@ pub(super) async fn run_stream_pipeline(
                             loop {
                                 // 20261108_01 §4.2:单 JSON 上游同样受空闲
                                 // 超时约束 —— 挂死的连接不再无限等待。
-                                let next = tokio::time::timeout(idle_timeout, stream.next_chunk()).await;
+                                let next =
+                                    tokio::time::timeout(idle_timeout, stream.next_chunk()).await;
                                 match next {
                                     Ok(Some(chunk)) => match chunk {
                                         Ok(bytes) => body.extend_from_slice(&bytes),
@@ -1537,7 +1601,11 @@ pub(super) async fn run_stream_pipeline(
                                     // 1h 超龄清扫)。
                                     let client_gone = error == DeliveryError::ClientGone;
                                     let (status, end_reason, message) = if client_gone {
-                                        (499, "client_disconnected", "client_disconnected".to_owned())
+                                        (
+                                            499,
+                                            "client_disconnected",
+                                            "client_disconnected".to_owned(),
+                                        )
                                     } else {
                                         (
                                             502,
@@ -1599,9 +1667,15 @@ pub(super) async fn run_stream_pipeline(
                                 &resolved_savings,
                                 session_key.as_deref(),
                                 payload,
-                                provider,
-                                account_id.as_deref(),
-                                &attempt_model,
+                                &EndpointSelectionContext {
+                                    client_wire: protocol,
+                                    selected_endpoint: &selected_endpoint,
+                                },
+                                &BoundTargetContext {
+                                    provider,
+                                    account_id: account_id.as_deref(),
+                                    model: &attempt_model,
+                                },
                                 &stream_usage,
                             );
                             if let Some(account_id) = &account_id {
@@ -1617,6 +1691,10 @@ pub(super) async fn run_stream_pipeline(
                                 deps,
                                 group_ref,
                                 session_key.as_deref(),
+                                &EndpointSelectionContext {
+                                    client_wire: protocol,
+                                    selected_endpoint: &selected_endpoint,
+                                },
                                 provider,
                                 account_id.as_deref(),
                                 candidate_model,
@@ -1678,7 +1756,9 @@ pub(super) async fn run_stream_pipeline(
                                     let mut log_extra = savings_extra.clone();
                                     log_extra.insert(
                                         "provider_protocol".to_owned(),
-                                        Value::String(provider.effective_wire_protocol().to_owned()),
+                                        Value::String(
+                                            provider.effective_wire_protocol().to_owned(),
+                                        ),
                                     );
                                     log_extra.extend(upstream_model_extra(
                                         candidate_model,
@@ -2349,9 +2429,9 @@ pub(super) async fn run_stream_pipeline(
                             // 20261108_01 §4.2:空闲超时单独归因(错误列看得见
                             // 是「挂连接」而不是模糊的「流不完整」)。
                             let incomplete_reason = if tail_timed_out {
-                                last_error.clone().unwrap_or_else(|| {
-                                    "upstream_stream_incomplete".to_owned()
-                                })
+                                last_error
+                                    .clone()
+                                    .unwrap_or_else(|| "upstream_stream_incomplete".to_owned())
                             } else {
                                 "upstream_stream_incomplete".to_owned()
                             };
@@ -2369,6 +2449,7 @@ pub(super) async fn run_stream_pipeline(
                                     &resolved_savings,
                                     session_key.as_deref(),
                                     payload,
+                                    protocol,
                                     group_ref,
                                 );
                                 let mut client_gone = false;
@@ -2483,9 +2564,15 @@ pub(super) async fn run_stream_pipeline(
                                 &resolved_savings,
                                 session_key.as_deref(),
                                 payload,
-                                provider,
-                                account_id.as_deref(),
-                                &attempt_model,
+                                &EndpointSelectionContext {
+                                    client_wire: protocol,
+                                    selected_endpoint: &selected_endpoint,
+                                },
+                                &BoundTargetContext {
+                                    provider,
+                                    account_id: account_id.as_deref(),
+                                    model: &attempt_model,
+                                },
                                 &observer.usage(),
                             );
                             if let Some(account_id) = &account_id {
@@ -2501,6 +2588,10 @@ pub(super) async fn run_stream_pipeline(
                                 deps,
                                 group_ref,
                                 session_key.as_deref(),
+                                &EndpointSelectionContext {
+                                    client_wire: protocol,
+                                    selected_endpoint: &selected_endpoint,
+                                },
                                 provider,
                                 account_id.as_deref(),
                                 candidate_model,
@@ -2589,7 +2680,9 @@ pub(super) async fn run_stream_pipeline(
                                     let mut log_extra = savings_extra.clone();
                                     log_extra.insert(
                                         "provider_protocol".to_owned(),
-                                        Value::String(provider.effective_wire_protocol().to_owned()),
+                                        Value::String(
+                                            provider.effective_wire_protocol().to_owned(),
+                                        ),
                                     );
                                     log_extra.extend(upstream_model_extra(
                                         candidate_model,
@@ -2677,6 +2770,7 @@ pub(super) async fn run_stream_pipeline(
                                 &resolved_savings,
                                 session_key.as_deref(),
                                 payload,
+                                protocol,
                                 group_ref,
                             );
                             let mut client_gone = false;
@@ -2841,9 +2935,18 @@ pub(super) async fn run_stream_pipeline(
         // A4:全部计划/候选/重试耗尽且未发出字节 → 真实 HTTP 状态 + 协议错误。
         let status = last_status.unwrap_or(502);
         let attempts_now = trail_provider_ids(&attempts);
-        let message = last_error
-            .clone()
-            .unwrap_or_else(|| "No streaming provider available".to_owned());
+        let message = if endpoint_config_error {
+            format!(
+                "invalid_provider_endpoint_config: {}",
+                last_error
+                    .clone()
+                    .unwrap_or_else(|| "bound endpoint unavailable".to_owned())
+            )
+        } else {
+            last_error
+                .clone()
+                .unwrap_or_else(|| "No streaming provider available".to_owned())
+        };
         let upstream_error = classify_upstream_error(
             status,
             &json!({"error": {"message": message, "type": "upstream_error"}}),
@@ -2870,7 +2973,7 @@ pub(super) async fn run_stream_pipeline(
                 account: None,
                 api_key_id: Some(identity.key_id.clone()),
                 first_byte_ms: None,
-                error: last_error,
+                error: Some(message),
             },
             failure_log_extra(deps, &snapshot, identity, headers, payload, None, None),
         );
@@ -2887,7 +2990,10 @@ mod tests {
     fn anthropic_provider() -> Provider {
         let mut raw = serde_json::Map::new();
         raw.insert("id".to_owned(), json!("p"));
-        raw.insert("api_base_url".to_owned(), json!("https://upstream.example/v1"));
+        raw.insert(
+            "api_base_url".to_owned(),
+            json!("https://upstream.example/v1"),
+        );
         raw.insert("protocol".to_owned(), json!("anthropic"));
         Provider::from_raw(&raw).unwrap()
     }

@@ -61,6 +61,188 @@ async fn attached_anthropic_endpoint_wins_over_main_openai() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+fn gemini_response(text: &str) -> Value {
+    json!({
+        "candidates": [{
+            "content": {"parts": [{"text": text}], "role": "model"},
+            "finishReason": "STOP"
+        }],
+        "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1, "totalTokenCount": 2}
+    })
+}
+
+#[tokio::test]
+async fn openai_client_uses_attached_gemini_endpoint() {
+    let attached = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/m-test:generateContent"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gemini_response("from gemini")))
+        .expect(1)
+        .mount(&attached)
+        .await;
+    let (app, dir) = build_app(
+        "endpoint-gemini-openai-client",
+        json!([provider_entry(
+            "https://main.invalid/v1",
+            json!({
+                "endpoints": {
+                    "gemini_generate_content": {
+                        "api_base_url": format!("{}/v1beta", attached.uri()),
+                        "urlMode": "base"
+                    }
+                },
+                "modelWires": {"m-test": "gemini_generate_content"}
+            })
+        )]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1/chat/completions",
+        json!({
+            "model": "prov-test/m-test",
+            "messages": [{"role": "user", "content": "hi"}]
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["choices"][0]["message"]["content"],
+        json!("from gemini")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn gemini_client_preserves_version_segment_on_attached_endpoint() {
+    let attached = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/m-test:generateContent"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gemini_response("native gemini")))
+        .expect(1)
+        .mount(&attached)
+        .await;
+    let (app, dir) = build_app(
+        "endpoint-gemini-native",
+        json!([provider_entry(
+            "https://main.invalid/v1",
+            json!({
+                "endpoints": {
+                    "gemini_generate_content": {
+                        "api_base_url": format!("{}/v1beta", attached.uri()),
+                        "urlMode": "base"
+                    }
+                }
+            })
+        )]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1beta/models/prov-test/m-test:generateContent",
+        json!({"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["candidates"][0]["content"]["parts"][0]["text"],
+        json!("native gemini")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn streaming_gemini_client_uses_stream_action_on_attached_endpoint() {
+    let attached = MockServer::start().await;
+    let sse = concat!(
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}],\"role\":\"model\"},\"index\":0}]}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"!\"}],\"role\":\"model\"},\"index\":0,\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":1,\"candidatesTokenCount\":1,\"totalTokenCount\":2}}\n\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1beta/models/m-test:streamGenerateContent"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse, "text/event-stream"))
+        .expect(1)
+        .mount(&attached)
+        .await;
+    let (app, dir) = build_app(
+        "endpoint-gemini-stream",
+        json!([provider_entry(
+            "https://main.invalid/v1",
+            json!({
+                "endpoints": {
+                    "gemini_generate_content": {
+                        "api_base_url": format!("{}/v1beta", attached.uri()),
+                        "urlMode": "base"
+                    }
+                }
+            })
+        )]),
+        json!([]),
+    )
+    .await;
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1beta/models/prov-test/m-test:streamGenerateContent")
+        .header("content-type", "application/json")
+        .header(INTERNAL_AUTH.0, INTERNAL_AUTH.1)
+        .body(Body::from(
+            json!({"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}).to_string(),
+        ))
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("hi"), "{text}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn gemini_binding_rejects_unsupported_embedding_matrix_before_upstream() {
+    let attached = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(gemini_response("unexpected")))
+        .mount(&attached)
+        .await;
+    let (app, dir) = build_app(
+        "endpoint-gemini-unsupported",
+        json!([provider_entry(
+            "https://main.invalid/v1",
+            json!({
+                "endpoints": {
+                    "gemini_generate_content": {
+                        "api_base_url": format!("{}/v1beta", attached.uri()),
+                        "urlMode": "base"
+                    }
+                },
+                "modelWires": {"m-test": "gemini_generate_content"}
+            })
+        )]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1/embeddings",
+        json!({"model": "prov-test/m-test", "input": "hi"}),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unsupported protocol combination")
+    );
+    assert_eq!(attached.received_requests().await.unwrap().len(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn model_wire_binding_overrides_client_protocol() {
     let attached = MockServer::start().await;

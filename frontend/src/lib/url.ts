@@ -1,4 +1,4 @@
-import type { GatewayProviderProtocol } from "@/contracts/app";
+import type { GatewayProviderProtocol, ProviderEndpointProtocol, ProviderUrlMode } from "@/contracts/app";
 
 // Maps each API format to the full endpoint path suffixes its upstream uses.
 // When a user fills a base URL ending in one of these, we keep it verbatim
@@ -7,6 +7,8 @@ import type { GatewayProviderProtocol } from "@/contracts/app";
 // DeepSeek's ``https://api.deepseek.com/chat/completions``) be configured.
 export const PROVIDER_PROTOCOL_ENDPOINT_SUFFIXES: Record<GatewayProviderProtocol, string[]> = {
   anthropic_messages: ["/v1/messages", "/messages"],
+  // Gemini 的模型/action 路径是动态的，不作为 Full URL 保留。
+  gemini_generate_content: [],
   openai_chat_completions: ["/v1/chat/completions", "/chat/completions"],
   openai_responses: ["/v1/responses", "/responses"]
 };
@@ -58,7 +60,7 @@ function parseProviderBaseUrl(value: string): ParsedProviderBaseUrl {
   return {
     anthropicBaseUrl,
     anthropicBaseUrlCandidates,
-    geminiBaseUrl: providerGeminiBaseUrl(normalizedInputBaseUrl, rootBaseUrl),
+    geminiBaseUrl: normalizedInputBaseUrl,
     normalizedInputBaseUrl,
     openaiBaseUrl,
     openaiBaseUrlCandidates,
@@ -101,6 +103,23 @@ function providerBaseUrlForProtocol(parsed: ParsedProviderBaseUrl, protocol: Gat
   }
 
   return parsed.geminiBaseUrl;
+}
+
+export function normalizeProviderEndpointBaseUrl(
+  value: string,
+  wire: ProviderEndpointProtocol,
+  urlMode: ProviderUrlMode
+): string {
+  const trimmed = value.trim();
+  // 决策 Base 只清理空白/尾斜杠，路径由运行时追加；Full 原样保留。
+  if (wire === "openai_decisions" || wire === "systemone") {
+    return urlMode === "full" ? trimmed : trimmed.replace(/\/+$/, "");
+  }
+  // Gemini URL 含动态 {model}:action，Full 无法表达；即使导入 full 也按 Base 归一。
+  if (wire === "gemini_generate_content" || urlMode !== "full") {
+    return normalizeProviderBaseUrl(trimmed, wire);
+  }
+  return trimmed;
 }
 
 export function providerUrlWithDefaultScheme(value: string): string {
@@ -153,41 +172,6 @@ function stripProviderApiVersion(value: string): string {
   const url = new URL(value);
   url.pathname = url.pathname.replace(/\/(v1|v1beta)$/i, "") || "/";
   return compactProviderUrl(url);
-}
-
-function providerGeminiBaseUrl(normalizedInputBaseUrl: string, rootBaseUrl: string): string {
-  return isVersionedVertexBypassBaseUrl(normalizedInputBaseUrl) ||
-    isNestedVersionedGeminiBaseUrl(normalizedInputBaseUrl)
-    ? normalizedInputBaseUrl
-    : rootBaseUrl;
-}
-
-function isVersionedVertexBypassBaseUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    const segments = url.pathname
-      .split("/")
-      .map((segment) => segment.trim().toLowerCase())
-      .filter(Boolean);
-    return segments.includes("bypass") &&
-      segments.includes("vertex") &&
-      /^(v1|v1beta)$/.test(segments[segments.length - 1] ?? "");
-  } catch {
-    return false;
-  }
-}
-
-function isNestedVersionedGeminiBaseUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    const segments = url.pathname
-      .split("/")
-      .map((segment) => segment.trim().toLowerCase())
-      .filter(Boolean);
-    return segments.length > 1 && /^(v1|v1beta)$/.test(segments[segments.length - 1] ?? "");
-  } catch {
-    return false;
-  }
 }
 
 function stripNestedProviderApiVersion(pathname: string): string {
@@ -251,17 +235,12 @@ function normalizeProviderBaseUrlText(value: string, protocol?: GatewayProviderP
   if (protocol === "anthropic_messages") {
     return normalized.replace(/\/v1\/messages$/i, "").replace(/\/messages$/i, "").replace(/\/v1$/i, "");
   }
-  if (protocol === "gemini_generate_content" || protocol === "gemini_interactions") {
+  if (protocol === "gemini_generate_content") {
     return normalized
-      .replace(/\/v1beta\/models\/[^/]+:(generateContent|streamGenerateContent)$/i, "")
-      .replace(/\/v1\/models\/[^/]+:(generateContent|streamGenerateContent)$/i, "")
-      .replace(/\/v1beta\/interactions(?:\/[^/]+(?:\/cancel)?)?$/i, "")
-      .replace(/\/v1\/interactions(?:\/[^/]+(?:\/cancel)?)?$/i, "")
-      .replace(/\/interactions(?:\/[^/]+(?:\/cancel)?)?$/i, "")
-      .replace(/\/v1beta\/models$/i, "")
-      .replace(/\/v1\/models$/i, "")
-      .replace(/\/v1beta$/i, "")
-      .replace(/\/v1$/i, "");
+      .replace(/\/v1beta\/models\/[^/]+:(generateContent|streamGenerateContent)$/i, "/v1beta")
+      .replace(/\/v1\/models\/[^/]+:(generateContent|streamGenerateContent)$/i, "/v1")
+      .replace(/\/v1beta\/models$/i, "/v1beta")
+      .replace(/\/v1\/models$/i, "/v1");
   }
 
   return normalized;

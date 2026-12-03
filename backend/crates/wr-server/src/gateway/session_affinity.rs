@@ -3,10 +3,10 @@
 //! 进程内 TTL 表,与凭据池冷却态同一立场:重启清空,单机可接受
 //! (方案 §8)。两张表同构但键空间不同:
 //! - 会话粘性:键 = K4 会话键(`extract_session_key`),值 = 粘住的
-//!   `(provider, model, account)`;TTL 由全局 `savings.sticky.ttlSecs`
-//!   驱动(默认 900s),容量 1000;
-//! - 前缀钉扎:键 = `prefix_pin_key` 的 SHA-256 hex,值 =
-//!   `(provider, account)`;TTL 固定 300s 常量,容量 1000。
+//!   `(provider, model, account, endpoint identity)`;TTL 由全局
+//!   `savings.sticky.ttlSecs` 驱动(默认 900s),容量 1000;
+//! - 前缀钉扎:键 = `prefix_pin_key_for_client` 的 SHA-256 hex,值 =
+//!   `(provider, account, endpoint identity)`;TTL 固定 300s 常量,容量 1000。
 //!
 //! 淘汰:手写插入序 FIFO(容量上限时淘汰最旧),不引入 lru crate
 //! (任务边界;TTL 到期在读取时惰性删除 —— 过期即删,字典不无界增长)。
@@ -44,6 +44,10 @@ pub struct AffinityEntry {
     pub provider_id: String,
     pub model: String,
     pub account_id: Option<String>,
+    /// 端点身份；旧条目为 None，读出时按未命中处理。
+    pub client_wire: Option<String>,
+    pub target_wire: Option<String>,
+    pub endpoint_id: Option<String>,
     /// 阶段五 C-1:粘住期间累计的 cache 命中 token。
     pub cache_read_tokens: i64,
     /// 阶段五 C-1:粘住期间累计的 cache 写入 token。
@@ -54,12 +58,37 @@ pub struct AffinityEntry {
     pub bound_at_ms: i64,
 }
 
+impl AffinityEntry {
+    /// 旧条目缺少端点身份时按未命中处理；地址/urlMode 变化也会改变
+    /// `endpoint_id`，从而拒绝复用旧绑定。
+    pub fn matches_endpoint(
+        &self,
+        client_wire: &str,
+        target_wire: &str,
+        endpoint_id: &str,
+    ) -> bool {
+        self.client_wire.as_deref() == Some(client_wire)
+            && self.target_wire.as_deref() == Some(target_wire)
+            && self.endpoint_id.as_deref() == Some(endpoint_id)
+    }
+}
+
 /// 前缀钉扎条目(不含 model:同一前缀可被不同模型请求复用,读取方需
 /// 自行验证 provider 能服务当前模型)。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrefixPinEntry {
     pub provider_id: String,
     pub account_id: Option<String>,
+    /// 端点身份；旧条目为 None，读出时按未命中处理。
+    pub target_wire: Option<String>,
+    pub endpoint_id: Option<String>,
+}
+
+impl PrefixPinEntry {
+    pub fn matches_endpoint(&self, target_wire: &str, endpoint_id: &str) -> bool {
+        self.target_wire.as_deref() == Some(target_wire)
+            && self.endpoint_id.as_deref() == Some(endpoint_id)
+    }
 }
 
 /// 泛型 TTL 表内部态:`entry + expire_at_ms` 哈希表 + 插入序队列。
@@ -178,7 +207,10 @@ impl SessionAffinityTable {
             Some(previous)
                 if previous.provider_id == next.provider_id
                     && previous.model == next.model
-                    && previous.account_id == next.account_id =>
+                    && previous.account_id == next.account_id
+                    && previous.client_wire == next.client_wire
+                    && previous.target_wire == next.target_wire
+                    && previous.endpoint_id == next.endpoint_id =>
             {
                 next.cache_read_tokens =
                     previous.cache_read_tokens.saturating_add(cache_read_tokens);
@@ -302,6 +334,9 @@ mod tests {
             provider_id: provider.to_owned(),
             model: model.to_owned(),
             account_id: account.map(str::to_owned),
+            client_wire: None,
+            target_wire: None,
+            endpoint_id: None,
             cache_read_tokens: 0,
             cache_write_tokens: 0,
             hits: 0,
@@ -344,6 +379,45 @@ mod tests {
         assert_eq!(stored.cache_read_tokens, 0);
         assert_eq!(stored.hits, 0);
         assert_eq!(stored.bound_at_ms, 9_000);
+    }
+
+    #[test]
+    fn legacy_entries_without_endpoint_identity_are_misses() {
+        let affinity = entry("p1", "m1", None);
+        assert!(!affinity.matches_endpoint("openai", "openai_chat_completions", "main:hash"));
+        let mut current = affinity;
+        current.client_wire = Some("openai".to_owned());
+        current.target_wire = Some("openai_chat_completions".to_owned());
+        current.endpoint_id = Some("main:hash".to_owned());
+        assert!(current.matches_endpoint("openai", "openai_chat_completions", "main:hash"));
+        assert!(!current.matches_endpoint("openai", "openai_chat_completions", "main:other"));
+
+        let legacy_prefix = PrefixPinEntry {
+            provider_id: "p1".to_owned(),
+            account_id: None,
+            target_wire: None,
+            endpoint_id: None,
+        };
+        assert!(!legacy_prefix.matches_endpoint("openai_chat_completions", "main:hash"));
+    }
+
+    #[test]
+    fn sticky_observed_endpoint_identity_change_resets_stats() {
+        let table = SessionAffinityTable::new(1_000_000);
+        let mut first = entry("p1", "m1", Some("a1"));
+        first.client_wire = Some("openai".to_owned());
+        first.target_wire = Some("openai_chat_completions".to_owned());
+        first.endpoint_id = Some("main".to_owned());
+        table.sticky_bind_observed("s", first.clone(), 1_000, 10, 4);
+
+        let mut rebound = first;
+        rebound.target_wire = Some("gemini_generate_content".to_owned());
+        rebound.endpoint_id = Some("attached:gemini_generate_content".to_owned());
+        table.sticky_bind_observed("s", rebound, 2_000, 0, 0);
+        let stored = table.sticky_get("s", 2_100).unwrap();
+        assert_eq!(stored.cache_read_tokens, 0);
+        assert_eq!(stored.hits, 0);
+        assert_eq!(stored.bound_at_ms, 2_000);
     }
 
     /// 阶段五 C-1:「值不值」判据的四个分支(关闭/样本不足/有命中/冷窗口到)。
@@ -431,6 +505,8 @@ mod tests {
             PrefixPinEntry {
                 provider_id: "p1".to_owned(),
                 account_id: Some("a1".to_owned()),
+                target_wire: None,
+                endpoint_id: None,
             },
             5_000,
         );
@@ -439,6 +515,8 @@ mod tests {
             Some(PrefixPinEntry {
                 provider_id: "p1".to_owned(),
                 account_id: Some("a1".to_owned()),
+                target_wire: None,
+                endpoint_id: None,
             })
         );
         // 固定 300s:到点即过期。
@@ -449,6 +527,8 @@ mod tests {
             PrefixPinEntry {
                 provider_id: "p2".to_owned(),
                 account_id: None,
+                target_wire: None,
+                endpoint_id: None,
             },
             5_000,
         );

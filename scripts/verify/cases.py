@@ -15,8 +15,12 @@ Streaming upstream bodies reuse ``testdata/fixtures/*.json`` (their
 unit tests already treat as canonical — including the tool-call leading-`{`
 fragment case (C7).
 
-Case ids map into provider base URLs (``http://127.0.0.1:3999/<case-id>``),
-so the mock upstream needs no request matching: the path carries the case.
+Case ids map into provider base URLs (``http://127.0.0.1:3999/<case-id>``).
+Providers may also configure additional endpoints and per-model wire bindings.
+When one case needs different upstream responses (for example a main OpenAI
+endpoint beside an attached Gemini endpoint), ``upstream_routes`` selects a
+response by exact request path or endpoint path prefix before falling back to
+the legacy case-wide response fields.
 """
 
 from __future__ import annotations
@@ -63,23 +67,67 @@ class ProviderCfg:
     base_url: str
     protocol: str = "openai"
     models: list[str] = field(default_factory=lambda: ["m-golden"])
+    wire: str | None = None
+    url_mode: str = "base"
+    endpoints: dict[str, dict] = field(default_factory=dict)
+    model_wires: dict[str, str] = field(default_factory=dict)
+    api_key: str = ""
 
     def to_config(self, api_key: str = "") -> dict:
-        return {
+        config = {
             "id": self.id,
             "name": self.id,
             "api_base_url": self.base_url,
             "protocol": self.protocol,
             "models": list(self.models),
-            "api_key": api_key,
+            "api_key": api_key or self.api_key,
         }
+        if self.wire is not None:
+            config["type"] = self.wire
+        if self.url_mode != "base":
+            config["urlMode"] = self.url_mode
+        if self.endpoints:
+            config["endpoints"] = self.endpoints
+        if self.model_wires:
+            config["modelWires"] = self.model_wires
+        return config
+
+
+@dataclass(frozen=True)
+class MockResponse:
+    """One scripted upstream reply selected by ``Case.upstream_routes``."""
+
+    status: int = 200
+    json: dict | None = None
+    sse: list[str] | None = None
+    delay_s: float = 0.0
+    truncate_after_lines: int | None = None
+
+
+@dataclass(frozen=True)
+class MockRoute:
+    """Route a request to a response by exact path or endpoint path prefix.
+
+    Exactly one of ``path`` / ``path_prefix`` must be set. Exact paths win over
+    prefixes; among prefixes the longest match wins, independently of catalogue
+    order. ``path_prefix`` represents one configured upstream endpoint while
+    ``path`` is useful for protocol actions such as Gemini generateContent.
+    """
+
+    path: str | None = None
+    path_prefix: str | None = None
+    response: MockResponse = field(default_factory=MockResponse)
+
+    def __post_init__(self) -> None:
+        if (self.path is None) == (self.path_prefix is None):
+            raise ValueError("MockRoute requires exactly one of path or path_prefix")
 
 
 @dataclass
 class Case:
     id: str
     description: str
-    client_protocol: str  # openai | anthropic | gemini | gemini_stream | openai_responses | openai_embeddings
+    client_protocol: str  # openai | anthropic | gemini | gemini_stream | openai_responses | openai_embeddings | openai_decisions | systemone
     request: dict
     providers: list[ProviderCfg]
     api_keys: list[dict] | None = None  # None/[] → seed_config 种入黄金默认密钥(auth_headers 携带它)
@@ -104,6 +152,18 @@ class Case:
     # golden snapshots pin the OUTBOUND (converted) shape (thinking matrix,
     # 2026-10-14). Non-stream only.
     upstream_reflect: list[str] | None = None
+    # 同一 case 的多个端点可按精确 path / 端点 path_prefix 返回不同响应。
+    # 未命中时继续使用上面的 case 级字段，旧 case 行为不变。
+    upstream_routes: list[MockRoute] = field(default_factory=list)
+    # 默认只记录既有语义头；认证用例可显式加入 authorization/x-api-key 等。
+    # 值均为固定的 golden 测试密钥，不使用真实凭据。
+    upstream_capture_headers: tuple[str, ...] = ("anthropic-version", "accept")
+    # 采集前的独立断言：防止把「选错端点 / 认证家族错误 / 转换失败」直接录成 golden。
+    expected_status: int | None = None
+    expected_response_contains: list[str] = field(default_factory=list)
+    expected_upstream_paths: list[str] | None = None
+    expected_upstream_headers: list[dict[str, str]] = field(default_factory=list)
+    forbidden_upstream_headers: tuple[str, ...] = ()
     extra_volatile_keys: list[str] = field(default_factory=list)
 
     @property
@@ -127,6 +187,8 @@ class Case:
             "gemini": f"/v1beta/models/{self.request.get('model', 'm-golden')}:generateContent",
             "gemini_stream": f"/v1beta/models/{self.request.get('model', 'm-golden')}:streamGenerateContent",
             "gemini_interactions": "/v1/interactions",
+            "openai_decisions": "/v1/decisions",
+            "systemone": "/v1/systemone",
         }[self.client_protocol]
 
 
@@ -201,6 +263,19 @@ def _openai_ok_chat() -> dict:
         "model": "m-golden",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": "hello from upstream"}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 3, "completion_tokens": 5, "total_tokens": 8},
+    }
+
+
+def _gemini_ok_generate_content(text: str = "hello from gemini") -> dict:
+    return {
+        "candidates": [
+            {
+                "content": {"role": "model", "parts": [{"text": text}]},
+                "finishReason": "STOP",
+            }
+        ],
+        "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 5, "totalTokenCount": 8},
+        "modelVersion": "m-golden",
     }
 
 
@@ -353,6 +428,87 @@ ALL_CASES: list[Case] = [
         upstream_json=_openai_ok_chat(),
     ),
     Case(
+        id="gemini-client-attached-gemini-endpoint",
+        description="Gemini client uses an attached v1beta Gemini endpoint instead of the OpenAI main endpoint.",
+        client_protocol="gemini",
+        request=_gemini_request(),
+        providers=[
+            ProviderCfg(
+                id="prov-gemini-client-attached-gemini-endpoint",
+                base_url=_mock_base("gemini-client-attached-gemini-endpoint", "-main"),
+                protocol="openai",
+                wire="openai_chat_completions",
+                endpoints={
+                    "gemini_generate_content": {
+                        "api_base_url": _mock_base("gemini-client-attached-gemini-endpoint", "-gemini") + "/v1beta",
+                        "urlMode": "base",
+                        "models": ["m-golden"],
+                    }
+                },
+                api_key="sk-upstream-golden",
+            )
+        ],
+        upstream_routes=[
+            MockRoute(
+                path="/gemini-client-attached-gemini-endpoint-main/v1/chat/completions",
+                response=MockResponse(json=_openai_ok_chat()),
+            ),
+            MockRoute(
+                path="/gemini-client-attached-gemini-endpoint-gemini/v1beta/models/m-golden:generateContent",
+                response=MockResponse(json=_gemini_ok_generate_content()),
+            ),
+        ],
+        expected_status=200,
+        expected_response_contains=["hello from gemini"],
+        upstream_capture_headers=("accept", "x-goog-api-key"),
+        expected_upstream_paths=[
+            "/gemini-client-attached-gemini-endpoint-gemini/v1beta/models/m-golden:generateContent"
+        ],
+        expected_upstream_headers=[{"x-goog-api-key": "sk-upstream-golden"}],
+        forbidden_upstream_headers=("authorization", "x-api-key"),
+    ),
+    Case(
+        id="openai-client-bound-gemini-endpoint",
+        description="OpenAI client bound to the attached Gemini wire is converted and sent to its v1beta generateContent endpoint.",
+        client_protocol="openai",
+        request=_openai_request(),
+        providers=[
+            ProviderCfg(
+                id="prov-openai-client-bound-gemini-endpoint",
+                base_url=_mock_base("openai-client-bound-gemini-endpoint", "-main"),
+                protocol="openai",
+                wire="openai_chat_completions",
+                endpoints={
+                    "gemini_generate_content": {
+                        "api_base_url": _mock_base("openai-client-bound-gemini-endpoint", "-gemini") + "/v1beta",
+                        "urlMode": "base",
+                        "models": ["m-golden"],
+                    }
+                },
+                model_wires={"m-golden": "gemini_generate_content"},
+                api_key="sk-upstream-golden",
+            )
+        ],
+        upstream_routes=[
+            MockRoute(
+                path="/openai-client-bound-gemini-endpoint-main/v1/chat/completions",
+                response=MockResponse(json=_openai_ok_chat()),
+            ),
+            MockRoute(
+                path="/openai-client-bound-gemini-endpoint-gemini/v1beta/models/m-golden:generateContent",
+                response=MockResponse(json=_gemini_ok_generate_content("bound gemini response")),
+            ),
+        ],
+        expected_status=200,
+        expected_response_contains=["bound gemini response"],
+        upstream_capture_headers=("accept", "x-goog-api-key"),
+        expected_upstream_paths=[
+            "/openai-client-bound-gemini-endpoint-gemini/v1beta/models/m-golden:generateContent"
+        ],
+        expected_upstream_headers=[{"x-goog-api-key": "sk-upstream-golden"}],
+        forbidden_upstream_headers=("authorization", "x-api-key"),
+    ),
+    Case(
         id="gemini-native-stream",
         description="Gemini client → Gemini upstream, streaming pass-through (fixture: gemini_stream_generate_content).",
         client_protocol="gemini_stream",
@@ -377,6 +533,54 @@ ALL_CASES: list[Case] = [
             ],
             "usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 3, "totalTokenCount": 5},
         },
+    ),
+    Case(
+        id="decisions-anthropic-main-openai-auth",
+        description="Decision endpoint on an Anthropic-main provider still uses OpenAI Bearer authentication.",
+        client_protocol="openai_decisions",
+        request={
+            "model": "m-golden",
+            "input": "ping",
+            "questions": [{"name": "ok", "type": "predicate"}],
+        },
+        providers=[
+            ProviderCfg(
+                id="prov-decisions-anthropic-main-openai-auth",
+                base_url=_mock_base("decisions-anthropic-main-openai-auth", "-main"),
+                protocol="anthropic",
+                wire="anthropic_messages",
+                endpoints={
+                    "openai_decisions": {
+                        "api_base_url": _mock_base("decisions-anthropic-main-openai-auth", "-decisions"),
+                        "urlMode": "base",
+                        "models": ["m-golden"],
+                    }
+                },
+                api_key="sk-upstream-golden",
+            )
+        ],
+        upstream_routes=[
+            MockRoute(
+                path="/decisions-anthropic-main-openai-auth-main/v1/messages",
+                response=MockResponse(json=_anthropic_ok_messages()),
+            ),
+            MockRoute(
+                path="/decisions-anthropic-main-openai-auth-decisions/v1/decisions",
+                response=MockResponse(json={
+                    "model": "m-golden",
+                    "answers": [{"type": "predicate", "probability": 0.9}],
+                    "usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4},
+                }),
+            ),
+        ],
+        expected_status=200,
+        expected_response_contains=["0.9"],
+        upstream_capture_headers=("accept", "authorization", "x-api-key", "anthropic-version"),
+        expected_upstream_paths=[
+            "/decisions-anthropic-main-openai-auth-decisions/v1/decisions"
+        ],
+        expected_upstream_headers=[{"authorization": "Bearer sk-upstream-golden"}],
+        forbidden_upstream_headers=("x-api-key", "anthropic-version"),
     ),
     # --- upstream error paths (envelope rewrite into client protocol) ---
     _err_case("upstream-401", 401, "bad upstream key"),
@@ -523,8 +727,11 @@ SPEC_REFS: dict[str, str] = {
     "openai-client-anthropic-upstream": "20261012_01 §1.2 请求侧 · openai × anthropic",
     # --- gemini ---
     "gemini-client-openai-upstream": "20261012_01 §1.2 请求侧 · gemini × openai",
+    "gemini-client-attached-gemini-endpoint": "20261202_01 §6.2/§13.2 · Gemini 客户端 → 附加 Gemini 端点",
+    "openai-client-bound-gemini-endpoint": "20261202_01 §6.2/§13.2 · modelWires 绑定 Gemini 跨协议请求",
     "gemini-native-stream": "20261012_01 §1.4 流式 relay · gemini × gemini",
     "gemini-interactions-basic": "20261012_01 §1.2 请求侧 · gemini_interactions × gemini",
+    "decisions-anthropic-main-openai-auth": "20261202_01 D17/§7.1/§13.2 · 非 OpenAI 主协议的决策 OpenAI 认证",
     # --- reasoning / thinking ---
     "thinking-openai-to-anthropic": "20261012_01 §3.2 reasoning / thinking · openai → anthropic thinking 映射",
     "thinking-gemini3-thinking-level": "20261012_01 §3.2 reasoning / thinking · gemini thinkingLevel 分代",

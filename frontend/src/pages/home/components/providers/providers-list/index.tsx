@@ -13,7 +13,7 @@ import {
   ProviderClientFingerprintOverride, ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
   ProxyUpstreamConfig, globalProxySummary,
   providerMatchesQuery, providerModelInputTypes, providerProxyOverride, providerProxySummary,
-  providerProtocolOptions, resolvedProxyIconMode, toProviderProtocol, useAppText,
+  configuredProviderChatWires, resolvedProxyIconMode, useAppText,
 } from "../../../shared/index";
 import { ProviderDetailPanel } from "../provider-detail-panel";
 import { ModelFormDialog, createDefaultModelFields, type ModelFormFields } from "../provider-model-form";
@@ -43,9 +43,10 @@ export function ProvidersView({
   setProviderHeaders,
   setProviderUrlMode,
   setProviderEndpoints,
+  setProviderEndpointModels,
   setProviderDefaultEndpoint,
   setProviderEnabled, setProviderFixedKey, migrateProviderLegacyKey, setProviderAccounts,
-  setProviderProtocol, setProviderProxy, setProviderName, updateModel,
+  setProviderProxy, setProviderName, updateModel,
   onOpenProxySettings, proxyPresets, proxyUpstream, usdCnyRate,
   modelGroups, modelGroupDraft, modelGroupError,
   openEditModelGroup, updateModelGroupDraft, updateModelGroupTarget, addModelGroupTarget,
@@ -74,6 +75,11 @@ export function ProvidersView({
     providerIndex: number,
     endpoints: GatewayProviderConfig["endpoints"]
   ) => void;
+  setProviderEndpointModels: (
+    providerIndex: number,
+    wire: import("@/contracts/app").ProviderEndpointProtocol,
+    models: string[] | undefined
+  ) => void;
   setProviderDefaultEndpoint: (
     providerIndex: number,
     wire: GatewayProviderProtocol
@@ -92,7 +98,6 @@ export function ProvidersView({
   migrateProviderLegacyKey: (providerIndex: number) => void;
   setProviderAccounts: (providerIndex: number, accounts: ProviderCredentialConfig[]) => void;
   setProviderName: (providerIndex: number, name: string) => void;
-  setProviderProtocol: (providerIndex: number, protocol: GatewayProviderProtocol) => void;
   /** 20260906_01 §4.9b:供应商级网络代理(undefined = 跟随全局默认)。 */
   setProviderProxy: (providerIndex: number, proxy: ProviderProxyOverride | undefined) => void;
   /** 20260906_01 验收 #5:预设列表为空时跳转设置页代理分区。 */
@@ -241,15 +246,10 @@ export function ProvidersView({
 
   const selected = selectedProvider !== undefined ? providers[selectedProvider] : undefined;
   const groupDeleteItem = modelGroups.find((group) => group.id === groupDeleteId);
-  const configuredWires = useMemo(() => {
-    const provider = selected?.provider;
-    const defaultWire = toProviderProtocol(provider?.type) ?? "openai_chat_completions";
-    const wires = Array.from(new Set([
-      defaultWire,
-      ...(Object.keys(provider?.endpoints ?? {}) as GatewayProviderProtocol[])
-    ]));
-    return wires.filter((wire) => providerProtocolOptions.some((option) => option.value === wire));
-  }, [selected?.provider]);
+  const configuredWires = useMemo(
+    () => configuredProviderChatWires(selected?.provider),
+    [selected?.provider]
+  );
 
   const [editTarget, setEditTarget] = useState<{
     apiFormat?: GatewayProviderProtocol;
@@ -541,6 +541,7 @@ export function ProvidersView({
                 setProviderBaseUrl={setProviderBaseUrl}
                 setProviderUrlMode={setProviderUrlMode}
                 setProviderEndpoints={setProviderEndpoints}
+                setProviderEndpointModels={setProviderEndpointModels}
                 setProviderDefaultEndpoint={setProviderDefaultEndpoint}
                 setProviderClientFingerprint={setProviderClientFingerprint}
                 setProviderHeaders={setProviderHeaders}
@@ -549,7 +550,6 @@ export function ProvidersView({
                 setProviderName={setProviderName}
                 setProviderFixedKey={setProviderFixedKey}
                 migrateProviderLegacyKey={migrateProviderLegacyKey}
-                setProviderProtocol={setProviderProtocol}
                 setProviderProxy={setProviderProxy}
                 setProviderAccounts={setProviderAccounts}
                 proxyPresets={proxyPresets}

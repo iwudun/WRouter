@@ -1,0 +1,18 @@
+{
+  "method": "POST",
+  "path": "/v1beta/models/prov-gemini-client-attached-gemini-endpoint/m-golden:generateContent",
+  "headers": {},
+  "body": {
+    "model": "prov-gemini-client-attached-gemini-endpoint/m-golden",
+    "contents": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Say hi"
+          }
+        ]
+      }
+    ]
+  }
+}

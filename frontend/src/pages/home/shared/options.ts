@@ -17,6 +17,7 @@ import type {
   NavigationId,
   QuotaWindowPreset
 } from "./types";
+import { chatWireOrder, providerEndpointDescriptor } from "./provider-endpoints";
 
 // 时间范围预设:今天 / 7 天 / 30 天 / 全部。
 // 「自定义」不是预设 —— 它是一枚带日历图标的独立段(见 usage-stats-range.tsx),
@@ -28,11 +29,11 @@ export const usageRangeOptions: Array<{ label: string; value: UsageStatsRange }>
   { label: "All", value: "all" }
 ];
 
-export const providerProtocolOptions: Array<{ label: string; value: GatewayProviderProtocol }> = [
-  { label: "Chat Completions (/chat/completions)", value: "openai_chat_completions" },
-  { label: "Anthropic Messages (/v1/messages)", value: "anthropic_messages" },
-  { label: "Responses (/responses)", value: "openai_responses" }
-];
+export const providerProtocolOptions: Array<{ label: string; value: GatewayProviderProtocol }> =
+  chatWireOrder.map((wire) => ({
+    label: `${providerEndpointDescriptor(wire).label} (${providerEndpointDescriptor(wire).pathHint})`,
+    value: wire
+  }));
 
 export const apiKeyExpirationOptions: Array<{ label: string; value: ApiKeyExpirationPreset }> = [
   { label: "Never", value: "never" },

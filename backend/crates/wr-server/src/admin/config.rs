@@ -143,9 +143,7 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
         "exportData" => Ok(export_value(state)),
         // 20261102_01 P6:服务控制三件套(暂停 / 恢复 / 退出服务)。
         "getRuntimeControl" => Ok(super::service_control::svc_runtime_control(state)),
-        "setGatewayEnabled" => {
-            super::service_control::svc_set_gateway_enabled(state, args)
-        }
+        "setGatewayEnabled" => super::service_control::svc_set_gateway_enabled(state, args),
         "stopService" => super::service_control::svc_stop_service(state),
         "getUsageStats" => usage::svc_usage_stats(&state.store, args).await,
         "checkProviderConnectivity" => {
@@ -475,15 +473,17 @@ pub fn validate_model_prices_raw(prices: Option<&Value>, label: &str) -> Result<
 ///
 /// `preset` 模式要求:①presetId 必须命中内置指纹表(未知 id 拒绝 ——
 /// 防手改/版本更迭后静默归 off);②预设声明的 compatibleProtocols 必须覆盖
-/// 该 provider 的有效上游线格式(防「Claude Code 预设打到 openai 上游」
-/// 凭空制造 400)。前端下拉禁选是主防线,这里是后端闸门。
+/// 该 provider 的主端点及所有已配置聊天端点的有效上游线格式(防「Claude Code
+/// 预设打到 openai 上游」凭空制造 400)。决策端点固定按 OpenAI 家族校验。
+/// 前端下拉禁选是主防线,这里是后端闸门。
 pub fn validate_client_fingerprint_raw(
     raw: &serde_json::Map<String, Value>,
     label: &str,
 ) -> Result<(), String> {
     use wr_domain::provider::{ClientFingerprintMode, ClientFingerprintOverride};
     let Some(fingerprint) = ClientFingerprintOverride::from_value(
-        raw.get("clientFingerprint").or_else(|| raw.get("client_fingerprint")),
+        raw.get("clientFingerprint")
+            .or_else(|| raw.get("client_fingerprint")),
     ) else {
         return Ok(());
     };
@@ -496,13 +496,32 @@ pub fn validate_client_fingerprint_raw(
             "{label}: unknown client fingerprint preset '{preset_id}'"
         ));
     };
-    let wire = wr_domain::provider::Provider::from_raw(raw)
+    let provider = wr_domain::provider::Provider::from_raw(raw).ok();
+    let main_wire = provider
+        .as_ref()
         .map(|provider| provider.effective_wire_protocol().to_owned())
         .unwrap_or_default();
-    if !preset.compatible_with(&wire) {
-        return Err(format!(
-            "{label}: client fingerprint preset '{preset_id}' does not support upstream wire format '{wire}'"
-        ));
+    let mut wires = vec![(label.to_owned(), main_wire)];
+    if let Some(endpoints) = raw.get("endpoints").and_then(Value::as_object) {
+        for (key, _) in endpoints {
+            // 兼容值沿用 preset 的线格式值域:OpenAI Chat = openai;
+            // 两种决策端点均按 OpenAI 家族校验。
+            let wire = match key.as_str() {
+                "openai_chat_completions" | "openai_decisions" | "systemone" => "openai",
+                "openai_responses" => "openai_responses",
+                "anthropic_messages" => "anthropic",
+                "gemini_generate_content" => "gemini",
+                _ => continue, // 未知端点由 Provider::from_raw 的统一校验拒绝。
+            };
+            wires.push((format!("{label}.endpoints.{key}"), wire.to_owned()));
+        }
+    }
+    for (wire_label, wire) in wires {
+        if !preset.compatible_with(&wire) {
+            return Err(format!(
+                "{wire_label}: client fingerprint preset '{preset_id}' does not support upstream wire format '{wire}'"
+            ));
+        }
     }
     Ok(())
 }
@@ -630,4 +649,58 @@ pub async fn rest_import_config(
         return plain_500();
     }
     Json(serde_json::json!({"ok": true, "config": config.to_dict(false)})).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_client_fingerprint_raw;
+    use serde_json::json;
+
+    #[test]
+    fn fingerprint_preset_checks_all_chat_endpoint_families() {
+        let mut raw = json!({
+            "id": "p", "api_base_url": "https://x.example/v1", "protocol": "openai",
+            "clientFingerprint": {"mode": "preset", "presetId": "zcode"},
+            "endpoints": {
+                "gemini_generate_content": {"api_base_url": "https://g.example/v1beta", "urlMode": "base"},
+            },
+        }).as_object().unwrap().clone();
+        let error = validate_client_fingerprint_raw(&raw, "providers[0]").unwrap_err();
+        assert!(
+            error.contains("endpoints.gemini_generate_content"),
+            "{error}"
+        );
+        assert!(error.contains("'gemini'"), "{error}");
+        raw.remove("endpoints");
+        assert!(validate_client_fingerprint_raw(&raw, "providers[0]").is_ok());
+    }
+
+    #[test]
+    fn fingerprint_preset_checks_decision_endpoints_as_openai() {
+        let raw = json!({
+            "id": "p", "api_base_url": "https://x.example/v1", "protocol": "openai",
+            "clientFingerprint": {"mode": "preset", "presetId": "zcode"},
+            "endpoints": {
+                "openai_decisions": {"api_base_url": "https://d.example", "urlMode": "base"},
+                "systemone": {"api_base_url": "https://s.example/full", "urlMode": "full"},
+            },
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        assert!(validate_client_fingerprint_raw(&raw, "providers[0]").is_ok());
+        let raw = json!({
+            "id": "p", "api_base_url": "https://x.example", "protocol": "anthropic",
+            "clientFingerprint": {"mode": "preset", "presetId": "claude-code"},
+            "endpoints": {
+                "openai_decisions": {"api_base_url": "https://d.example", "urlMode": "base"},
+            },
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        let error = validate_client_fingerprint_raw(&raw, "providers[0]").unwrap_err();
+        assert!(error.contains("endpoints.openai_decisions"), "{error}");
+        assert!(error.contains("'openai'"), "{error}");
+    }
 }

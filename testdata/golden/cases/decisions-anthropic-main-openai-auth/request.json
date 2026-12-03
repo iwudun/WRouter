@@ -1,0 +1,15 @@
+{
+  "method": "POST",
+  "path": "/v1/decisions",
+  "headers": {},
+  "body": {
+    "model": "prov-decisions-anthropic-main-openai-auth/m-golden",
+    "input": "ping",
+    "questions": [
+      {
+        "name": "ok",
+        "type": "predicate"
+      }
+    ]
+  }
+}

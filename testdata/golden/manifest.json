@@ -307,7 +307,49 @@
       "upstream_request_count": 1,
       "extra_volatile_keys": [],
       "captured_at": "2026-12-01T10:47:21"
+    },
+    {
+      "case_id": "gemini-client-attached-gemini-endpoint",
+      "description": "Gemini client uses an attached v1beta Gemini endpoint instead of the OpenAI main endpoint.",
+      "spec_ref": "20261202_01 §6.2/§13.2 · Gemini 客户端 → 附加 Gemini 端点",
+      "client_protocol": "gemini",
+      "stream": false,
+      "captured_status": 200,
+      "captured_content_type": "application/json",
+      "response_kind": "json",
+      "event_count": null,
+      "upstream_request_count": 1,
+      "extra_volatile_keys": [],
+      "captured_at": "2026-12-03T11:28:06"
+    },
+    {
+      "case_id": "openai-client-bound-gemini-endpoint",
+      "description": "OpenAI client bound to the attached Gemini wire is converted and sent to its v1beta generateContent endpoint.",
+      "spec_ref": "20261202_01 §6.2/§13.2 · modelWires 绑定 Gemini 跨协议请求",
+      "client_protocol": "openai",
+      "stream": false,
+      "captured_status": 200,
+      "captured_content_type": "application/json",
+      "response_kind": "json",
+      "event_count": null,
+      "upstream_request_count": 1,
+      "extra_volatile_keys": [],
+      "captured_at": "2026-12-03T11:28:08"
+    },
+    {
+      "case_id": "decisions-anthropic-main-openai-auth",
+      "description": "Decision endpoint on an Anthropic-main provider still uses OpenAI Bearer authentication.",
+      "spec_ref": "20261202_01 D17/§7.1/§13.2 · 非 OpenAI 主协议的决策 OpenAI 认证",
+      "client_protocol": "openai_decisions",
+      "stream": false,
+      "captured_status": 200,
+      "captured_content_type": "application/json",
+      "response_kind": "json",
+      "event_count": null,
+      "upstream_request_count": 1,
+      "extra_volatile_keys": [],
+      "captured_at": "2026-12-03T11:28:10"
     }
   ],
-  "ok_count": 22
+  "ok_count": 25
 }

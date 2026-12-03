@@ -171,11 +171,6 @@ fn list_auth_headers_by_shape() {
             ("anthropic-version", "2023-06-01".to_owned())
         ]
     );
-    // Gemini:x-goog-api-key。
-    assert_eq!(
-        ListAuth::Gemini.headers("sk"),
-        vec![("x-goog-api-key", "sk".to_owned())]
-    );
 }
 
 #[test]
@@ -213,7 +208,7 @@ fn responses_probe_body_forces_non_stream() {
 }
 
 #[test]
-fn gemini_format_short_circuits() {
+fn gemini_requires_a_key_before_probing() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let value = runtime.block_on(probe_model_protocol(
         "https://x.example",
@@ -225,11 +220,68 @@ fn gemini_format_short_circuits() {
         None,
     ));
     assert_eq!(value["ok"], Value::Bool(false));
-    assert_eq!(
-        value["message"],
-        "This API format does not support real chat probing."
-    );
+    assert_eq!(value["message"], "No API key available.");
     runtime.shutdown_background();
+}
+
+#[test]
+fn gemini_body_usage_and_decision_answer_shapes() {
+    let body = probe_body("gemini", "m");
+    assert_eq!(body["contents"][0]["parts"][0]["text"], PROBE_PROMPT);
+    assert_eq!(
+        body["generationConfig"]["maxOutputTokens"],
+        PROBE_MAX_TOKENS
+    );
+    assert!(body.get("model").is_none());
+    let gemini = json!({"usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 3}});
+    assert_eq!(
+        response_usage(&gemini),
+        json!({"prompt_tokens": 2, "completion_tokens": 3})
+    );
+    assert_eq!(
+        response_model_echo_for("gemini", &json!({"modelVersion": "m2"})),
+        "m2"
+    );
+    assert_eq!(
+        normalize_detection_base("https://x.example/v1beta/models/m:generateContent"),
+        "https://x.example/v1beta"
+    );
+    assert!(
+        decision_answer_valid(
+            "openai_decisions",
+            &json!({
+                "answers": [{"type": "predicate", "probability": 0.5}]
+            })
+        )
+        .is_ok()
+    );
+    assert!(
+        decision_answer_valid(
+            "openai_decisions",
+            &json!({
+                "answers": [{"type": "predicate"}]
+            })
+        )
+        .is_err()
+    );
+    assert!(
+        decision_answer_valid(
+            "systemone",
+            &json!({
+                "answers": {"ok": {"type": "noul", "noul": 1}}
+            })
+        )
+        .is_ok()
+    );
+    assert!(
+        decision_answer_valid(
+            "systemone",
+            &json!({
+                "answers": {"ok": {"type": "predicate", "probability": 0.5}}
+            })
+        )
+        .is_err()
+    );
 }
 
 // ---- 20260906_01 B5:探针的供应商级代理覆盖 --------------------------

@@ -1,0 +1,20 @@
+{
+  "id": "chatcmpl_wrouter",
+  "object": "chat.completion",
+  "model": "m-golden",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "bound gemini response"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 3,
+    "completion_tokens": 5,
+    "total_tokens": 8
+  }
+}

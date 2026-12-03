@@ -1,7 +1,7 @@
 //! P4:决策域入口、直发与兄弟互译。
 
 use super::*;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{header, method, path};
 
 #[tokio::test]
 async fn decisions_direct_passthrough() {
@@ -53,6 +53,83 @@ async fn decisions_direct_passthrough() {
     assert_eq!(status, StatusCode::OK, "{text}");
     assert!(text.contains("0.9"), "{text}");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+async fn wait_decision_log(dir: &std::path::Path) -> Value {
+    use wr_app::ports::RequestLogStore as _;
+    let store = wr_infra::sqlite::SqliteStore::open(dir).await.unwrap();
+    let mut row = None;
+    for _ in 0..60 {
+        if let Some(found) = store
+            .list_request_logs(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+        {
+            row = Some(found);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let row = row.expect("决策请求日志必须落库");
+    store.close().await;
+    row
+}
+
+#[tokio::test]
+async fn decision_endpoint_uses_openai_auth_and_logs_endpoint_identity() {
+    for protocol in ["anthropic", "gemini"] {
+        let upstream = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/decisions"))
+            .and(header("authorization", "Bearer decision-key"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "model": "m-test",
+                "answers": [{"type": "predicate", "probability": 0.9}],
+                "usage": {"input_tokens": 1, "output_tokens": 0, "total_tokens": 1}
+            })))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let tag = format!("decision-auth-{protocol}");
+        let (app, dir) = build_app(
+            &tag,
+            json!([provider_entry(
+                "https://main.invalid/v1",
+                json!({
+                    "protocol": protocol,
+                    "api_key": "decision-key",
+                    "endpoints": {
+                        "openai_decisions": {
+                            "api_base_url": upstream.uri(),
+                            "urlMode": "base"
+                        }
+                    }
+                })
+            )]),
+            json!([]),
+        )
+        .await;
+        let (status, body, _) = send_json(
+            app,
+            "/v1/decisions",
+            json!({
+                "model": "prov-test/m-test",
+                "input": "ping",
+                "questions": [{"name": "q", "type": "predicate"}]
+            }),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let row = wait_decision_log(&dir).await;
+        assert_eq!(
+            row["provider_endpoint"],
+            json!({"source": "attached", "key": "openai_decisions", "wire": "openai_decisions"})
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[tokio::test]

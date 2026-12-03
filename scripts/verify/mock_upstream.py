@@ -30,7 +30,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from cases import ALL_CASES, Case
+from cases import ALL_CASES, Case, MockResponse, MockRoute
 
 app = FastAPI(title="WRouter golden mock upstream")
 
@@ -38,18 +38,24 @@ app = FastAPI(title="WRouter golden mock upstream")
 # 同一 case 的多个上游(base_url 带 -a/-b 后缀)按序记录,回放时逐条比对。
 _UPSTREAM_LOG: dict[str, list[dict]] = {}
 
-# 只记录**语义头**(不含凭据、request id、UA 等易变或敏感字段)。
-# anthropic-version 是 Anthropic 上游的硬性要求,mock 不校验头 → 只能靠这里钉住。
+# 默认只记录既有语义头(不含凭据、request id、UA 等易变或敏感字段)。
+# 认证回归用例通过 Case.upstream_capture_headers 显式加入固定测试凭据头。
 _SEMANTIC_HEADERS = ("anthropic-version", "accept")
 
 
-def _record(case_id: str, upstream: str, request: Request, raw: bytes) -> None:
+def _record(
+    case_id: str,
+    upstream: str,
+    request: Request,
+    raw: bytes,
+    capture_headers: tuple[str, ...] = _SEMANTIC_HEADERS,
+) -> None:
     entry: dict = {
         "method": request.method,
         "upstream": upstream,
         "path": request.url.path,
         "content_type": request.headers.get("content-type"),
-        "headers": {name: request.headers[name] for name in _SEMANTIC_HEADERS if name in request.headers},
+        "headers": {name: request.headers[name] for name in capture_headers if name in request.headers},
         "body_bytes": len(raw),
         "body_sha256": hashlib.sha256(raw).hexdigest(),
     }
@@ -105,17 +111,44 @@ def _status_for(case: Case, prefix: str) -> int:
     return case.upstream_status
 
 
+def _route_for(case: Case, path: str) -> MockRoute | None:
+    """Exact path first, then the longest endpoint path prefix.
+
+    Keeping this deterministic prevents a broad main-endpoint route from
+    stealing a more specific Gemini action path merely because of list order.
+    """
+    for route in case.upstream_routes:
+        if route.path == path:
+            return route
+    prefixes = [route for route in case.upstream_routes if route.path_prefix and path.startswith(route.path_prefix)]
+    return max(prefixes, key=lambda route: len(route.path_prefix or ""), default=None)
+
+
+def _response_for(case: Case, prefix: str, path: str) -> tuple[MockResponse, bool]:
+    route = _route_for(case, path)
+    if route is not None:
+        return route.response, False
+    return MockResponse(
+        status=_status_for(case, prefix),
+        json=case.upstream_json,
+        sse=case.upstream_sse,
+        delay_s=case.upstream_delay_s,
+        truncate_after_lines=case.upstream_truncate_after_lines,
+    ), True
+
+
 @app.post("/{prefix}/{rest:path}")
 async def upstream(prefix: str, rest: str, request: Request) -> Response:
     case = _case_for(prefix)
     raw = await request.body()
-    _record(case.id, prefix, request, raw)
+    _record(case.id, prefix, request, raw, case.upstream_capture_headers)
     body = _safe_json(raw)
-    status = _status_for(case, prefix)
-    if case.upstream_delay_s:
-        await asyncio.sleep(case.upstream_delay_s)
+    path = request.url.path
+    reply, legacy = _response_for(case, prefix, path)
+    if reply.delay_s:
+        await asyncio.sleep(reply.delay_s)
 
-    if case.upstream_reflect is not None:
+    if legacy and case.upstream_reflect is not None:
         picked = {key: body.get(key) for key in case.upstream_reflect}
         text = json.dumps({"reflected": picked}, sort_keys=True, ensure_ascii=False)
         protocol = case.providers[0].protocol
@@ -142,16 +175,16 @@ async def upstream(prefix: str, rest: str, request: Request) -> Response:
             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         })
 
-    if status != 200 or case.upstream_json is not None:
-        return JSONResponse(case.upstream_json or {"error": {"message": "mock error"}}, status_code=status)
+    if reply.status != 200 or reply.json is not None:
+        return JSONResponse(reply.json or {"error": {"message": "mock error"}}, status_code=reply.status)
 
     body_is_stream = bool(body.get("stream")) or ":streamGenerateContent" in rest
-    if case.upstream_sse is not None and body_is_stream:
-        lines = case.upstream_sse
-        if case.upstream_truncate_after_lines is not None:
-            lines = lines[: case.upstream_truncate_after_lines]
+    if reply.sse is not None and body_is_stream:
+        lines = reply.sse
+        if reply.truncate_after_lines is not None:
+            lines = lines[: reply.truncate_after_lines]
 
-        async def sse() -> StreamingResponse:
+        async def sse():
             for line in lines:
                 yield line + "\n\n"
                 await asyncio.sleep(0)

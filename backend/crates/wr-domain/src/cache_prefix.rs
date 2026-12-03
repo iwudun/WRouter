@@ -34,6 +34,11 @@ pub fn body_has_cache_control(value: &Value) -> bool {
 /// 无 `messages` 数组、或 messages 中任何 content block 都不带
 /// `cache_control` → None(无断点即无稳定前缀,不做钉扎)。
 pub fn prefix_pin_key(body: &Value) -> Option<String> {
+    prefix_pin_key_for_client(body, "")
+}
+
+/// 带客户端线格式的前缀钉扎键；相同前缀在不同客户端协议下不复用。
+pub fn prefix_pin_key_for_client(body: &Value, client_wire: &str) -> Option<String> {
     let messages = body.get("messages")?.as_array()?;
     // 递归定位最后一个携带 cache_control 的消息(整条消息任意深度均算,
     // 覆盖 content block / tool_result 内层块等 Anthropic 形态)。
@@ -42,10 +47,14 @@ pub fn prefix_pin_key(body: &Value) -> Option<String> {
         .rposition(|message| body_has_cache_control(message))?;
     let mut prefix = serde_json::Map::new();
     prefix.insert(
+        "client_wire".to_owned(),
+        Value::String(client_wire.to_owned()),
+    );
+    prefix.insert(
         "messages".to_owned(),
         Value::Array(messages[..=last_breakpoint].to_vec()),
     );
-// tools 恒参与键(工具集变化必须 miss;缺省则不带)。
+    // tools 恒参与键(工具集变化必须 miss;缺省则不带)。
     if let Some(tools) = body.get("tools") {
         prefix.insert("tools".to_owned(), tools.clone());
     }
@@ -137,6 +146,15 @@ mod tests {
         let with_tail = prefix_pin_key(&body).unwrap();
         body["messages"][2]["content"] = json!("changed after breakpoint");
         assert_eq!(with_tail, prefix_pin_key(&body).unwrap());
+    }
+
+    #[test]
+    fn client_wire_participates_in_key() {
+        let body = body_with_breakpoint_at(0);
+        assert_ne!(
+            prefix_pin_key_for_client(&body, "openai"),
+            prefix_pin_key_for_client(&body, "anthropic")
+        );
     }
 
     #[test]

@@ -72,7 +72,7 @@ use super::response_cache;
 use super::savings::{ResolvedSavings, resolve_savings};
 use super::session_affinity::{self, AffinityEntry, PrefixPinEntry};
 use super::{ConfigSnapshot, GatewayDeps};
-use wr_domain::cache_prefix::prefix_pin_key;
+use wr_domain::cache_prefix::prefix_pin_key_for_client;
 
 /// 指纹层 query(20261016_03 §3.4;实现下沉在 domain
 /// `client_fingerprint::resolve_fingerprint_query`,转发与实探共用)。
@@ -182,7 +182,10 @@ impl AttemptRecord {
             map.insert("upstream_response".to_owned(), json!(response));
         }
         if let Some(headers) = &self.upstream_headers {
-            map.insert("upstream_headers".to_owned(), Value::Object(headers.clone()));
+            map.insert(
+                "upstream_headers".to_owned(),
+                Value::Object(headers.clone()),
+            );
         }
         if let Some(conversion) = &self.conversion {
             map.insert("conversion".to_owned(), conversion.clone());
@@ -240,9 +243,8 @@ impl AttemptCapture {
         if !enabled {
             return;
         }
-        self.upstream_request_headers = Some(crate::gateway::request_log::redact_headers(
-            headers.clone(),
-        ));
+        self.upstream_request_headers =
+            Some(crate::gateway::request_log::redact_headers(headers.clone()));
     }
 
     /// 写入上游响应体(脱敏 + 截断 + size/truncated 标记)。
@@ -467,29 +469,29 @@ impl ForwardError {
 mod cache_io;
 mod cache_replay;
 mod credential;
+mod decisions;
 mod delivery;
-mod record_encoder;
-mod stream_control;
 mod json;
+mod metrics;
 mod native;
 mod prepared;
+mod record_encoder;
 mod routing;
-mod decisions;
-mod metrics;
-mod support;
 mod stream;
+mod stream_control;
+mod support;
 
 pub use decisions::spawn_forward_decision;
 pub use delivery::StreamHandshake;
 pub use json::{forward_json, spawn_forward_json};
 pub use routing::{build_fallback_plan, resolve_client_prefix, select_provider};
+pub use stream::{StreamPipelineError, spawn_forward_stream};
 pub use support::{cost_of, estimate_usage};
-pub use stream::{spawn_forward_stream, StreamPipelineError};
 
 // 跨子文件共享的私有件在 forward 命名空间内再绑定(子模块经 `use super::*` 复用)。
 use cache_io::*;
 use credential::*;
+use metrics::*;
 use native::*;
 use routing::*;
-use metrics::*;
 use support::*;

@@ -166,6 +166,7 @@ function normalizeExternalHttpUrl(value: string): string {
  */
 const businessBridge: Partial<WrApi> = {
   checkProviderConnectivity: (request) => rpc("checkProviderConnectivity", [request]) as ReturnType<WrApi["checkProviderConnectivity"]>,
+  // 20261202:同一 RPC 透传聊天/决策检测载荷（kind/headers/Gemini wire）。
   detectProviderEndpoints: (request) => rpc("detectProviderEndpoints", [request]) as ReturnType<WrApi["detectProviderEndpoints"]>,
   getAppInfo: () => rpc("getAppInfo") as ReturnType<WrApi["getAppInfo"]>,
   getCallLogs: (filter) => rpc("getCallLogs", [filter]) as ReturnType<WrApi["getCallLogs"]>,
@@ -186,7 +187,7 @@ const businessBridge: Partial<WrApi> = {
   getSavingsStats: (range) => rpc("getSavingsStats", [range]) as ReturnType<WrApi["getSavingsStats"]>,
   getUsageStats: (range, filter) => rpc("getUsageStats", [range, filter]) as ReturnType<WrApi["getUsageStats"]>,
   probeProviderCandidates: (request) => rpc("probeProviderCandidates", [request]) as ReturnType<WrApi["probeProviderCandidates"]>,
-  // 20261017_01:添加模型弹窗「获取模型」。
+  // 20261017_01:添加模型弹窗「获取模型」；headers/clientFingerprint 随请求透传。
   fetchProviderModels: (request) => rpc("fetchProviderModels", [request]) as ReturnType<WrApi["fetchProviderModels"]>,
   // 20261030_01:模型指纹检测与指纹库管理。
   detectModelFingerprint: (request) => rpc("detectModelFingerprint", [request]) as ReturnType<WrApi["detectModelFingerprint"]>,

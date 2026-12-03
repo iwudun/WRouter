@@ -1,0 +1,14 @@
+{
+  "model": "m-golden",
+  "answers": [
+    {
+      "type": "predicate",
+      "probability": 0.9
+    }
+  ],
+  "usage": {
+    "input_tokens": 3,
+    "output_tokens": 1,
+    "total_tokens": 4
+  }
+}

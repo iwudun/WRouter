@@ -55,8 +55,11 @@ fn sequence_for_strategy<'a>(
         return sequence;
     }
     // (priority ASC, 配置顺序) 稳定分层。
-    let mut enabled: Vec<&ModelGroupTarget> =
-        group.targets.iter().filter(|target| target.enabled).collect();
+    let mut enabled: Vec<&ModelGroupTarget> = group
+        .targets
+        .iter()
+        .filter(|target| target.enabled)
+        .collect();
     enabled.sort_by_key(|target| target.priority);
     if group.strategy != ModelGroupStrategy::Weighted {
         return enabled;
@@ -124,9 +127,7 @@ pub fn expand_group_candidates<'a>(
         else {
             continue;
         };
-        if !provider.enabled
-            || breaker.is_open(&provider.id, Some(provider), breaker_config)
-        {
+        if !provider.enabled || breaker.is_open(&provider.id, Some(provider), breaker_config) {
             continue;
         }
         candidates.push(RouteCandidate {
@@ -139,8 +140,8 @@ pub fn expand_group_candidates<'a>(
 
 /// sticky 键空间(方案 §3.2:`model-group:{group_id}:{session_key}`;
 /// 复用 SessionAffinityTable 存储,复合键不与裸会话键碰撞)。
-pub fn group_sticky_key(group_id: &str, session_key: &str) -> String {
-    format!("model-group:{group_id}:{session_key}")
+pub fn group_sticky_key(group_id: &str, session_key: &str, client_wire: &str) -> String {
+    format!("model-group:{group_id}:{client_wire}:{session_key}")
 }
 
 #[cfg(test)]
@@ -320,7 +321,11 @@ mod tests {
             &mut fixed_rng(&[0.5]),
         );
         let models: Vec<_> = candidates.iter().map(|c| c.model.as_str()).collect();
-        assert_eq!(models, vec!["m-d"], "disabled 目标/禁用与缺失 provider 全过滤");
+        assert_eq!(
+            models,
+            vec!["m-d"],
+            "disabled 目标/禁用与缺失 provider 全过滤"
+        );
     }
 
     #[test]
@@ -367,8 +372,8 @@ mod tests {
     #[test]
     fn group_sticky_key_namespace() {
         assert_eq!(
-            group_sticky_key("g1", "sess"),
-            "model-group:g1:sess".to_owned()
+            group_sticky_key("g1", "sess", "openai"),
+            "model-group:g1:openai:sess".to_owned()
         );
     }
 }

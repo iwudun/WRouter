@@ -214,10 +214,15 @@ pub fn has_stateful_reference(value: &Value) -> bool {
 ///
 /// 门控:**显式 `temperature === 0` 才可缓存** —— 省略 temperature 视为
 /// 「供应商可能非确定性」,不缓存(方案 §7.1:宁可少命中,不可错误命中)。
-/// 键 = SHA-256(client_protocol + model + 归一化 messages + temperature +
-/// top_p + tools 摘要);工具集变化必须 miss;protocol 参与
-/// 键(缓存值是按客户端协议解码后的 JSON,跨协议重放形状不安全)。
-pub fn response_cache_key(protocol: &str, payload: &Value) -> Option<String> {
+/// 键 = SHA-256(client_wire + target_wire + endpoint_id + model + 归一化
+/// messages + temperature + top_p + tools 摘要);工具集与端点身份变化必须
+/// miss(缓存值是按客户端协议解码后的 JSON，跨协议/端点重放形状不安全)。
+pub fn response_cache_key(
+    client_wire: &str,
+    payload: &Value,
+    target_wire: &str,
+    endpoint_id: &str,
+) -> Option<String> {
     // 有状态引用绑定供应商/账号/会话:缓存重放无法证明归属,直接不缓存。
     if has_stateful_reference(payload) {
         return None;
@@ -232,7 +237,18 @@ pub fn response_cache_key(protocol: &str, payload: &Value) -> Option<String> {
         return None;
     }
     let mut parts = serde_json::Map::new();
-    parts.insert("protocol".to_owned(), Value::String(protocol.to_owned()));
+    parts.insert(
+        "client_wire".to_owned(),
+        Value::String(client_wire.to_owned()),
+    );
+    parts.insert(
+        "target_wire".to_owned(),
+        Value::String(target_wire.to_owned()),
+    );
+    parts.insert(
+        "endpoint_id".to_owned(),
+        Value::String(endpoint_id.to_owned()),
+    );
     if let Some(model) = payload.get("model").and_then(Value::as_str) {
         parts.insert("model".to_owned(), Value::String(model.to_owned()));
     }
@@ -541,7 +557,10 @@ pub fn extract_reasoning_effort(protocol: &str, body: &Value) -> Option<String> 
     // OpenAI 系(chat / responses / 其他兼容方言)。
     let effort = map
         .get("reasoning_effort")
-        .or_else(|| map.get("reasoning").and_then(|reasoning| reasoning.get("effort")))
+        .or_else(|| {
+            map.get("reasoning")
+                .and_then(|reasoning| reasoning.get("effort"))
+        })
         .and_then(Value::as_str)?
         .trim()
         .to_lowercase();
@@ -571,7 +590,10 @@ mod tests {
     fn make(id: &str, models: &[&str], enabled: bool) -> Provider {
         let mut raw = serde_json::Map::new();
         raw.insert("id".into(), json!(id));
-        raw.insert("api_base_url".into(), json!(format!("http://127.0.0.1:1/{id}")));
+        raw.insert(
+            "api_base_url".into(),
+            json!(format!("http://127.0.0.1:1/{id}")),
+        );
         if !models.is_empty() {
             raw.insert("models".into(), json!(models));
         }
@@ -645,10 +667,7 @@ mod tests {
     fn retry_wait_jitters_backoff_but_not_retry_after() {
         // Retry-After 为正 → 精确遵守(clamp [1,60]s),不抖动。
         let mut fixed = || 0.99;
-        assert_eq!(
-            retry_wait(Some("3"), 0, &mut fixed),
-            (3.0, "retry-after")
-        );
+        assert_eq!(retry_wait(Some("3"), 0, &mut fixed), (3.0, "retry-after"));
         // clamp 上限:大值压到 60s。
         assert_eq!(
             retry_wait(Some("300"), 0, &mut fixed),
@@ -662,10 +681,7 @@ mod tests {
         let mut one = || 0.999_999;
         let (delay, source) = retry_wait(None, 10, &mut one);
         assert_eq!(source, "backoff");
-        assert!(
-            (delay - 30.0 * 1.499_999).abs() < 1e-9,
-            "{delay}"
-        ); // 30 × (0.5 + rng) 上界内
+        assert!((delay - 30.0 * 1.499_999).abs() < 1e-9, "{delay}"); // 30 × (0.5 + rng) 上界内
         // Retry-After 头不可解析("junk")→ 落退避分支。
         assert_eq!(
             retry_wait(Some("junk"), 0, &mut half),
@@ -877,31 +893,29 @@ mod tests {
 
     // ---- 20260905_03 S6/S7:响应缓存键 + 上下文超限判定 ---------------------
 
+    fn cache_key(protocol: &str, payload: &Value) -> Option<String> {
+        response_cache_key(protocol, payload, "openai_chat_completions", "main")
+    }
+
     #[test]
     fn response_cache_key_requires_explicit_zero_temperature() {
         let base = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
         // 显式 temperature 0 → 有键;重复请求键稳定。
         let zero = json!({"model": "m", "temperature": 0, "messages": [{"role": "user", "content": "hi"}]});
-        let key = response_cache_key("openai", &zero);
+        let key = cache_key("openai", &zero);
         assert!(key.is_some());
         assert_eq!(key.unwrap().len(), 64);
         // 显式 0.0 同样命中。
         let zero_float = json!({"model": "m", "temperature": 0.0, "messages": [{"role": "user", "content": "hi"}]});
-        assert_eq!(
-            response_cache_key("openai", &zero_float),
-            response_cache_key("openai", &zero)
-        );
+        assert_eq!(cache_key("openai", &zero_float), cache_key("openai", &zero));
         // 省略 temperature → None(宁可少命中,不可错误命中)。
-        assert_eq!(response_cache_key("openai", &base), None);
+        assert_eq!(cache_key("openai", &base), None);
         // 显式非零 → None。
         let hot = json!({"temperature": 0.7, "messages": []});
-        assert_eq!(response_cache_key("openai", &hot), None);
+        assert_eq!(cache_key("openai", &hot), None);
         // 字符串 "0" 不算显式零。
         let string_zero = json!({"temperature": "0", "messages": []});
-        assert_eq!(
-            response_cache_key("openai", &string_zero),
-            None
-        );
+        assert_eq!(cache_key("openai", &string_zero), None);
     }
 
     #[test]
@@ -912,7 +926,7 @@ mod tests {
             "previous_response_id": "resp_1",
             "messages": [{"role": "user", "content": "hi"}],
         });
-        assert!(response_cache_key("openai", &payload).is_none());
+        assert!(cache_key("openai", &payload).is_none());
         // 嵌套在 input/业务对象里的会话引用同样不能被缓存重放。
         let nested = json!({
             "model": "m",
@@ -920,7 +934,27 @@ mod tests {
             "input": [{"type": "item_reference", "conversation": {"id": "c1"}}],
         });
         assert!(has_stateful_reference(&nested));
-        assert!(response_cache_key("openai_responses", &nested).is_none());
+        assert!(cache_key("openai_responses", &nested).is_none());
+    }
+
+    #[test]
+    fn response_cache_key_varies_by_endpoint_identity() {
+        let payload = json!({"model": "m", "temperature": 0, "messages": []});
+        let main = response_cache_key("openai", &payload, "openai_chat_completions", "main");
+        let attached = response_cache_key(
+            "openai",
+            &payload,
+            "gemini_generate_content",
+            "attached:gemini_generate_content",
+        );
+        let other_client = response_cache_key(
+            "gemini",
+            &payload,
+            "gemini_generate_content",
+            "attached:gemini_generate_content",
+        );
+        assert_ne!(main, attached);
+        assert_ne!(attached, other_client);
     }
 
     #[test]
@@ -934,28 +968,19 @@ mod tests {
                     }
                 }
             }
-            response_cache_key("openai", &payload)
+            cache_key("openai", &payload)
         };
         // 模型不同 → 键不同。
-        assert_ne!(
-            zero(json!({"model": "other"})),
-            zero(json!({})),
-        );
-// 工具集变化必须 miss。
-        assert_ne!(
-            zero(json!({"tools": [{"name": "t"}]})),
-            zero(json!({})),
-        );
+        assert_ne!(zero(json!({"model": "other"})), zero(json!({})),);
+        // 工具集变化必须 miss。
+        assert_ne!(zero(json!({"tools": [{"name": "t"}]})), zero(json!({})),);
         // top_p 变化 → 键不同。
-        assert_ne!(
-            zero(json!({"top_p": 0.9})),
-            zero(json!({})),
-        );
+        assert_ne!(zero(json!({"top_p": 0.9})), zero(json!({})),);
         // 客户端协议参与键(缓存值按协议解码,跨协议不可重放)。
         let payload = json!({"model": "m", "temperature": 0, "messages": []});
         assert_ne!(
-            response_cache_key("openai", &payload),
-            response_cache_key("anthropic", &payload)
+            cache_key("openai", &payload),
+            cache_key("anthropic", &payload)
         );
     }
 
@@ -1089,24 +1114,15 @@ mod tests {
         assert_eq!(anthropic(20_000), Some("high".to_owned()));
         assert_eq!(anthropic(64_000), Some("xhigh".to_owned()));
         assert_eq!(
-            extract_reasoning_effort(
-                "anthropic",
-                &json!({"thinking": {"type": "disabled"}})
-            ),
+            extract_reasoning_effort("anthropic", &json!({"thinking": {"type": "disabled"}})),
             Some("none".to_owned())
         );
         assert_eq!(
-            extract_reasoning_effort(
-                "anthropic",
-                &json!({"thinking": {"type": "adaptive"}})
-            ),
+            extract_reasoning_effort("anthropic", &json!({"thinking": {"type": "adaptive"}})),
             Some("high".to_owned())
         );
         assert_eq!(
-            extract_reasoning_effort(
-                "anthropic",
-                &json!({"output_config": {"effort": "medium"}})
-            ),
+            extract_reasoning_effort("anthropic", &json!({"output_config": {"effort": "medium"}})),
             Some("medium".to_owned())
         );
         // Gemini:thinkingBudget 分档,0 → none。
@@ -1125,7 +1141,10 @@ mod tests {
             Some("none".to_owned())
         );
         // 无思考参数 → None(不显示徽章)。
-        assert_eq!(extract_reasoning_effort("openai", &json!({"model": "m1"})), None);
+        assert_eq!(
+            extract_reasoning_effort("openai", &json!({"model": "m1"})),
+            None
+        );
         assert_eq!(extract_reasoning_effort("anthropic", &json!({})), None);
     }
 }

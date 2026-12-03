@@ -91,6 +91,14 @@ describe("ModelFormDialog", () => {
     expect(onSave).toHaveBeenCalledWith("m1", expect.objectContaining({ apiFormat: "openai_responses" }));
   });
 
+  it("Gemini 进入协议绑定下拉", async () => {
+    await mountDialog({ configuredWires: ["openai_chat_completions", "gemini_generate_content"] });
+    const formatSelect = container!.querySelector<HTMLSelectElement>("select[aria-label='Protocol binding']");
+    expect(formatSelect).toBeTruthy();
+    expect(Array.from(formatSelect!.options).some((option) => option.value === "gemini_generate_content")).toBe(true);
+    expect(Array.from(formatSelect!.options).some((option) => option.value === "openai_decisions")).toBe(false);
+  });
+
   it("单端点供应商也显示协议绑定章节", async () => {
     await mountDialog({ configuredWires: ["openai_chat_completions"] });
     const formatSelect = container!.querySelector<HTMLSelectElement>("select[aria-label='Protocol binding']");

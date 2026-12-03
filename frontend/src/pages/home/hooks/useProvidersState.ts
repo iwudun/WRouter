@@ -16,7 +16,6 @@ import {
   NEW_PROVIDER_PLACEHOLDER_BASE_URL,
   nextNumberedName,
   normalizeModelInputTypes,
-  normalizeProviderBaseUrl,
   ProviderConnectivityCheckReport,
   ProviderCredentialConfig, ProviderKeyMode,
   ProviderProxyOverride,
@@ -25,12 +24,15 @@ import {
   probeProxyPayload,
   providerProbeApiKey,
   providerProbeCandidates,
+  providerPresetCompatibleWithWire,
   proxyOverrideFromSelection,
   splitLines, toProviderProtocol,
   uniqueProviderId
 } from "../shared/index";
 import { api, hasBridge } from "@/lib/api";
-import type { ProviderClientFingerprintOverride, ProviderModelInputType, ProviderModelPrice, ProviderUrlMode } from "@/contracts/app";
+import { normalizeProviderEndpointBaseUrl } from "@/lib/url";
+import type { ProviderClientFingerprintOverride, ProviderEndpointProtocol, ProviderModelInputType, ProviderModelPrice, ProviderUrlMode } from "@/contracts/app";
+import { configuredProviderChatWires, isGatewayChatProtocol, providerEndpointDescriptor } from "../shared/provider-endpoints";
 import {
   applyProviderAccounts, applyProviderCredentialMode, applyProviderFixedKey,
   applyProviderLegacyKeyMigration,
@@ -61,8 +63,55 @@ function renameRecordKey<T>(record: Record<string, T> | undefined, from: string,
 
 /** Map the fine-grained frontend protocol to the coarse backend family the
  *  gateway understands (``provider.protocol``). */
-function protocolFamily(protocol: GatewayProviderProtocol): "openai" | "anthropic" {
-  return protocol === "anthropic_messages" ? "anthropic" : "openai";
+function protocolFamily(protocol: GatewayProviderProtocol): "anthropic" | "gemini" | "openai" {
+  if (protocol === "anthropic_messages") {
+    return "anthropic";
+  }
+  return protocol === "gemini_generate_content" ? "gemini" : "openai";
+}
+
+function configuredChatWires(provider: GatewayProviderConfig): GatewayProviderProtocol[] {
+  return configuredProviderChatWires(provider);
+}
+
+/** 清理不存在或不再被端点白名单允许的聊天绑定。 */
+function pruneInvalidModelWires(provider: GatewayProviderConfig): void {
+  if (!provider.modelWires) {
+    return;
+  }
+  const allowed = new Set<string>(configuredChatWires(provider));
+  const wires = { ...provider.modelWires };
+  for (const [model, wire] of Object.entries(wires)) {
+    const endpoint = wire ? provider.endpoints?.[wire] : undefined;
+    if (!wire || !allowed.has(wire) || (endpoint?.models && !endpoint.models.includes(model))) {
+      delete wires[model];
+    }
+  }
+  provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
+}
+
+function normalizeEndpoints(provider: GatewayProviderConfig): void {
+  if (!provider.endpoints) {
+    return;
+  }
+  for (const [rawWire, endpoint] of Object.entries(provider.endpoints)) {
+    if (!endpoint || !isGatewayChatProtocol(rawWire) && rawWire !== "openai_decisions" && rawWire !== "systemone") {
+      continue;
+    }
+    const wire = rawWire as ProviderEndpointProtocol;
+    const urlMode = wire === "gemini_generate_content" ? "base" : endpoint.urlMode === "full" ? "full" : "base";
+    endpoint.api_base_url = normalizeProviderEndpointBaseUrl(endpoint.api_base_url, wire, urlMode);
+    endpoint.urlMode = urlMode === "full" ? "full" : "base";
+  }
+}
+
+function providerCanUseChatWire(provider: GatewayProviderConfig, wire: GatewayProviderProtocol): boolean {
+  return providerPresetCompatibleWithWire(provider, wire);
+}
+
+function providerCanUseDecisionWire(provider: GatewayProviderConfig): boolean {
+  const hasDecision = Boolean(provider.endpoints?.openai_decisions || provider.endpoints?.systemone);
+  return !hasDecision || providerCanUseChatWire(provider, "openai_chat_completions");
 }
 
 export function useProvidersState({
@@ -218,6 +267,13 @@ export function useProvidersState({
         provider.modelMetadata = renameRecordKey(provider.modelMetadata, model, newName);
         provider.modelPrices = renameRecordKey(provider.modelPrices, model, newName);
         provider.modelWires = renameRecordKey(provider.modelWires, model, newName);
+        if (provider.endpoints) {
+          for (const endpoint of Object.values(provider.endpoints)) {
+            if (endpoint?.models) {
+              endpoint.models = Array.from(new Set(endpoint.models.map((item) => item === model ? newName : item)));
+            }
+          }
+        }
         key = newName;
       }
       if ("apiFormat" in patch) {
@@ -281,7 +337,7 @@ export function useProvidersState({
     void persistConfig(next, setActionError);
   }
 
-  /** P3:把某个已配置端点提升为默认端点；旧默认降级为附加端点。 */
+  /** P3:把某个已配置聊天端点提升为默认端点；旧默认降级为附加端点。 */
   function setProviderDefaultEndpoint(
     providerIndex: number,
     wire: GatewayProviderProtocol
@@ -291,25 +347,31 @@ export function useProvidersState({
       if (!provider) {
         return config;
       }
-      const current = toProviderProtocol(provider.type) ?? "openai_chat_completions";
-      if (current === wire) {
+      const current = toProviderProtocol(provider.type);
+      const target = provider.endpoints?.[wire];
+      // 存量未知 Gemini 主类型只读；未配置 wire 不允许“只改协议”。
+      if (!current || current === wire || !target || !isGatewayChatProtocol(wire)) {
         return config;
       }
-      const target = provider.endpoints?.[wire];
-      if (!target) {
+      if (configuredChatWires(provider).some((configuredWire) => !providerCanUseChatWire(provider, configuredWire)) ||
+        !providerCanUseDecisionWire(provider)) {
+        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
         return config;
       }
       const endpoints = { ...(provider.endpoints ?? {}) };
       delete endpoints[wire];
+      const oldUrlMode = current === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
       endpoints[current] = {
-        api_base_url: provider.api_base_url ?? "",
-        urlMode: provider.urlMode ?? "base"
+        api_base_url: normalizeProviderEndpointBaseUrl(provider.api_base_url ?? "", current, oldUrlMode),
+        urlMode: oldUrlMode
       };
       provider.endpoints = endpoints;
       provider.type = wire;
       provider.protocol = protocolFamily(wire);
-      provider.api_base_url = target.api_base_url;
-      provider.urlMode = target.urlMode === "full" ? "full" : undefined;
+      const targetUrlMode = wire === "gemini_generate_content" ? "base" : target.urlMode === "full" ? "full" : "base";
+      provider.api_base_url = normalizeProviderEndpointBaseUrl(target.api_base_url, wire, targetUrlMode);
+      provider.urlMode = targetUrlMode === "full" ? "full" : undefined;
+      pruneInvalidModelWires(provider);
       return config;
     });
     setConfigDraft(next);
@@ -368,11 +430,19 @@ export function useProvidersState({
         return config;
       }
       const protocol = toProviderProtocol(provider.type);
-      // 20261014_01:详情面板直改路径同样按 URL 模式分派 —— full 模式
-      // 只 trim,不归一化(否则「原样」承诺在这里被打破)。
-      provider.api_base_url = provider.urlMode === "full"
-        ? baseUrl.trim()
-        : normalizeProviderBaseUrl(baseUrl.trim(), protocol);
+      if (!protocol) {
+        return config;
+      }
+      if (!providerCanUseChatWire(provider, protocol) || !providerCanUseDecisionWire(provider)) {
+        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
+        return config;
+      }
+      // Gemini 固定 Base；Full 模式其他协议只 trim，不归一化。
+      const urlMode = protocol === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
+      provider.api_base_url = normalizeProviderEndpointBaseUrl(baseUrl, protocol, urlMode);
+      if (protocol === "gemini_generate_content") {
+        provider.urlMode = undefined;
+      }
       return config;
     });
     setConfigDraft(next);
@@ -386,6 +456,14 @@ export function useProvidersState({
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       if (!provider) {
+        return config;
+      }
+      const protocol = toProviderProtocol(provider.type);
+      if (!protocol) {
+        return config;
+      }
+      if (protocol === "gemini_generate_content" && urlMode === "full") {
+        setActionError(t("Gemini endpoints only support Base URL mode."));
         return config;
       }
       provider.urlMode = urlMode === "full" ? "full" : undefined;
@@ -405,21 +483,62 @@ export function useProvidersState({
       if (!provider) {
         return config;
       }
+      const candidateWires = Object.keys(endpoints ?? {}).filter(isGatewayChatProtocol);
+      const mainWire = toProviderProtocol(provider.type);
+      if (candidateWires.some((wire) => !providerCanUseChatWire(provider, wire)) ||
+        (mainWire && !providerCanUseChatWire(provider, mainWire)) ||
+        ((endpoints?.openai_decisions || endpoints?.systemone) && !providerCanUseChatWire(provider, "openai_chat_completions"))) {
+        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
+        return config;
+      }
       provider.endpoints = endpoints && Object.keys(endpoints).length > 0
         ? endpoints
         : undefined;
+      normalizeEndpoints(provider);
       // 删除/移动端点后，清理指向不存在端点的模型绑定，避免保存被后端拒绝。
-      if (provider.modelWires) {
-        const mainWire = toProviderProtocol(provider.type) ?? "openai_chat_completions";
-        const allowed = new Set<string>([mainWire, ...Object.keys(endpoints ?? {})]);
-        const wires = { ...provider.modelWires };
-        for (const [model, wire] of Object.entries(wires)) {
-          if (!wire || !allowed.has(wire)) {
-            delete wires[model];
-          }
-        }
-        provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
+      pruneInvalidModelWires(provider);
+      return config;
+    });
+    setConfigDraft(next);
+    void persistConfig(next, setActionError);
+  }
+
+  /** 原子更新端点模型范围，并解除被新白名单排除的模型绑定。 */
+  function setProviderEndpointModels(
+    providerIndex: number,
+    wire: ProviderEndpointProtocol,
+    models: string[] | undefined
+  ) {
+    const next = buildConfigUpdate((config) => {
+      const provider = config.Providers[providerIndex];
+      const endpoint = provider?.endpoints?.[wire];
+      if (!provider || !endpoint) {
+        return config;
       }
+      const descriptor = providerEndpointDescriptor(wire);
+      const selected = models === undefined
+        ? undefined
+        : Array.from(new Set(models.map((model) => model.trim()).filter(Boolean)));
+      if (descriptor.kind === "decision" && selected && selected.length === 0) {
+        setActionError(t("Select at least one model for a decision endpoint."));
+        return config;
+      }
+      if (selected && selected.some((model) => !provider.models.includes(model))) {
+        setActionError(t("Endpoint models must be a subset of provider models."));
+        return config;
+      }
+      const hasSelection = Boolean(selected && selected.length > 0);
+      provider.endpoints = {
+        ...(provider.endpoints ?? {}),
+        [wire]: {
+          ...endpoint,
+          ...(hasSelection && selected ? { models: selected } : {})
+        }
+      };
+      if (!hasSelection) {
+        delete provider.endpoints[wire]!.models;
+      }
+      pruneInvalidModelWires(provider);
       return config;
     });
     setConfigDraft(next);
@@ -456,24 +575,13 @@ export function useProvidersState({
       if (!provider) {
         return config;
       }
-      provider.clientFingerprint = fingerprint;
-      return config;
-    });
-    setConfigDraft(next);
-    void persistConfig(next, setActionError);
-  }
-
-  function setProviderProtocol(providerIndex: number, protocol: GatewayProviderProtocol) {
-    const next = buildConfigUpdate((config) => {
-      const provider = config.Providers[providerIndex];
-      if (!provider) {
+      const candidate = { ...provider, clientFingerprint: fingerprint };
+      if (configuredChatWires(candidate).some((wire) => !providerCanUseChatWire(candidate, wire)) ||
+        !providerCanUseDecisionWire(candidate)) {
+        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
         return config;
       }
-      provider.type = protocol;
-      // The backend gateway reads ``protocol`` (openai/anthropic family),
-      // while ``type`` keeps the fine-grained frontend value. Write both so
-      // the selected API format actually takes effect upstream.
-      provider.protocol = protocolFamily(protocol);
+      provider.clientFingerprint = fingerprint;
       return config;
     });
     setConfigDraft(next);
@@ -717,6 +825,25 @@ export function useProvidersState({
         delete wires[model];
         provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
       }
+      if (provider.endpoints) {
+        for (const [wire, endpoint] of Object.entries(provider.endpoints)) {
+          if (!endpoint?.models) {
+            continue;
+          }
+          const models = endpoint.models.filter((item) => item !== model);
+          if (models.length > 0) {
+            endpoint.models = models;
+          } else if (wire === "openai_decisions" || wire === "systemone") {
+            // 决策端点不允许空白名单；最后一个模型被删时移除端点，避免落成“全部模型”。
+            delete provider.endpoints[wire as ProviderEndpointProtocol];
+          } else {
+            delete endpoint.models;
+          }
+        }
+        if (Object.keys(provider.endpoints).length === 0) {
+          provider.endpoints = undefined;
+        }
+      }
       return config;
     });
     setConfigDraft(next);
@@ -748,11 +875,11 @@ export function useProvidersState({
     setProviderBaseUrl,
     setProviderUrlMode,
     setProviderEndpoints,
+    setProviderEndpointModels,
     setProviderDefaultEndpoint,
     setProviderModelWire,
     setProviderClientFingerprint,
     setProviderHeaders,
-    setProviderProtocol,
     setProviderProxy,
     setProviderName,
     setProviderIcon,

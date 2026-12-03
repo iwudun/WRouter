@@ -80,6 +80,7 @@ declare global {
        */
       toggleDevTools?: () => Promise<void>;
       checkProviderConnectivity: (request: GatewayProviderConnectivityCheckRequest) => Promise<GatewayProviderConnectivityCheckReport>;
+      /** 聊天/决策端点检测；请求类型支持 kind、headers 与 Gemini wire。 */
       detectProviderEndpoints: (request: GatewayProviderEndpointDetectionRequest) => Promise<GatewayProviderEndpointDetectionReport>;
       exportData: () => Promise<AppDataExportResult>;
       getAppInfo: () => Promise<AppInfo>;
@@ -105,7 +106,8 @@ declare global {
       getUsageStats: (range?: UsageStatsRange, filter?: UsageStatsFilter) => Promise<UsageStatsSnapshot>;
       openExternal: (url: string) => Promise<void>;
       probeProviderCandidates: (request: GatewayProviderProbeCandidatesRequest) => Promise<GatewayProviderProbeCandidateResult | undefined>;
-      /** 20261017_01:添加模型弹窗「获取模型」——按协议拉上游模型列表。 */
+      /** 20261017_01:添加模型弹窗「获取模型」——按协议拉上游模型列表；
+       *  20261202:携带 headers/clientFingerprint，Gemini query key 与转发一致。 */
       fetchProviderModels: (request: GatewayProviderModelsFetchRequest) => Promise<GatewayProviderModelsFetchResult | undefined>;
       /** 20261030_01:模型指纹检测 —— 对指定供应商的模型发起指纹检测。 */
       detectModelFingerprint: (request: FingerprintDetectRequest) => Promise<FingerprintDetectResponse>;

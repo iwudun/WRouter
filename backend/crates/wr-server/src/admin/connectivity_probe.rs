@@ -44,12 +44,15 @@ const PROBE_TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 候选探测并发上限(镜像 `asyncio.Semaphore(6)`;`buffered` 保序)。
 const PROBE_CONCURRENCY: usize = 6;
+/// 决策端点共享同一凭据池,固定并发上限避免瞬时压力。
+const DECISION_PROBE_CONCURRENCY: usize = 3;
 
 /// 前端 API format → 网关存储的粗粒度 family。
 fn frontend_protocol_family(frontend: &str) -> Option<&'static str> {
     match frontend {
         "openai_chat_completions" | "openai_chat" | "openai" | "openai_responses" => Some("openai"),
         "anthropic_messages" | "anthropic" => Some("anthropic"),
+        "gemini_generate_content" | "gemini" => Some("gemini"),
         _ => None,
     }
 }
@@ -60,6 +63,7 @@ fn frontend_protocol_client(frontend: &str) -> Option<&'static str> {
         "openai_chat_completions" | "openai_chat" | "openai" => Some("openai"),
         "openai_responses" => Some("openai_responses"),
         "anthropic_messages" | "anthropic" => Some("anthropic"),
+        "gemini_generate_content" | "gemini" => Some("gemini"),
         _ => None,
     }
 }
@@ -368,6 +372,12 @@ fn probe_body(client_protocol: &str, model: &str) -> Value {
             "max_output_tokens": PROBE_MAX_TOKENS,
             "stream": false,
         })
+    } else if client_protocol == "gemini" {
+        // Gemini 原生非流式请求;流式由 URL action 区分,不在 body 写 stream。
+        json!({
+            "contents": [{"role": "user", "parts": [{"text": PROBE_PROMPT}]}],
+            "generationConfig": {"maxOutputTokens": PROBE_MAX_TOKENS},
+        })
     } else {
         json!({
             "model": model,
@@ -426,6 +436,32 @@ pub(crate) fn response_output_text(client_protocol: &str, data: &Value) -> Strin
     if client_protocol == "anthropic" {
         return map.get("content").map(first_text).unwrap_or_default();
     }
+    if client_protocol == "gemini" {
+        for candidate in map
+            .get("candidates")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(parts) = candidate
+                .get("content")
+                .and_then(|content| content.get("parts"))
+                .and_then(Value::as_array)
+            {
+                let text = parts
+                    .iter()
+                    .filter_map(|part| part.get("text").and_then(Value::as_str))
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("");
+                if !text.is_empty() {
+                    return text;
+                }
+            }
+        }
+        return String::new();
+    }
     // OpenAI chat completions(及其它默认 OpenAI 形态)。
     if let Some(choices) = map.get("choices").and_then(Value::as_array) {
         for choice in choices {
@@ -460,13 +496,18 @@ fn response_has_error(data: &Value) -> bool {
 fn response_has_usage(data: &Value) -> bool {
     let Some(usage) = data
         .as_object()
-        .and_then(|m| m.get("usage"))
+        .and_then(|m| {
+            m.get("usage")
+                .filter(|value| value.is_object())
+                .or_else(|| m.get("usageMetadata").filter(|value| value.is_object()))
+        })
         .and_then(Value::as_object)
     else {
         return false;
     };
     if usage
         .get("total_tokens")
+        .or_else(|| usage.get("totalTokenCount"))
         .and_then(Value::as_f64)
         .is_some_and(|total| total > 0.0)
     {
@@ -477,6 +518,9 @@ fn response_has_usage(data: &Value) -> bool {
         "output_tokens",
         "prompt_tokens",
         "completion_tokens",
+        "promptTokenCount",
+        "candidatesTokenCount",
+        "totalTokenCount",
     ] {
         if usage
             .get(key)
@@ -494,7 +538,11 @@ fn response_has_usage(data: &Value) -> bool {
 fn response_usage(data: &Value) -> Value {
     let Some(usage) = data
         .as_object()
-        .and_then(|m| m.get("usage"))
+        .and_then(|m| {
+            m.get("usage")
+                .filter(|value| value.is_object())
+                .or_else(|| m.get("usageMetadata").filter(|value| value.is_object()))
+        })
         .and_then(Value::as_object)
     else {
         return Value::Null;
@@ -510,8 +558,18 @@ fn response_usage(data: &Value) -> Value {
         }
         0
     };
-    let prompt = pick(&["prompt_tokens", "input_tokens"]);
-    let completion = pick(&["completion_tokens", "output_tokens"]);
+    let prompt = pick(&[
+        "prompt_tokens",
+        "input_tokens",
+        "promptTokenCount",
+        "inputTokenCount",
+    ]);
+    let completion = pick(&[
+        "completion_tokens",
+        "output_tokens",
+        "candidatesTokenCount",
+        "outputTokenCount",
+    ]);
     if prompt == 0 && completion == 0 {
         return Value::Null;
     }
@@ -520,7 +578,16 @@ fn response_usage(data: &Value) -> Value {
 
 /// `_response_model_echo`:响应声称服务的 model 名(空串 = 不可用)。
 fn response_model_echo(data: &Value) -> String {
-    match data.as_object().and_then(|m| m.get("model")) {
+    response_model_echo_for("", data)
+}
+
+fn response_model_echo_for(client_protocol: &str, data: &Value) -> String {
+    let key = if client_protocol == "gemini" {
+        "modelVersion"
+    } else {
+        "model"
+    };
+    match data.as_object().and_then(|m| m.get(key)) {
         Some(value) if !value.is_null() => py_str(value).unwrap_or_default().trim().to_owned(),
         _ => String::new(),
     }
@@ -588,16 +655,77 @@ pub(crate) fn model_echo_warning(requested: &str, echoed: &str) -> Option<String
     ))
 }
 
+/// 构造真实 Provider 视图,让聊天/模型列表/决策探针与运行时共用 URL、
+/// 认证头和指纹构造。headers 仅存在载荷内存中,不进入结果或错误消息。
+fn probe_provider(
+    base_url: &str,
+    api_key: &str,
+    family: &str,
+    provider_headers: Option<&Map<String, Value>>,
+    client_fingerprint: Option<&Value>,
+    url_mode_full: bool,
+    protocol_style: Option<&str>,
+) -> Provider {
+    Provider {
+        id: "probe".to_owned(),
+        name: "probe".to_owned(),
+        base_url: base_url.to_owned(),
+        api_key: api_key.to_owned(),
+        protocol: ProviderProtocol::parse(family).unwrap_or(ProviderProtocol::OpenAi),
+        enabled: true,
+        models: Vec::new(),
+        headers: provider_headers
+            .map(|headers| {
+                headers
+                    .iter()
+                    .map(|(key, value)| (key.to_ascii_lowercase(), value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        timeout_seconds: 120.0,
+        non_stream_timeout_seconds: None,
+        max_retries: 0,
+        max_in_flight: None,
+        protocol_style: protocol_style.map(str::to_owned),
+        url_mode: if url_mode_full {
+            UrlMode::Full
+        } else {
+            UrlMode::Base
+        },
+        billing: Map::new(),
+        failure_threshold: None,
+        cooldown_ms: None,
+        accounts: Vec::new(),
+        credential_strategy: wr_domain::provider::ProviderCredentialStrategy::default(),
+        pinned_account_id: None,
+        context_windows: Default::default(),
+        model_prices: Default::default(),
+        proxy: None,
+        client_fingerprint: wr_domain::provider::ClientFingerprintOverride::from_value(
+            client_fingerprint,
+        ),
+        endpoints: Default::default(),
+        model_wires: Default::default(),
+    }
+}
+
+/// 单次探针的共享请求上下文;由调用方持有,不在结果中序列化。
+pub struct ProbeRequest<'a> {
+    pub base_url: &'a str,
+    pub api_key: &'a str,
+    pub model: &'a str,
+    pub proxy_config: Option<&'a Map<String, Value>>,
+    pub url_mode_full: bool,
+    pub client_fingerprint: Option<&'a Value>,
+    pub provider_headers: Option<&'a Map<String, Value>>,
+}
+
 /// 实探一次 chat 请求;返回
 /// `{"ok","status","endpoint","message","warning","duration_ms","usage"}`。
 /// `warning` 非空表示探测通过但有可疑迹象(2026-12-01:模型名回显不一致
-/// 不再判不可用,只作为警告随结果返回)。
-/// `url_mode_full`(20261014_01):完整 URL 模式 —— 对 `base_url` 原样发
-/// 探测体,端点不做任何拼接;缺省 false 维持 base 模式启发式补全。
-/// `client_fingerprint`(20261016_03):载荷里的客户端指纹配置(添加页
-/// 直传),实探与转发走同一出站头构造 —— preset 生效(修「客户端校验
-/// 失败」类供应商探不通);passthrough 无入站上下文自然降级为仅注入
-/// 认证;off 零变化。
+/// 不再判不可用,只作为警告随结果返回)。完整 URL 与客户端指纹语义随
+/// 请求上下文透传,并与运行时共用 URL、认证头和指纹构造。
+/// 兼容既有调用的无 provider headers 探针入口。
 pub async fn probe_model_protocol(
     base_url: &str,
     api_key: &str,
@@ -607,6 +735,46 @@ pub async fn probe_model_protocol(
     url_mode_full: bool,
     client_fingerprint: Option<&Value>,
 ) -> Value {
+    probe_model_protocol_with_headers(
+        frontend_protocol,
+        ProbeRequest {
+            base_url,
+            api_key,
+            model,
+            proxy_config,
+            url_mode_full,
+            client_fingerprint,
+            provider_headers: None,
+        },
+    )
+    .await
+}
+
+pub async fn probe_model_protocol_with_headers(
+    frontend_protocol: &str,
+    request: ProbeRequest<'_>,
+) -> Value {
+    let ProbeRequest {
+        base_url,
+        api_key,
+        model,
+        proxy_config,
+        url_mode_full,
+        client_fingerprint,
+        provider_headers,
+    } = request;
+    if api_key.is_empty() {
+        return json!({
+            "ok": false, "status": Value::Null, "endpoint": base_url,
+            "message": "No API key available.", "duration_ms": 0.0, "usage": Value::Null,
+        });
+    }
+    if model.trim().is_empty() {
+        return json!({
+            "ok": false, "status": Value::Null, "endpoint": base_url,
+            "message": "No probe model available.", "duration_ms": 0.0, "usage": Value::Null,
+        });
+    }
     let Some(family) = frontend_protocol_family(frontend_protocol) else {
         return json!({
             "ok": false, "status": Value::Null, "endpoint": base_url,
@@ -621,44 +789,16 @@ pub async fn probe_model_protocol(
             "duration_ms": 0.0,
         });
     };
-    // 直构 Provider 实体(绕过 from_raw 的 id/base_url 校验——探针两者皆缺)。
     // openai_responses 声明原生 Responses 支持,端点保持 /v1/responses。
-    let provider = Provider {
-        id: "probe".to_owned(),
-        name: "probe".to_owned(),
-        base_url: base_url.to_owned(),
-        api_key: api_key.to_owned(),
-        protocol: ProviderProtocol::parse(family).unwrap_or(ProviderProtocol::OpenAi),
-        enabled: true,
-        models: Vec::new(),
-        headers: Map::new(),
-        timeout_seconds: 120.0,
-        non_stream_timeout_seconds: None,
-        max_retries: 0,
-        max_in_flight: None,
-        protocol_style: (frontend_protocol == "openai_responses")
-            .then(|| "openai_responses".to_owned()),
-        // 20261014_01:完整 URL 模式随载荷透传,实探与转发同 URL 语义。
-        url_mode: if url_mode_full { UrlMode::Full } else { UrlMode::Base },
-        billing: Map::new(),
-        failure_threshold: None,
-        cooldown_ms: None,
-        accounts: Vec::new(),
-        // 探针直构实体无凭据池语义,保持缺省(First)。
-        credential_strategy: wr_domain::provider::ProviderCredentialStrategy::default(),
-        pinned_account_id: None,
-        context_windows: Default::default(),
-        model_prices: Default::default(),
-        // 20260906_01:探针的代理来自载荷 `proxy` 字段(见 proxy_for),
-        // 不经实体字段传递。
-        proxy: None,
-        // 20261016_03:客户端指纹随载荷透传(宽松解析,非法结构 = off)。
-        client_fingerprint: wr_domain::provider::ClientFingerprintOverride::from_value(
-            client_fingerprint,
-        ),
-        endpoints: Default::default(),
-        model_wires: Default::default(),
-    };
+    let provider = probe_provider(
+        base_url,
+        api_key,
+        family,
+        provider_headers,
+        client_fingerprint,
+        url_mode_full,
+        (frontend_protocol == "openai_responses").then_some("openai_responses"),
+    );
     let url = protocol_convert::endpoint_with_query(
         client_protocol,
         &provider,
@@ -814,7 +954,8 @@ pub async fn probe_model_protocol(
     }
     // 2026-12-01:第 5 门降级 —— 名称回显不一致只记警告,不翻转 ok。
     let warning = if ok {
-        model_echo_warning(model, &response_model_echo(&data)).unwrap_or_default()
+        model_echo_warning(model, &response_model_echo_for(client_protocol, &data))
+            .unwrap_or_default()
     } else {
         String::new()
     };
@@ -924,28 +1065,31 @@ pub async fn check_connectivity(
         with_payload_override(proxy_config, payload).map(std::sync::Arc::new);
     // 20261016_03:客户端指纹随载荷透传到每个实探任务(宽松解析在
     // probe_model_protocol 内,非法结构 = off)。
-    let fingerprint_ptr: Option<std::sync::Arc<Value>> =
-        payload
-            .get("clientFingerprint")
-            .filter(|value| value.is_object())
-            .cloned()
-            .map(std::sync::Arc::new);
+    let fingerprint_ptr: Option<std::sync::Arc<Value>> = payload
+        .get("clientFingerprint")
+        .filter(|value| value.is_object())
+        .cloned()
+        .map(std::sync::Arc::new);
+    let headers_ptr: Option<std::sync::Arc<Map<String, Value>>> = payload
+        .get("headers")
+        .filter(|value| value.is_object())
+        .and_then(Value::as_object)
+        .cloned()
+        .map(std::sync::Arc::new);
     let tasks = candidates
         .iter()
         .flat_map(|(base_url, protocols, url_mode_full)| {
             protocols
                 .iter()
                 .flat_map(|protocol| {
-                    models
-                        .iter()
-                        .map(move |model| {
-                            (
-                                base_url.clone(),
-                                protocol.clone(),
-                                model.clone(),
-                                *url_mode_full,
-                            )
-                        })
+                    models.iter().map(move |model| {
+                        (
+                            base_url.clone(),
+                            protocol.clone(),
+                            model.clone(),
+                            *url_mode_full,
+                        )
+                    })
                 })
                 .collect::<Vec<_>>()
         })
@@ -956,15 +1100,19 @@ pub async fn check_connectivity(
             let api_key = api_key.clone();
             let proxy_ptr = proxy_ptr.clone();
             let fingerprint_ptr = fingerprint_ptr.clone();
+            let headers_ptr = headers_ptr.clone();
             async move {
-                let raw = probe_model_protocol(
-                    &base_url,
-                    &api_key,
+                let raw = probe_model_protocol_with_headers(
                     &protocol,
-                    &model,
-                    proxy_ptr.as_deref(),
-                    url_mode_full,
-                    fingerprint_ptr.as_deref(),
+                    ProbeRequest {
+                        base_url: &base_url,
+                        api_key: &api_key,
+                        model: &model,
+                        proxy_config: proxy_ptr.as_deref(),
+                        url_mode_full,
+                        client_fingerprint: fingerprint_ptr.as_deref(),
+                        provider_headers: headers_ptr.as_deref(),
+                    },
                 )
                 .await;
                 let proto_result = json!({
@@ -1057,15 +1205,61 @@ pub async fn check_connectivity(
     }))
 }
 
-/// P2:对同一 base URL 依次检测聊天三线格式，返回可填入端点表的建议。
-/// 只检测、不保存；`urlMode=full` 的完整端点无法推导其他协议地址，直接拒绝。
+/// P3:从 Base URL 发现四种聊天协议,或逐个探测已配置决策端点。
+/// 只检测、不保存;决策多端点并发上限 3 且逐端点返回错误。
 pub async fn detect_endpoints(
+    payload: &Map<String, Value>,
+    proxy_config: Option<&Map<String, Value>>,
+) -> Result<Value, String> {
+    let kind = payload
+        .get("kind")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty())
+        .unwrap_or("chat");
+    let merged_proxy = with_payload_override(proxy_config, payload);
+    match kind {
+        "chat" => detect_chat_endpoints(payload, merged_proxy.as_ref()).await,
+        "decision" => detect_decision_endpoints(payload, merged_proxy.as_ref()).await,
+        other => Err(format!("unsupported endpoint detection kind '{other}'")),
+    }
+}
+
+fn detection_result(
+    wire: &str,
+    base_url: &str,
+    url_mode: &str,
+    raw: &Value,
+    fallback_model: Value,
+) -> Value {
+    json!({
+        "wire": wire,
+        "baseUrl": base_url,
+        "urlMode": url_mode,
+        "detectedAt": chrono::Utc::now().timestamp_millis(),
+        "ok": raw.get("ok").cloned().unwrap_or(Value::Bool(false)),
+        "model": raw.get("model").cloned().unwrap_or(fallback_model),
+        "endpoint": raw.get("endpoint").cloned().unwrap_or(Value::Null),
+        "durationMs": raw.get("duration_ms").cloned().unwrap_or(json!(0.0)),
+        "status": raw.get("status").cloned().unwrap_or(Value::Null),
+        "message": raw.get("message").cloned().unwrap_or(Value::Null),
+        "usage": raw.get("usage").cloned().unwrap_or(Value::Null),
+        "warning": raw.get("warning").cloned().unwrap_or(Value::Null),
+    })
+}
+
+async fn detect_chat_endpoints(
     payload: &Map<String, Value>,
     proxy_config: Option<&Map<String, Value>>,
 ) -> Result<Value, String> {
     let base_raw = ["baseUrl", "base_url"]
         .iter()
-        .find_map(|key| payload.get(*key).filter(|value| py_bool(value)).and_then(py_str))
+        .find_map(|key| {
+            payload
+                .get(*key)
+                .filter(|value| py_bool(value))
+                .and_then(py_str)
+        })
         .unwrap_or_default()
         .trim()
         .to_owned();
@@ -1081,7 +1275,7 @@ pub async fn detect_endpoints(
     if url_mode.is_full() {
         return Err("full URL mode cannot detect multiple protocols; use base URL mode".to_owned());
     }
-    let base = strip_endpoint_suffix(&base_raw);
+    let base = normalize_detection_base(&base_raw);
     if base.is_empty() {
         return Err("baseUrl is empty after normalization".to_owned());
     }
@@ -1091,101 +1285,305 @@ pub async fn detect_endpoints(
         "openai_chat_completions",
         "openai_responses",
         "anthropic_messages",
+        "gemini_generate_content",
     ];
+    let fingerprint = payload.get("clientFingerprint").cloned();
+    let headers = payload.get("headers").and_then(Value::as_object).cloned();
     let mut results = Vec::new();
     for wire in wires {
-        let mut one = Map::new();
-        one.insert("baseUrl".to_owned(), Value::String(base.clone()));
-        one.insert("urlMode".to_owned(), Value::String("base".to_owned()));
-        one.insert(
-            "protocols".to_owned(),
-            Value::Array(vec![Value::String(wire.to_owned())]),
-        );
-        let mut probe_payload = Map::new();
-        probe_payload.insert("apiKey".to_owned(), Value::String(api_key.clone()));
-        probe_payload.insert(
-            "models".to_owned(),
-            Value::Array(models.iter().cloned().map(Value::String).collect()),
-        );
-        probe_payload.insert(
-            "candidates".to_owned(),
-            Value::Array(vec![Value::Object(one)]),
-        );
-        if let Some(proxy) = payload.get("proxy") {
-            probe_payload.insert("proxy".to_owned(), proxy.clone());
-        }
-        if let Some(fingerprint) = payload.get("clientFingerprint") {
-            probe_payload.insert("clientFingerprint".to_owned(), fingerprint.clone());
-        }
-        let report = check_connectivity(&probe_payload, proxy_config).await?;
-        let detected_at = chrono::Utc::now().timestamp_millis();
-        let rows = report
-            .get("results")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let supported = rows.iter().find(|row| {
-            row.get("supported")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        });
-        let selected = supported.or_else(|| rows.first());
-        let mut result = Map::new();
-        result.insert("wire".to_owned(), Value::String(wire.to_owned()));
-        result.insert("baseUrl".to_owned(), Value::String(base.clone()));
-        result.insert("detectedAt".to_owned(), json!(detected_at));
-        if let Some(selected_row) = selected {
-            result.insert(
-                "ok".to_owned(),
-                selected_row
-                    .get("supported")
-                    .cloned()
-                    .unwrap_or(Value::Bool(false)),
-            );
-            result.insert(
-                "model".to_owned(),
-                selected_row.get("model").cloned().unwrap_or(Value::Null),
-            );
-            let protocol = selected_row
-                .get("protocols")
-                .and_then(Value::as_array)
-                .and_then(|items| items.first())
-                .cloned()
-                .unwrap_or(Value::Null);
-            result.insert(
-                "endpoint".to_owned(),
-                protocol.get("endpoint").cloned().unwrap_or(Value::Null),
-            );
-            result.insert(
-                "durationMs".to_owned(),
-                protocol.get("durationMs").cloned().unwrap_or(Value::Null),
-            );
-            result.insert(
-                "status".to_owned(),
-                protocol.get("status").cloned().unwrap_or(Value::Null),
-            );
-            result.insert(
-                "message".to_owned(),
-                protocol.get("message").cloned().unwrap_or(Value::Null),
-            );
-            result.insert(
-                "usage".to_owned(),
-                protocol.get("usage").cloned().unwrap_or(Value::Null),
-            );
-            result.insert(
-                "warning".to_owned(),
-                protocol.get("warning").cloned().unwrap_or(Value::Null),
-            );
+        let raw = if api_key.is_empty() || models.is_empty() {
+            json!({
+                "ok": false, "status": Value::Null, "endpoint": Value::Null,
+                "message": if api_key.is_empty() { "No API key available." } else { "No probe model available." },
+                "duration_ms": 0.0, "usage": Value::Null, "warning": Value::Null,
+            })
         } else {
-            result.insert("ok".to_owned(), Value::Bool(false));
-            result.insert(
-                "message".to_owned(),
-                Value::String("No probe result".to_owned()),
+            let mut probe_payload = Map::new();
+            probe_payload.insert("apiKey".to_owned(), Value::String(api_key.clone()));
+            probe_payload.insert(
+                "models".to_owned(),
+                Value::Array(models.iter().cloned().map(Value::String).collect()),
             );
-        }
-        results.push(Value::Object(result));
+            probe_payload.insert(
+                "candidates".to_owned(),
+                Value::Array(vec![json!({
+                    "baseUrl": base,
+                    "urlMode": "base",
+                    "protocols": [wire],
+                })]),
+            );
+            if let Some(value) = &fingerprint {
+                probe_payload.insert("clientFingerprint".to_owned(), value.clone());
+            }
+            if let Some(value) = &headers {
+                probe_payload.insert("headers".to_owned(), Value::Object(value.clone()));
+            }
+            let report = check_connectivity(&probe_payload, proxy_config).await?;
+            let rows = report
+                .get("results")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let supported = rows.iter().find(|row| {
+                row.get("supported")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            });
+            let selected = supported.or_else(|| rows.first());
+            match selected.and_then(|selected| {
+                selected
+                    .get("protocols")
+                    .and_then(Value::as_array)
+                    .and_then(|items| items.first())
+                    .cloned()
+            }) {
+                Some(mut raw) => {
+                    raw["ok"] = raw.get("supported").cloned().unwrap_or(Value::Bool(false));
+                    raw["model"] = selected
+                        .and_then(|selected| selected.get("model"))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    raw
+                }
+                None => json!({"ok": false, "status": Value::Null, "endpoint": Value::Null,
+                    "message": "No probe result", "duration_ms": 0.0, "usage": Value::Null,
+                    "warning": Value::Null}),
+            }
+        };
+        results.push(detection_result(wire, &base, "base", &raw, Value::Null));
     }
     Ok(json!({ "results": results }))
+}
+
+/// 聊天检测也接受用户填写的完整 action 地址,但只保留 Base 部分。
+fn normalize_detection_base(base_url: &str) -> String {
+    let base = strip_endpoint_suffix(base_url);
+    let without_query = base
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(&base)
+        .trim_end_matches('/');
+    if let Some(index) = without_query.to_ascii_lowercase().find("/models/") {
+        return without_query[..index].to_owned();
+    }
+    without_query.to_owned()
+}
+
+fn decision_answer_valid(wire: &str, data: &Value) -> Result<(), String> {
+    let answer = match wire {
+        wr_domain::provider::endpoint_wire::OPENAI_DECISIONS => data
+            .get("answers")
+            .and_then(Value::as_array)
+            .and_then(|answers| answers.first())
+            .ok_or_else(|| "Upstream did not return the expected decision answer.".to_owned())?,
+        wr_domain::provider::endpoint_wire::SYSTEMONE => data
+            .get("answers")
+            .and_then(Value::as_object)
+            .and_then(|answers| answers.get("ok"))
+            .ok_or_else(|| "Upstream did not return the expected System One answer.".to_owned())?,
+        _ => return Err("Unsupported decision endpoint wire.".to_owned()),
+    };
+    let answer = answer
+        .as_object()
+        .ok_or_else(|| "Upstream returned an invalid decision answer.".to_owned())?;
+    let (expected_type, value_key) = if wire == wr_domain::provider::endpoint_wire::SYSTEMONE {
+        ("noul", "noul")
+    } else {
+        ("predicate", "probability")
+    };
+    if answer.get("type").and_then(Value::as_str) != Some(expected_type) {
+        return Err(format!(
+            "Upstream returned an unexpected decision answer type; expected '{expected_type}'."
+        ));
+    }
+    let valid = answer
+        .get(value_key)
+        .and_then(Value::as_f64)
+        .is_some_and(|value| value.is_finite() && (0.0..=1.0).contains(&value));
+    if !valid {
+        return Err(format!(
+            "Upstream decision answer is missing a valid '{value_key}' value."
+        ));
+    }
+    Ok(())
+}
+
+async fn probe_decision_protocol(wire: &str, request: ProbeRequest<'_>) -> Value {
+    let ProbeRequest {
+        base_url,
+        api_key,
+        model,
+        proxy_config,
+        url_mode_full,
+        client_fingerprint,
+        provider_headers,
+    } = request;
+    if api_key.is_empty() || model.trim().is_empty() {
+        return json!({
+            "ok": false, "status": Value::Null, "endpoint": Value::Null,
+            "message": if api_key.is_empty() { "No API key available." } else { "No probe model available." },
+            "duration_ms": 0.0, "usage": Value::Null, "warning": Value::Null,
+        });
+    }
+    // 决策端点有效家族固定 OpenAI,不继承 Anthropic/Gemini 主协议认证。
+    let provider = probe_provider(
+        base_url,
+        api_key,
+        "openai",
+        provider_headers,
+        client_fingerprint,
+        url_mode_full,
+        None,
+    );
+    let Some(url) = protocol_convert::decision_endpoint(&provider, wire) else {
+        return json!({"ok": false, "status": Value::Null, "endpoint": Value::Null,
+            "message": "Unsupported decision endpoint wire.", "duration_ms": 0.0,
+            "usage": Value::Null, "warning": Value::Null});
+    };
+    let endpoint_display = url.split(['?', '#']).next().unwrap_or(&url).to_owned();
+    let body = if wire == wr_domain::provider::endpoint_wire::SYSTEMONE {
+        json!({"model": model, "state": "ok", "questions": {"ok": {"type": "noul"}}})
+    } else {
+        json!({"model": model, "input": "ok", "questions": [{"type": "predicate", "name": "ok"}]})
+    };
+    let headers = protocol_convert::upstream_headers_with_fingerprint(&provider, None);
+    let started = Instant::now();
+    let client = probe_client(&probe_proxy_decision(proxy_config, &url));
+    let mut request = client.post(&url);
+    for (key, value) in &headers {
+        if let Some(text) = value.as_str() {
+            request = request.header(key.as_str(), text);
+        }
+    }
+    request = request.body(serde_json::to_vec(&body).unwrap_or_else(|_| b"{}".to_vec()));
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            return json!({"ok": false, "status": Value::Null, "endpoint": endpoint_display,
+                "message": format!("Endpoint unreachable: {}", wr_infra::upstream::reqwest_error_message(&error)),
+                "duration_ms": duration_ms(started), "usage": Value::Null, "warning": Value::Null});
+        }
+    };
+    let status = i64::from(response.status().as_u16());
+    let text = response.text().await.unwrap_or_default();
+    let data = serde_json::from_str::<Value>(&text).ok();
+    let failure = if status >= 400 {
+        Some(format!("HTTP {status}"))
+    } else if data.is_none() {
+        Some("Upstream returned an invalid JSON response.".to_owned())
+    } else if response_has_error(data.as_ref().expect("checked")) {
+        Some("Upstream returned an error object.".to_owned())
+    } else {
+        decision_answer_valid(wire, data.as_ref().expect("checked")).err()
+    };
+    // 2xx 形状错误是协议不可用,不回显正文,避免上游反射认证头。
+    let warning = if failure.is_none() {
+        model_echo_warning(model, &response_model_echo(data.as_ref().expect("checked")))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let ok = failure.is_none();
+    let message = failure
+        .map(|reason| {
+            if status >= 400 {
+                reason
+            } else {
+                format!("Model not available: {reason}")
+            }
+        })
+        .unwrap_or_else(|| format!("HTTP {status}"));
+    json!({
+        "ok": ok, "status": status, "endpoint": endpoint_display, "message": message,
+        "warning": warning, "duration_ms": duration_ms(started),
+        "usage": data.as_ref().map(response_usage).unwrap_or(Value::Null),
+        "proxy": probe_proxy_label(proxy_config, &url),
+    })
+}
+
+async fn detect_decision_endpoints(
+    payload: &Map<String, Value>,
+    proxy_config: Option<&Map<String, Value>>,
+) -> Result<Value, String> {
+    let endpoints = py_iter(payload.get("endpoints"))?;
+    let models = str_list(py_iter(payload.get("models"))?);
+    let api_key = pick_api_key(payload);
+    let fingerprint = payload
+        .get("clientFingerprint")
+        .filter(|value| value.is_object())
+        .cloned();
+    let headers = payload
+        .get("headers")
+        .filter(|value| value.is_object())
+        .and_then(Value::as_object)
+        .cloned();
+    let proxy = proxy_config.cloned();
+    let rows = futures_util::stream::iter(endpoints)
+        .map(|endpoint| {
+            let api_key = api_key.clone();
+            let models = models.clone();
+            let fingerprint = fingerprint.clone();
+            let headers = headers.clone();
+            let proxy = proxy.clone();
+            async move {
+                let Some(endpoint) = endpoint.as_object() else {
+                    return json!({"wire": Value::Null, "baseUrl": Value::Null, "urlMode": "base",
+                        "detectedAt": chrono::Utc::now().timestamp_millis(), "ok": false,
+                        "status": Value::Null, "endpoint": Value::Null, "model": Value::Null,
+                        "durationMs": 0.0, "message": "Decision endpoint must be an object.",
+                        "usage": Value::Null, "warning": Value::Null});
+                };
+                let wire = endpoint.get("wire").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+                let base = ["baseUrl", "base_url"]
+                    .iter()
+                    .find_map(|key| endpoint.get(*key).and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let url_mode = endpoint
+                    .get("urlMode")
+                    .or_else(|| endpoint.get("url_mode"))
+                    .and_then(Value::as_str)
+                    .map(UrlMode::parse)
+                    .unwrap_or_default();
+                let full = url_mode.is_full();
+                let endpoint_models = endpoint
+                    .get("models")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items.iter().filter_map(Value::as_str).map(str::trim)
+                            .filter(|model| !model.is_empty()).map(str::to_owned).collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let model = endpoint_models.first().or_else(|| models.first()).cloned().unwrap_or_default();
+                let raw = if base.is_empty() {
+                    json!({"ok": false, "status": Value::Null, "endpoint": Value::Null,
+                        "message": "No base URL.", "duration_ms": 0.0, "usage": Value::Null, "warning": Value::Null})
+                } else if !matches!(wire.as_str(), wr_domain::provider::endpoint_wire::OPENAI_DECISIONS | wr_domain::provider::endpoint_wire::SYSTEMONE) {
+                    json!({"ok": false, "status": Value::Null, "endpoint": Value::Null,
+                        "message": "Unsupported decision endpoint wire.", "duration_ms": 0.0, "usage": Value::Null, "warning": Value::Null})
+                } else {
+                    probe_decision_protocol(
+                        &wire,
+                        ProbeRequest {
+                            base_url: &base,
+                            api_key: &api_key,
+                            model: &model,
+                            proxy_config: proxy.as_ref(),
+                            url_mode_full: full,
+                            client_fingerprint: fingerprint.as_ref(),
+                            provider_headers: headers.as_ref(),
+                        },
+                    )
+                    .await
+                };
+                detection_result(&wire, &base, if full { "full" } else { "base" }, &raw, json!(model))
+            }
+        })
+        .buffered(DECISION_PROBE_CONCURRENCY)
+        .collect::<Vec<_>>()
+        .await;
+    Ok(json!({"results": rows}))
 }
 
 // ---------------------------------------------------------------------------
@@ -1327,8 +1725,6 @@ enum ListAuth {
     Bearer,
     /// `x-api-key` + `anthropic-version`。
     Anthropic,
-    /// `x-goog-api-key`。
-    Gemini,
 }
 
 impl ListAuth {
@@ -1341,7 +1737,6 @@ impl ListAuth {
                 ("x-api-key", api_key.to_owned()),
                 ("anthropic-version", "2023-06-01".to_owned()),
             ],
-            Self::Gemini => vec![("x-goog-api-key", api_key.to_owned())],
         }
     }
 }
@@ -1351,7 +1746,7 @@ impl ListAuth {
 fn model_list_candidates(base_url: &str, protocol: &str) -> Vec<String> {
     let base = base_url.trim_end_matches('/');
     // Gemini 家族:含 /v1(含 /v1beta)→ 同版本段下 /models;根 →
-// /v1beta/models。
+    // /v1beta/models。
     if protocol.starts_with("gemini") {
         if base.contains("/v1") {
             return vec![format!("{base}/models")];
@@ -1363,6 +1758,34 @@ fn model_list_candidates(base_url: &str, protocol: &str) -> Vec<String> {
         return vec![format!("{base}/models")];
     }
     vec![format!("{base}/v1/models"), format!("{base}/models")]
+}
+
+/// 与 `protocol::endpoint()` 的 Gemini query-key 语义一致;指纹 query
+/// 同样附加(模型列表端点没有内置预设 query,仅保留统一入口)。
+fn gemini_model_list_url(provider: &Provider, url: &str) -> String {
+    let mut url = url.to_owned();
+    let mut append = |query: String| {
+        url.push(if url.contains('?') { '&' } else { '?' });
+        url.push_str(&query);
+    };
+    let query_mode = provider
+        .headers
+        .get("x-wrouter-gemini-key-mode")
+        .and_then(Value::as_str)
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("query"));
+    if query_mode && !provider.api_key.is_empty() {
+        // 直接复用运行时 Gemini URL 构造的 query-key 编码,不复制编码实现。
+        let auth_url = protocol_convert::endpoint("gemini", provider, "", false);
+        if let Some((_, query)) = auth_url.split_once('?') {
+            append(query.to_owned());
+        }
+    }
+    if let Some(query) =
+        wr_domain::protocol::client_fingerprint::resolve_fingerprint_query(provider, None)
+    {
+        append(query);
+    }
+    url
 }
 
 /// 解析 Gemini 分页页:`models[].name` 剥 `models/` 前缀;返回
@@ -1455,6 +1878,30 @@ pub async fn fetch_provider_models(
         strip_endpoint_suffix(&base_raw)
     };
     let merged_proxy = with_payload_override(proxy_config, payload);
+    let family = if protocol.starts_with("gemini") {
+        "gemini"
+    } else if protocol.starts_with("anthropic") {
+        "anthropic"
+    } else {
+        "openai"
+    };
+    let style = if protocol == "openai_responses" {
+        Some("openai_responses")
+    } else {
+        None
+    };
+    let provider = probe_provider(
+        &base_url,
+        &api_key,
+        family,
+        payload.get("headers").and_then(Value::as_object),
+        payload
+            .get("clientFingerprint")
+            .filter(|value| value.is_object()),
+        url_mode_full,
+        style,
+    );
+    let outbound_headers = protocol_convert::upstream_headers_with_fingerprint(&provider, None);
     let client = probe_client(&probe_proxy_decision(merged_proxy.as_ref(), &base_url));
     let started = Instant::now();
     let mut status: Option<i64> = None;
@@ -1467,14 +1914,17 @@ pub async fn fetch_provider_models(
             .into_iter()
             .next()
             .expect("gemini candidates are never empty");
+        let url = gemini_model_list_url(&provider, &url);
         let mut page_token = String::new();
         for _ in 0..MODEL_LIST_MAX_PAGES {
             let mut request = client
                 .get(&url)
                 .header("accept", "application/json")
                 .query(&[("pageSize", MODEL_LIST_PAGE_SIZE.to_string())]);
-            for (key, value) in ListAuth::Gemini.headers(&api_key) {
-                request = request.header(key, value);
+            for (key, value) in &outbound_headers {
+                if let Some(text) = value.as_str() {
+                    request = request.header(key.as_str(), text);
+                }
             }
             if !page_token.is_empty() {
                 request = request.query(&[("pageToken", page_token.clone())]);
@@ -1503,7 +1953,7 @@ pub async fn fetch_provider_models(
         }
     } else {
         // 认证遍历:anthropic 先 x-api-key,全链 401/403 → 回落 Bearer
-// (兼容只认 Bearer 的中转站);openai 单 Bearer。
+        // (兼容只认 Bearer 的中转站);openai 单 Bearer。
         let passes: &[ListAuth] = if protocol.starts_with("anthropic") {
             &[ListAuth::Anthropic, ListAuth::Bearer]
         } else {
@@ -1516,8 +1966,30 @@ pub async fn fetch_provider_models(
             let mut saw_auth_rejection = false;
             for url in &urls {
                 let mut request = client.get(url).header("accept", "application/json");
+                // Bearer 回落轮必须移除 Anthropic 认证头;显式自定义认证头仍优先。
+                let mut pass_headers = outbound_headers.clone();
+                for key in ["authorization", "x-api-key", "api-key"] {
+                    pass_headers.remove(key);
+                }
+                for (key, value) in &provider.headers {
+                    if matches!(
+                        key.to_ascii_lowercase().as_str(),
+                        "authorization" | "x-api-key" | "api-key"
+                    ) && let Some(text) = value.as_str()
+                    {
+                        pass_headers
+                            .insert(key.to_ascii_lowercase(), Value::String(text.to_owned()));
+                    }
+                }
                 for (key, value) in auth.headers(&api_key) {
-                    request = request.header(key, value);
+                    pass_headers
+                        .entry(key.to_owned())
+                        .or_insert_with(|| Value::String(value));
+                }
+                for (key, value) in &pass_headers {
+                    if let Some(text) = value.as_str() {
+                        request = request.header(key.as_str(), text);
+                    }
                 }
                 let response = match request.send().await {
                     Ok(response) => response,

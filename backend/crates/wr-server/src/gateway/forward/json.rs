@@ -197,8 +197,7 @@ pub async fn forward_json(
 
     // --- API key 模型白名单(R5;2026-09-26 起按完整请求选择器匹配,
     //     canonical 兜底兼容存量裸名条目) ---
-    if let Some(message) = api_key_model_error(&snapshot, identity, &client_requested_model)
-    {
+    if let Some(message) = api_key_model_error(&snapshot, identity, &client_requested_model) {
         deps.record_log_extra(
             &snapshot,
             request_id,
@@ -444,12 +443,21 @@ pub async fn forward_json(
         Some(RouteModelRef::Aggregate(reference)) => Some(reference.group.name.clone()),
         _ => None,
     };
-    let response_cache_key =
-        if resolved_savings.response_cache && !cache_bypass && !is_aggregate_request {
-            wr_domain::gateway::response_cache_key(protocol, &payload)
-        } else {
-            None
-        };
+    let cache_endpoint = response_cache_endpoint(&snapshot, protocol, &plan, effective_target);
+    let response_cache_key = if resolved_savings.response_cache
+        && !cache_bypass
+        && !is_aggregate_request
+        && let Some((_, endpoint)) = &cache_endpoint
+    {
+        wr_domain::gateway::response_cache_key(
+            protocol,
+            &payload,
+            &endpoint.key,
+            &endpoint.identity(),
+        )
+    } else {
+        None
+    };
     if let Some(cache_key) = &response_cache_key
         && let Some(hit) =
             response_cache_lookup(deps, cache_key, &snapshot.config.savings.response_cache).await
@@ -463,6 +471,17 @@ pub async fn forward_json(
         let mut hit_extra = savings_extra.clone();
         hit_extra.insert("cacheSource".to_owned(), json!("hit"));
         hit_extra.insert("costSavedUsd".to_owned(), json!(cost_saved));
+        let cached_provider_id = if let Some((provider, endpoint)) = &cache_endpoint {
+            let effective = provider.with_endpoint(endpoint);
+            hit_extra.insert(
+                "provider_protocol".to_owned(),
+                Value::String(effective.effective_wire_protocol().to_owned()),
+            );
+            hit_extra.insert("provider_endpoint".to_owned(), endpoint.to_log_value());
+            Some(provider.id.clone())
+        } else {
+            None
+        };
         deps.record_log_extra(
             &snapshot,
             request_id,
@@ -475,7 +494,7 @@ pub async fn forward_json(
                 provider_attempts: trail_provider_ids(&attempts),
                 retry_attempts: trail_values(&attempts),
                 end_reason: "cache_hit",
-                provider: None,
+                provider: cached_provider_id,
                 account: None,
                 api_key_id: Some(identity.key_id.clone()),
                 first_byte_ms: None,
@@ -660,9 +679,7 @@ pub async fn forward_json(
                         first_byte_ms: None,
                         error: Some(failure.message().to_owned()),
                     },
-                    failure_log_extra(
-                        deps, &snapshot, identity, &headers, &payload, None, None,
-                    ),
+                    failure_log_extra(deps, &snapshot, identity, &headers, &payload, None, None),
                 );
                 return Ok(ForwardJsonResult {
                     status,
@@ -1009,6 +1026,7 @@ pub(super) async fn request_with_fallback(
 ) -> Result<ForwardSuccess, ForwardFailure> {
     let fallback_mode = plan.fallback.mode.as_str().to_owned();
     let mut last_error: Option<String> = None;
+    let mut endpoint_config_error = false;
     let mut last_fallback_response: Option<ForwardSuccess> = None;
     // 20260905_04:聚合组(sticky 成功回写消费;单模型为 None)。
     let group = match route_target {
@@ -1043,6 +1061,7 @@ pub(super) async fn request_with_fallback(
             breaker_config,
             &attempt_model,
             attempt_target,
+            protocol,
             resolved,
             session_key,
             payload,
@@ -1081,6 +1100,51 @@ pub(super) async fn request_with_fallback(
             {
                 continue;
             }
+            // P3:候选确定后解析本次出站端点；显式绑定不可用是配置
+            // 错误，不发送上游，但继续后续候选。
+            let selected_endpoint = match provider.select_endpoint(protocol, candidate_model) {
+                Ok(endpoint) => endpoint,
+                Err(error) => {
+                    endpoint_config_error = true;
+                    last_error = Some(error.to_string());
+                    let provider_endpoint = match &error {
+                        wr_domain::provider::EndpointSelectionError::BoundEndpointUnavailable {
+                            wire,
+                            ..
+                        } => Some(json!({
+                            "source": "attached",
+                            "key": wire,
+                            "wire": wire,
+                        })),
+                    };
+                    trail_push(
+                        attempts,
+                        AttemptRecord {
+                            attempt_id: attempt_id_for(&provider.id, 0),
+                            provider: provider.id.clone(),
+                            model: candidate_model.to_owned(),
+                            account: account_id.clone(),
+                            status: 0,
+                            error: Some(error.to_string()),
+                            duration_ms: 0.0,
+                            wait_ms: 0.0,
+                            wait_source: None,
+                            queued_ms: 0.0,
+                            sent_offset_ms: None,
+                            started_at: iso_now(),
+                            upstream_request: None,
+                            upstream_request_headers: None,
+                            upstream_response: None,
+                            upstream_headers: None,
+                            conversion: None,
+                            response_truncated: false,
+                            provider_endpoint,
+                            response_size: None,
+                        },
+                    );
+                    continue;
+                }
+            };
             // Python 非流路径不检查 acquire.ok —— 历史对齐(R3,见 14 号
             // 文档)。20261016_01 A-3 改为与流式同语义:排队超时/拒绝时
             // 落一条排队尝试行并整体终止(429 concurrency_limited),
@@ -1135,9 +1199,8 @@ pub(super) async fn request_with_fallback(
                     .publish(events::inflight_changed_event(request_id, "processing"));
             }
 
-            // P3:候选确定后解析本次出站端点；URL/转换/解码/指纹统一消费
-            // 有效 Provider 视图，原始 provider 仍用于 breaker/凭据/并发。
-            let selected_endpoint = provider.select_endpoint(protocol, candidate_model);
+            // URL/转换/解码/指纹统一消费有效 Provider 视图，原始
+            // provider 仍用于 breaker/凭据/并发。
             let effective_provider = provider.with_endpoint(&selected_endpoint);
             let provider = &effective_provider;
             // 客户端指纹(20261016_03):出站 URL query 与请求头按该候选
@@ -1579,9 +1642,15 @@ pub(super) async fn request_with_fallback(
                         resolved,
                         session_key,
                         payload,
-                        provider,
-                        account_id.as_deref(),
-                        &attempt_model,
+                        &EndpointSelectionContext {
+                            client_wire: protocol,
+                            selected_endpoint: &selected_endpoint,
+                        },
+                        &BoundTargetContext {
+                            provider,
+                            account_id: account_id.as_deref(),
+                            model: &attempt_model,
+                        },
                         &upstream_usage,
                     );
                     // 20260905_04:聚合 sticky 成功回写(键空间独立)。
@@ -1589,6 +1658,10 @@ pub(super) async fn request_with_fallback(
                         deps,
                         group,
                         session_key,
+                        &EndpointSelectionContext {
+                            client_wire: protocol,
+                            selected_endpoint: &selected_endpoint,
+                        },
                         provider,
                         account_id.as_deref(),
                         candidate_model,
@@ -1616,8 +1689,16 @@ pub(super) async fn request_with_fallback(
     if let Some(success) = last_fallback_response {
         return Ok(success);
     }
+    let message = if endpoint_config_error {
+        format!(
+            "invalid_provider_endpoint_config: {}",
+            last_error.unwrap_or_else(|| "bound endpoint unavailable".to_owned())
+        )
+    } else {
+        last_error.unwrap_or_else(|| "No provider available".to_owned())
+    };
     Err(ForwardFailure::Error(ForwardError {
-        message: last_error.unwrap_or_else(|| "No provider available".to_owned()),
+        message,
         attempts: trail_provider_ids(attempts),
     }))
 }

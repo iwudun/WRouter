@@ -4,15 +4,22 @@ export const BUILTIN_FUSION_TOOL_SERVER_NAME = "wr-fusion-builtins";
 export const BUILTIN_FUSION_VISION_TOOL_NAME = "vision_understand";
 export const BUILTIN_FUSION_WEB_SEARCH_TOOL_NAME = "web_search";
 
-export type GatewayProviderProtocol =
+export type GatewayChatProtocol =
   | "openai_responses"
   | "openai_chat_completions"
-  | "anthropic_messages";
+  | "anthropic_messages"
+  | "gemini_generate_content";
 
-export type ProviderEndpointProtocol =
-  | GatewayProviderProtocol
+/** 兼容别名：历史组件仍用 GatewayProviderProtocol 表示聊天 wire。 */
+export type GatewayProviderProtocol = GatewayChatProtocol;
+
+export type GatewayDecisionProtocol =
   | "openai_decisions"
   | "systemone";
+
+export type ProviderEndpointProtocol =
+  | GatewayChatProtocol
+  | GatewayDecisionProtocol;
 
 export type ProviderEndpointConfig = {
   api_base_url: string;
@@ -48,7 +55,7 @@ export type ProviderClientFingerprintOverride = {
  *  `wr-domain/src/protocol/presets/*.json` 同源维护:增删预设时两侧同步;
  *  权威始终在后端(未知 id 归 off,保存门禁拒绝不兼容组合)。 */
 export type ClientFingerprintPresetInfo = {
-  compatibleProtocols: Array<"openai" | "openai_responses" | "anthropic">;
+  compatibleProtocols: Array<"openai" | "openai_responses" | "anthropic" | "gemini">;
   id: string;
   label: string;
 };
@@ -376,7 +383,9 @@ export type GatewayProviderProbeCandidatesRequest = {
 export type GatewayProviderModelsFetchRequest = {
   apiKey?: string;
   baseUrl: string;
-  protocol: GatewayProviderProtocol;
+  clientFingerprint?: ProviderClientFingerprintOverride;
+  headers?: Record<string, string>;
+  protocol: GatewayChatProtocol;
   proxy?: ProviderProxyOverride;
   urlMode?: ProviderUrlMode;
 };
@@ -468,15 +477,33 @@ export type GatewayProviderConnectivityCheckReport = {
   results: GatewayProviderConnectivityCheckModelResult[];
 };
 
-/** P2:一键检测同一 base URL 上的聊天三线格式；只建议，不落库。 */
+/** P2:一键检测聊天 wire 或已配置决策端点；只建议，不落库。 */
 export type GatewayProviderEndpointDetectionRequest = {
-  apiKey?: string;
-  baseUrl: string;
-  clientFingerprint?: ProviderClientFingerprintOverride;
-  models?: string[];
-  proxy?: ProviderProxyOverride;
-  urlMode?: ProviderUrlMode;
-};
+  headers?: Record<string, string>;
+} & (
+  | {
+      kind?: "chat";
+      apiKey?: string;
+      baseUrl: string;
+      clientFingerprint?: ProviderClientFingerprintOverride;
+      models?: string[];
+      proxy?: ProviderProxyOverride;
+      urlMode?: ProviderUrlMode;
+    }
+  | {
+      kind: "decision";
+      apiKey?: string;
+      clientFingerprint?: ProviderClientFingerprintOverride;
+      endpoints: Array<{
+        wire: GatewayDecisionProtocol;
+        baseUrl: string;
+        urlMode: ProviderUrlMode;
+        models?: string[];
+      }>;
+      models?: string[];
+      proxy?: ProviderProxyOverride;
+    }
+);
 
 export type GatewayProviderEndpointDetectionResult = {
   baseUrl: string;
@@ -488,8 +515,9 @@ export type GatewayProviderEndpointDetectionResult = {
   ok: boolean;
   status?: number | null;
   usage?: unknown;
+  urlMode?: ProviderUrlMode;
   warning?: string | null;
-  wire: GatewayProviderProtocol;
+  wire: ProviderEndpointProtocol;
 };
 
 export type GatewayProviderEndpointDetectionReport = {

@@ -20,6 +20,7 @@ pub(super) async fn replay_cached_response(
     attempts: &AttemptTrail,
     savings_extra: &Map<String, Value>,
     cache_key: Option<&str>,
+    cache_endpoint: Option<&(Provider, wr_domain::provider::SelectedEndpoint)>,
 ) -> Result<bool, StreamPipelineError> {
     if let Some(cache_key) = cache_key
         && let Some(hit) =
@@ -31,6 +32,17 @@ pub(super) async fn replay_cached_response(
         let mut hit_extra = savings_extra.clone();
         hit_extra.insert("cacheSource".to_owned(), json!("hit"));
         hit_extra.insert("costSavedUsd".to_owned(), json!(cost_saved));
+        let cached_provider_id = if let Some((provider, endpoint)) = cache_endpoint {
+            let effective = provider.with_endpoint(endpoint);
+            hit_extra.insert(
+                "provider_protocol".to_owned(),
+                Value::String(effective.effective_wire_protocol().to_owned()),
+            );
+            hit_extra.insert("provider_endpoint".to_owned(), endpoint.to_log_value());
+            Some(provider.id.clone())
+        } else {
+            None
+        };
         let frames = match wr_domain::semantic::synthesis::synthesize_client_response_frames(
             protocol,
             &hit.payload,
@@ -76,7 +88,7 @@ pub(super) async fn replay_cached_response(
                     provider_attempts: trail_provider_ids(&attempts),
                     retry_attempts: trail_values(&attempts),
                     end_reason: "cache_hit",
-                    provider: None,
+                    provider: cached_provider_id,
                     account: None,
                     api_key_id: Some(identity.key_id.clone()),
                     first_byte_ms: None,

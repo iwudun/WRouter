@@ -1,0 +1,20 @@
+{
+  "case_id": "gemini-client-attached-gemini-endpoint",
+  "spec_ref": "20261202_01 §6.2/§13.2 · Gemini 客户端 → 附加 Gemini 端点",
+  "captured_at": "2026-12-03T11:28:06",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "gemini-client-attached-gemini-endpoint-gemini",
+      "path": "/gemini-client-attached-gemini-endpoint-gemini/v1beta/models/m-golden:generateContent",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*",
+        "x-goog-api-key": "sk-upstream-golden"
+      },
+      "body_bytes": 77,
+      "body_sha256": "4f31a02bea6a1d9d5c5d22ac02e49245d7b8be238da46178c1eb74b18950a89e",
+      "body": "{\"model\":\"m-golden\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Say hi\"}]}]}"
+    }
+  ]
+}

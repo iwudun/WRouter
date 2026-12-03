@@ -4,11 +4,11 @@
 //! 路由候选、凭据池、代理/指纹、非流 HTTP、日志与计费骨架。
 
 use super::*;
+use wr_domain::protocol::decision_endpoint;
 use wr_domain::protocol::decisions::{
     DecisionProtocol, decisions_as_systemone, parse_usage, systemone_as_decisions,
     translate_response, validate_request,
 };
-use wr_domain::protocol::decision_endpoint;
 use wr_domain::provider::endpoint_wire;
 use wr_domain::semantic::Usage;
 
@@ -68,6 +68,7 @@ async fn forward_decision(
                 .unwrap_or_default(),
             error.status,
             None,
+            None,
             identity,
             started,
             Some(error.message.clone()),
@@ -91,6 +92,7 @@ async fn forward_decision(
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
             502,
+            None,
             None,
             identity,
             started,
@@ -132,6 +134,7 @@ async fn forward_decision(
             &requested_model,
             400,
             None,
+            None,
             identity,
             started,
             Some(message.clone()),
@@ -144,6 +147,7 @@ async fn forward_decision(
     let breaker_config = snapshot.config.reliability.circuit_breaker.clone();
     let plan = build_fallback_plan(snapshot, &client_model);
     let mut last_error = "No decision endpoint available".to_owned();
+    let mut last_endpoint = None;
     for plan_attempt in &plan.attempts {
         let attempt_model = plan_attempt
             .model
@@ -157,6 +161,7 @@ async fn forward_decision(
             &breaker_config,
             &attempt_model,
             attempt_target,
+            protocol,
             &ResolvedSavings::default(),
             None,
             &payload,
@@ -182,6 +187,7 @@ async fn forward_decision(
             else {
                 continue;
             };
+            last_endpoint = Some(endpoint.clone());
             let effective = provider.with_endpoint(&endpoint);
             let Some(url) = decision_endpoint(&effective, target_wire) else {
                 continue;
@@ -203,7 +209,11 @@ async fn forward_decision(
                         match decisions_as_systemone(&payload) {
                             Ok(value) => value,
                             Err(error) => {
-                                return Ok(decision_error_result(error.status, &error.message, request_id));
+                                return Ok(decision_error_result(
+                                    error.status,
+                                    &error.message,
+                                    request_id,
+                                ));
                             }
                         }
                     }
@@ -211,7 +221,11 @@ async fn forward_decision(
                         match systemone_as_decisions(&payload) {
                             Ok(value) => value,
                             Err(error) => {
-                                return Ok(decision_error_result(error.status, &error.message, request_id));
+                                return Ok(decision_error_result(
+                                    error.status,
+                                    &error.message,
+                                    request_id,
+                                ));
                             }
                         }
                     }
@@ -268,13 +282,18 @@ async fn forward_decision(
                                 &requested_model,
                                 error.status,
                                 Some(provider.id.clone()),
+                                Some(&endpoint),
                                 identity,
                                 started,
                                 Some(error.message.clone()),
                                 parse_usage(&value),
                                 0.0,
                             );
-                            return Ok(decision_error_result(error.status, &error.message, request_id));
+                            return Ok(decision_error_result(
+                                error.status,
+                                &error.message,
+                                request_id,
+                            ));
                         }
                     }
                 } else {
@@ -290,6 +309,7 @@ async fn forward_decision(
                     &requested_model,
                     response.status,
                     Some(provider.id.clone()),
+                    Some(&endpoint),
                     identity,
                     started,
                     Some(message.clone()),
@@ -321,11 +341,11 @@ async fn forward_decision(
                 &requested_model,
                 response.status,
                 Some(provider.id.clone()),
+                Some(&endpoint),
                 identity,
                 started,
-                (response.status >= 300).then(|| {
-                    format!("Upstream returned HTTP {}", response.status)
-                }),
+                (response.status >= 300)
+                    .then(|| format!("Upstream returned HTTP {}", response.status)),
                 semantic_usage,
                 cost,
             );
@@ -346,6 +366,7 @@ async fn forward_decision(
         &requested_model,
         400,
         None,
+        last_endpoint.as_ref(),
         identity,
         started,
         Some(last_error.clone()),
@@ -397,12 +418,21 @@ fn record_decision_log(
     model: &str,
     status: u16,
     provider: Option<String>,
+    provider_endpoint: Option<&wr_domain::provider::SelectedEndpoint>,
     identity: &GatewayIdentity,
     started: Instant,
     error: Option<String>,
     usage: Usage,
     cost_usd: f64,
 ) {
+    let mut extra = RequestLogExtra::default()
+        .with_identity(&identity.key_name)
+        .with_usage(usage.to_domain(), cost_usd);
+    if let Some(endpoint) = provider_endpoint {
+        let mut payload = Map::new();
+        payload.insert("provider_endpoint".to_owned(), endpoint.to_log_value());
+        extra = extra.with_extra(payload);
+    }
     deps.record_log_extra(
         snapshot,
         request_id,
@@ -427,9 +457,6 @@ fn record_decision_log(
             first_byte_ms: None,
             error,
         },
-        RequestLogExtra::default()
-            .with_identity(&identity.key_name)
-            .with_usage(usage.to_domain(), cost_usd),
+        extra,
     );
 }
-

@@ -325,14 +325,13 @@ impl ClientFingerprintOverride {
 /// 起旧别名不再读取);其他字段仍可按需传入 camel/snake 变体。空串/
 /// 非字符串视为假值跳过。
 pub fn raw_alias_str(raw: &Map<String, Value>, keys: &[&str]) -> Option<String> {
-    keys.iter()
-        .find_map(|key| {
-            raw.get(*key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        })
+    keys.iter().find_map(|key| {
+        raw.get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    })
 }
 
 /// provider 上游基地址(只认最新键 `api_base_url`)。
@@ -345,24 +344,33 @@ pub fn provider_api_key(raw: &Map<String, Value>) -> Option<String> {
     raw_alias_str(raw, &["api_key"])
 }
 
-/// 附加端点线格式（键值域；P3 仅聊天三条可选路，决策两条预留）。
+/// 附加端点线格式（键值域；四种聊天可选路，决策两条仅附加）。
 pub mod endpoint_wire {
     pub const OPENAI_CHAT: &str = "openai_chat_completions";
     pub const OPENAI_RESPONSES: &str = "openai_responses";
     pub const ANTHROPIC_MESSAGES: &str = "anthropic_messages";
+    pub const GEMINI_GENERATE_CONTENT: &str = "gemini_generate_content";
     pub const OPENAI_DECISIONS: &str = "openai_decisions";
     pub const SYSTEMONE: &str = "systemone";
 
     pub fn is_known(value: &str) -> bool {
         matches!(
             value,
-            OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES | OPENAI_DECISIONS | SYSTEMONE
+            OPENAI_CHAT
+                | OPENAI_RESPONSES
+                | ANTHROPIC_MESSAGES
+                | GEMINI_GENERATE_CONTENT
+                | OPENAI_DECISIONS
+                | SYSTEMONE
         )
     }
 
     /// 聊天模型可绑定的线格式（决策两条不参与模型绑定）。
     pub fn is_chat_wire(value: &str) -> bool {
-        matches!(value, OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES)
+        matches!(
+            value,
+            OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES | GEMINI_GENERATE_CONTENT
+        )
     }
 }
 
@@ -379,6 +387,25 @@ pub enum EndpointSource {
     Attached,
 }
 
+/// 显式模型绑定承诺的端点不可用；禁止静默回落主端点。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndpointSelectionError {
+    BoundEndpointUnavailable { model: String, wire: String },
+}
+
+impl std::fmt::Display for EndpointSelectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BoundEndpointUnavailable { model, wire } => write!(
+                f,
+                "Bound endpoint '{wire}' is unavailable for model '{model}'"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EndpointSelectionError {}
+
 /// 一次出站实际使用的端点（聊天目标；P4 决策端点复用地址/模型字段，
 /// 目标形状由独立 DecisionProtocol 表达）。
 #[derive(Debug, Clone, PartialEq)]
@@ -394,11 +421,35 @@ pub struct SelectedEndpoint {
 }
 
 impl SelectedEndpoint {
-    pub fn identity(&self) -> &str {
-        match self.source {
+    /// 缓存/粘性用的稳定端点身份。地址变化也必须换身份；query/fragment
+    /// 可能含密钥，只保留去除它们后的 base URL 并哈希，不泄露原文。
+    pub fn identity(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let normalized = self
+            .base_url
+            .trim()
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/');
+        let source = match self.source {
             EndpointSource::Main => "main",
-            EndpointSource::Attached => &self.key,
-        }
+            EndpointSource::Attached => "attached",
+        };
+        let mut hasher = Sha256::new();
+        hasher.update(source.as_bytes());
+        hasher.update([0]);
+        hasher.update(self.key.as_bytes());
+        hasher.update([0]);
+        hasher.update(normalized.as_bytes());
+        hasher.update([0]);
+        hasher.update(self.url_mode.as_str().as_bytes());
+        let digest = hasher.finalize();
+        let fingerprint = digest[..8]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        format!("{source}:{}:{fingerprint}", self.key)
     }
 
     /// 调用日志尝试行的端点事实（不写 secret）。
@@ -424,7 +475,7 @@ fn canonical_wire_for(protocol: ProviderProtocol, style: Option<&str>) -> &'stat
         ProviderProtocol::Gemini => match style {
             Some("gemini_stream_generate_content") => "gemini_stream_generate_content",
             Some("gemini_interactions") => "gemini_interactions",
-            _ => "gemini_generate_content",
+            _ => endpoint_wire::GEMINI_GENERATE_CONTENT,
         },
     }
 }
@@ -435,6 +486,7 @@ fn wire_family(key: &str) -> Option<ProviderProtocol> {
             Some(ProviderProtocol::OpenAi)
         }
         endpoint_wire::ANTHROPIC_MESSAGES => Some(ProviderProtocol::Anthropic),
+        endpoint_wire::GEMINI_GENERATE_CONTENT => Some(ProviderProtocol::Gemini),
         _ => None,
     }
 }
@@ -485,9 +537,7 @@ fn parse_endpoints(
                 ));
             }
             None => {
-                return Err(format!(
-                    "provider endpoint {key} requires explicit urlMode"
-                ));
+                return Err(format!("provider endpoint {key} requires explicit urlMode"));
             }
         };
         let base_url = if url_mode.is_full() {
@@ -525,9 +575,7 @@ fn parse_endpoints(
                     models.push(model.to_owned());
                 }
                 if models.is_empty() {
-                    return Err(format!(
-                        "provider endpoint {key} models must not be empty"
-                    ));
+                    return Err(format!("provider endpoint {key} models must not be empty"));
                 }
                 Some(models)
             }
@@ -555,10 +603,7 @@ fn parse_model_wires(
     main_wire: &str,
     endpoints: &BTreeMap<String, ProviderEndpoint>,
 ) -> Result<BTreeMap<String, String>, String> {
-    let Some(value) = raw
-        .get("modelWires")
-        .or_else(|| raw.get("model_wires"))
-    else {
+    let Some(value) = raw.get("modelWires").or_else(|| raw.get("model_wires")) else {
         return Ok(BTreeMap::new());
     };
     let Some(items) = value.as_object() else {
@@ -599,7 +644,9 @@ fn parse_model_wires(
             ));
         }
         if parsed.insert(model.to_owned(), wire.to_owned()).is_some() {
-            return Err(format!("provider modelWires contains duplicate model {model}"));
+            return Err(format!(
+                "provider modelWires contains duplicate model {model}"
+            ));
         }
     }
     Ok(parsed)
@@ -852,7 +899,8 @@ impl Provider {
             model_prices: crate::pricing::ModelPrices::from_raw(raw.get("modelPrices")),
             // 20261016_03:客户端指纹宽松解析(非法结构 → None = off)。
             client_fingerprint: ClientFingerprintOverride::from_value(
-                raw.get("clientFingerprint").or_else(|| raw.get("client_fingerprint")),
+                raw.get("clientFingerprint")
+                    .or_else(|| raw.get("client_fingerprint")),
             ),
             endpoints,
             model_wires,
@@ -894,29 +942,53 @@ impl Provider {
         canonical_wire_for(self.protocol, self.protocol_style.as_deref())
     }
 
-    /// 为客户端线格式选择主/附加端点。附加端点存在同 wire 且允许该模型
-    /// 时优先；否则回落主端点。
-    pub fn select_endpoint(&self, client_protocol: &str, model: &str) -> SelectedEndpoint {
+    /// 为客户端线格式选择主/附加端点。Auto 请求在附加端点缺失、
+    /// 白名单不含模型或 family 未知时回落主端点；显式 `modelWires`
+    /// 绑定是承诺，任何不可用都返回错误，禁止回落 Main。
+    pub fn select_endpoint(
+        &self,
+        client_protocol: &str,
+        model: &str,
+    ) -> Result<SelectedEndpoint, EndpointSelectionError> {
         let client_wire = match client_protocol {
             client_protocol::OPENAI => endpoint_wire::OPENAI_CHAT,
             client_protocol::OPENAI_RESPONSES => endpoint_wire::OPENAI_RESPONSES,
             client_protocol::ANTHROPIC => endpoint_wire::ANTHROPIC_MESSAGES,
+            client_protocol::GEMINI | client_protocol::GEMINI_STREAM => {
+                endpoint_wire::GEMINI_GENERATE_CONTENT
+            }
             _ => self.canonical_wire_protocol(),
         };
-        let target_wire = self
-            .model_wires
-            .get(model)
-            .map(String::as_str)
-            .unwrap_or(client_wire);
-        if target_wire != self.canonical_wire_protocol()
-            && let Some(endpoint) = self.endpoints.get(target_wire)
-            && endpoint
+        let explicit_wire = self.model_wires.get(model).map(String::as_str);
+        let target_wire = explicit_wire.unwrap_or(client_wire);
+        let unavailable = || EndpointSelectionError::BoundEndpointUnavailable {
+            model: model.to_owned(),
+            wire: target_wire.to_owned(),
+        };
+        if target_wire != self.canonical_wire_protocol() {
+            let Some(endpoint) = self.endpoints.get(target_wire) else {
+                if explicit_wire.is_some() {
+                    return Err(unavailable());
+                }
+                return Ok(self.main_endpoint());
+            };
+            if endpoint
                 .models
                 .as_ref()
-                .is_none_or(|models| models.iter().any(|allowed| allowed == model))
-            && let Some(family) = wire_family(target_wire)
-        {
-            return SelectedEndpoint {
+                .is_some_and(|models| !models.iter().any(|allowed| allowed == model))
+            {
+                if explicit_wire.is_some() {
+                    return Err(unavailable());
+                }
+                return Ok(self.main_endpoint());
+            }
+            let Some(family) = wire_family(target_wire) else {
+                if explicit_wire.is_some() {
+                    return Err(unavailable());
+                }
+                return Ok(self.main_endpoint());
+            };
+            return Ok(SelectedEndpoint {
                 source: EndpointSource::Attached,
                 key: target_wire.to_owned(),
                 base_url: endpoint.base_url.clone(),
@@ -925,8 +997,12 @@ impl Provider {
                 native_responses: target_wire == endpoint_wire::OPENAI_RESPONSES,
                 protocol_style: Some(target_wire.to_owned()),
                 models: endpoint.models.clone(),
-            };
+            });
         }
+        Ok(self.main_endpoint())
+    }
+
+    fn main_endpoint(&self) -> SelectedEndpoint {
         SelectedEndpoint {
             source: EndpointSource::Main,
             key: self.canonical_wire_protocol().to_owned(),
@@ -940,11 +1016,7 @@ impl Provider {
     }
 
     /// 为决策 wire 选择附加端点；决策第一版只支持附加端点。
-    pub fn select_decision_endpoint(
-        &self,
-        wire: &str,
-        model: &str,
-    ) -> Option<SelectedEndpoint> {
+    pub fn select_decision_endpoint(&self, wire: &str, model: &str) -> Option<SelectedEndpoint> {
         let endpoint = self.endpoints.get(wire)?;
         if endpoint
             .models
@@ -958,7 +1030,7 @@ impl Provider {
             key: wire.to_owned(),
             base_url: endpoint.base_url.clone(),
             url_mode: endpoint.url_mode,
-            family: self.protocol,
+            family: ProviderProtocol::OpenAi,
             native_responses: false,
             protocol_style: None,
             models: endpoint.models.clone(),

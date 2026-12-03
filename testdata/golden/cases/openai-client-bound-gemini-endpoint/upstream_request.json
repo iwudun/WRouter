@@ -1,0 +1,20 @@
+{
+  "case_id": "openai-client-bound-gemini-endpoint",
+  "spec_ref": "20261202_01 §6.2/§13.2 · modelWires 绑定 Gemini 跨协议请求",
+  "captured_at": "2026-12-03T11:28:08",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "openai-client-bound-gemini-endpoint-gemini",
+      "path": "/openai-client-bound-gemini-endpoint-gemini/v1beta/models/m-golden:generateContent",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*",
+        "x-goog-api-key": "sk-upstream-golden"
+      },
+      "body_bytes": 58,
+      "body_sha256": "3f0078f6c8857c2ad0e3187c1f65b22bc17b556b8778cb9ece5eed1bd5aee7fd",
+      "body": "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Say hi\"}]}]}"
+    }
+  ]
+}

@@ -2,6 +2,28 @@
 
 use super::*;
 
+async fn latest_log(dir: &std::path::Path) -> Value {
+    use wr_app::ports::RequestLogStore as _;
+    let store = wr_infra::sqlite::SqliteStore::open(dir).await.unwrap();
+    let mut row = None;
+    for _ in 0..60 {
+        if let Some(found) = store
+            .list_request_logs(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+        {
+            row = Some(found);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let row = row.expect("缓存请求日志必须落库");
+    store.close().await;
+    row
+}
+
 // ---------------------------------------------------------------------------
 // P5:缓存重放与表示接线
 // ---------------------------------------------------------------------------
@@ -56,6 +78,10 @@ async fn streaming_cache_hit_replays_semantic_frames_with_headers() {
         1,
         "命中后不得再次触达上游"
     );
+    let row = latest_log(&dir).await;
+    assert_eq!(row["provider"], json!("prov-test"));
+    assert_eq!(row["provider_protocol"], json!("openai"));
+    assert_eq!(row["provider_endpoint"]["source"], json!("main"));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -228,6 +254,14 @@ async fn non_stream_cache_hit_reports_age_and_cost_saved() {
         "1 input + 1 output token × $1/M"
     );
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    let row = latest_log(&dir).await;
+    assert_eq!(row["provider"], json!("prov-test"));
+    assert_eq!(row["provider_protocol"], json!("openai"));
+    assert_eq!(row["provider_endpoint"]["source"], json!("main"));
+    assert_eq!(
+        row["provider_endpoint"]["key"],
+        json!("openai_chat_completions")
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

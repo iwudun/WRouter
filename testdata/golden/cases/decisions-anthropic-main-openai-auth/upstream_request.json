@@ -1,0 +1,20 @@
+{
+  "case_id": "decisions-anthropic-main-openai-auth",
+  "spec_ref": "20261202_01 D17/§7.1/§13.2 · 非 OpenAI 主协议的决策 OpenAI 认证",
+  "captured_at": "2026-12-03T11:28:10",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "decisions-anthropic-main-openai-auth-decisions",
+      "path": "/decisions-anthropic-main-openai-auth-decisions/v1/decisions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*",
+        "authorization": "Bearer sk-upstream-golden"
+      },
+      "body_bytes": 82,
+      "body_sha256": "813eea7ac694a8c68f57c3401177dac1e6d42918658518663dd2be60e3a40994",
+      "body": "{\"model\":\"m-golden\",\"input\":\"ping\",\"questions\":[{\"name\":\"ok\",\"type\":\"predicate\"}]}"
+    }
+  ]
+}

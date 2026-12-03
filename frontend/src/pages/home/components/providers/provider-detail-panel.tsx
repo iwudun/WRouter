@@ -20,6 +20,7 @@ import {
   RefreshButton, createProviderAccount, nextProviderAccountLabel,
   providerApiKey, providerBaseUrl, providerCredentialAccounts, providerDisplayIcon, providerIsEnabled, providerKeyMode,
   providerModelSupportsVision,
+  providerDecisionScope,
   providerProtocolShortLabel,
   clientFingerprintOverrideFromSelection, clientFingerprintSelectionFromOverride,
   normalizeProviderProxy, probeProxyPayload, proxyOverrideFromSelection, proxySelectionFromOverride,
@@ -64,6 +65,7 @@ export function ProviderDetailPanel({
   setProviderBaseUrl,
   setProviderUrlMode,
   setProviderEndpoints,
+  setProviderEndpointModels,
   setProviderDefaultEndpoint,
   setProviderClientFingerprint,
   setProviderHeaders,
@@ -71,7 +73,6 @@ export function ProviderDetailPanel({
   setProviderEnabled,
   setProviderName,
   setProviderFixedKey,
-  setProviderProtocol,
   setProviderProxy,
   setProviderAccounts,
   proxyPresets
@@ -100,6 +101,11 @@ export function ProviderDetailPanel({
     providerIndex: number,
     endpoints: GatewayProviderConfig["endpoints"]
   ) => void;
+  setProviderEndpointModels: (
+    providerIndex: number,
+    wire: import("@/contracts/app").ProviderEndpointProtocol,
+    models: string[] | undefined
+  ) => void;
   setProviderDefaultEndpoint: (
     providerIndex: number,
     wire: GatewayProviderProtocol
@@ -115,7 +121,6 @@ export function ProviderDetailPanel({
   setProviderEnabled: (providerIndex: number, enabled: boolean) => void;
   setProviderName: (providerIndex: number, name: string) => void;
   setProviderFixedKey: (providerIndex: number, accountId: string) => void;
-  setProviderProtocol: (providerIndex: number, protocol: GatewayProviderProtocol) => void;
   /** 20260906_01 §4.9b:undefined = 跟随全局默认(删掉 proxy 键)。 */
   setProviderProxy: (providerIndex: number, proxy: ProviderProxyOverride | undefined) => void;
   setProviderAccounts: (providerIndex: number, accounts: ProviderCredentialConfig[]) => void;
@@ -124,6 +129,7 @@ export function ProviderDetailPanel({
   const t = useAppText();
   const enabled = providerIsEnabled(provider);
   const baseUrl = providerBaseUrl(provider);
+  const decisionServesAllModels = providerDecisionScope(provider, "").all;
   const apiKey = providerApiKey(provider);
   const protocol = toProviderProtocol(provider.type) ?? toProviderProtocol(provider.provider) ?? "openai_chat_completions";
   const accounts = providerCredentialAccounts(provider);
@@ -399,7 +405,7 @@ export function ProviderDetailPanel({
             setProviderBaseUrl={setProviderBaseUrl}
             setProviderDefaultEndpoint={setProviderDefaultEndpoint}
             setProviderEndpoints={setProviderEndpoints}
-            setProviderProtocol={setProviderProtocol}
+            setProviderEndpointModels={setProviderEndpointModels}
             setProviderUrlMode={setProviderUrlMode}
           />
 
@@ -492,6 +498,11 @@ export function ProviderDetailPanel({
           <div className="pt-1">
             <div className="mb-1.5 flex min-w-0 items-center justify-between gap-2">
               <span className={cn("min-w-0 truncate", sectionLabelClassName)}>{t("Models list")}</span>
+              {decisionServesAllModels ? (
+                <span className="min-w-0 truncate text-caption text-muted-foreground" title={t("Decision endpoints serve all models")}>
+                  {t("Decision endpoints serve all models")}
+                </span>
+              ) : null}
               <div className="flex shrink-0 items-center gap-2">
                 {checkMode ? (
                   <>
@@ -767,6 +778,7 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   // 2026-09-10:直接展示可调用的全称「供应商/模型名」,名称右侧紧跟复制按钮。
   const fullName = `${provider.name}/${model}`;
   const boundWire = provider.modelWires?.[model];
+  const inDecisionScope = providerDecisionScope(provider, model).explicit;
   const supportsVision = providerModelSupportsVision(provider, model);
   const contextWindow = provider.modelContextWindow?.[model];
   const [copied, setCopied] = useState(false);
@@ -826,6 +838,15 @@ export const ProviderModelRow = memo(function ProviderModelRow({
           variant="outline"
         >
           {t(providerProtocolShortLabel(boundWire))}
+        </Badge>
+      ) : null}
+      {!checkMode && inDecisionScope ? (
+        <Badge
+          className="shrink-0 px-1.5 py-0"
+          title={t("Included in a decision endpoint model scope")}
+          variant="secondary"
+        >
+          {t("Decision")}
         </Badge>
       ) : null}
       {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}
