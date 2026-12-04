@@ -116,6 +116,12 @@ function tab(id: "chat" | "decision") {
   return container!.querySelector<HTMLButtonElement>(`#provider-endpoint-tab-${id}`)!;
 }
 
+function endpointRow(title: string): HTMLElement {
+  const label = container!.querySelector<HTMLElement>(`[title="${title}"]`);
+  expect(label, `endpoint label "${title}" not found`).toBeTruthy();
+  return label!.closest<HTMLElement>(".group")!;
+}
+
 function checkboxFor(label: string) {
   const element = Array.from(document.querySelectorAll("label")).find((item) => item.textContent?.trim() === label);
   expect(element, `checkbox label "${label}" not found`).toBeTruthy();
@@ -152,8 +158,11 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(tab("chat").parentElement?.className).toContain("bg-muted");
     expect(tab("chat").className).toContain("bg-background");
     expect(container!.textContent).toContain("OpenAI Chat");
+    expect(container!.textContent).toContain("Responses");
+    expect(container!.textContent).toContain("Anthropic");
     expect(container!.textContent).toContain("Gemini");
     expect(container!.textContent).not.toContain("OpenAI Decisions");
+    expect(container!.querySelectorAll('[role="tabpanel"] .group')).toHaveLength(4);
   });
 
   it("切换 Tab 保持四行端点区高度，且不增加说明行", async () => {
@@ -220,23 +229,68 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     await act(async () => fireEvent.click(container!.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
     await act(async () => fireEvent.click(findButtonByText("Remove endpoint", document.body)));
     expect(tab("decision").getAttribute("aria-selected")).toBe("true");
-    expect(container!.textContent).toContain("No decision endpoints configured");
+    expect(container!.querySelectorAll('[role="tabpanel"] .group')).toHaveLength(2);
+    expect(container!.textContent).toContain("OpenAI Decisions");
+    expect(container!.textContent).toContain("System One");
+    expect(container!.textContent).not.toContain("No decision endpoints configured");
   });
 
-  it("添加菜单随 Tab 切换，不出现另一类 wire", async () => {
+  it("完整展示所有支持端点，不再提供添加菜单", async () => {
     mockWindowWr();
     await mountSection(makeProvider());
 
-    await act(async () => fireEvent.click(findButtonByText("Add chat endpoint")));
-    expect(document.body.querySelector('button[title="Gemini (/models/{model}:generateContent)"]')).toBeTruthy();
-    expect(document.body.textContent).not.toContain("OpenAI Decisions");
-    await act(async () => fireEvent.click(findButtonByText("Add chat endpoint")));
+    expect(container!.querySelectorAll('[role="tabpanel"] .group')).toHaveLength(4);
+    expect(container!.textContent).not.toContain("Add chat endpoint");
+    expect(container!.textContent).not.toContain("Add decision endpoint");
 
     await act(async () => fireEvent.click(tab("decision")));
-    await act(async () => fireEvent.click(findButtonByText("Add decision endpoint")));
-    expect(document.body.textContent).toContain("OpenAI Decisions");
-    expect(document.body.textContent).toContain("System One");
-    expect(document.body.textContent).not.toContain("Gemini");
+    expect(container!.querySelectorAll('[role="tabpanel"] .group')).toHaveLength(2);
+    expect(container!.textContent).toContain("OpenAI Decisions");
+    expect(container!.textContent).toContain("System One");
+    expect(container!.textContent).not.toContain("Gemini");
+  });
+
+  it("Base/Full 分段控件位于类型右侧、地址左侧", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        openai_responses: { api_base_url: "https://example.test/v1", urlMode: "base" }
+      }
+    }));
+    const row = endpointRow("Responses (/responses)");
+    const typeLabel = row.querySelector<HTMLElement>('[title="Responses (/responses)"]')!;
+    const modeGroup = row.querySelector<HTMLElement>('[role="group"][aria-label="URL mode"]')!;
+    const address = row.querySelector<HTMLButtonElement>('button[aria-label="Endpoint address"]')!;
+    expect(typeLabel.compareDocumentPosition(modeGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(modeGroup.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(modeGroup.className).toContain("bg-muted");
+  });
+
+  it("主端点与附加端点都允许清空，附加空槽位不落库", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" }
+      }
+    }));
+
+    const mainRow = endpointRow("OpenAI Chat (/chat/completions)");
+    await act(async () => fireEvent.click(mainRow.querySelector<HTMLButtonElement>('button[aria-label="Default endpoint address"]')!));
+    await act(async () => fireEvent.change(mainRow.querySelector<HTMLInputElement>('input[aria-label="Default endpoint address"]')!, { target: { value: "" } }));
+    await act(async () => fireEvent.click(mainRow.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+    expect(setProviderBaseUrl).toHaveBeenCalledWith(0, "");
+
+    const geminiRow = endpointRow("Gemini (/models/{model}:generateContent)");
+    await act(async () => fireEvent.click(geminiRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint address"]')!));
+    await act(async () => fireEvent.change(geminiRow.querySelector<HTMLInputElement>('input[aria-label="Endpoint address"]')!, { target: { value: "" } }));
+    await act(async () => fireEvent.click(geminiRow.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+    expect(setProviderEndpoints).toHaveBeenCalledWith(0, undefined);
+  });
+
+  it("默认端点地址为空时禁用聊天协议检测", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({ api_base_url: "" }));
+    expect(findButtonByText("Detect chat protocols").disabled).toBe(true);
   });
 
   it("Gemini 行不显示 Full 切换", async () => {
@@ -248,9 +302,9 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     }));
 
     expect(container!.textContent).toContain("Base compatibility");
-    const geminiRow = container!.querySelector('[title="Gemini (/models/{model}:generateContent)"]')!.closest(".group")!;
+    const geminiRow = endpointRow("Gemini (/models/{model}:generateContent)");
     expect(Array.from(geminiRow.querySelectorAll("button")).some(
-      (button) => button.getAttribute("aria-label")?.startsWith("URL mode:")
+      (button) => button.textContent?.trim() === "Full"
     )).toBe(false);
   });
 
@@ -273,15 +327,32 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(setProviderEndpoints).not.toHaveBeenCalled();
   });
 
-  it("新建决策端点必须选择模型后才写入", async () => {
+  it("决策范围弹窗按决策绑定显示冲突并原子保存", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      decisionModelWires: { m1: "openai_decisions", m2: "openai_decisions" },
+      endpoints: {
+        openai_decisions: { api_base_url: "https://example.test/decisions", models: ["m1", "m2"], urlMode: "base" }
+      }
+    }));
+
+    await act(async () => fireEvent.click(tab("decision")));
+    await act(async () => fireEvent.click(findButtonByText("2 models")));
+    await act(async () => fireEvent.click(checkboxFor("m1")));
+    expect(document.body.textContent).toContain("Endpoint model scope conflicts with bindings");
+    await act(async () => fireEvent.click(findButtonByText("Save", document.body)));
+    expect(setProviderEndpointModels).toHaveBeenCalledWith(0, "openai_decisions", ["m2"]);
+  });
+
+  it("直接填写新决策端点，选择模型后才写入", async () => {
     mockWindowWr();
     await mountSection(makeProvider());
     await act(async () => fireEvent.click(tab("decision")));
-    await act(async () => fireEvent.click(findButtonByText("Add decision endpoint")));
-    await act(async () => fireEvent.click(findButtonByText("OpenAI Decisions", document.body)));
-    const input = container!.querySelector<HTMLInputElement>('input[aria-label="New endpoint address"]')!;
+    const row = endpointRow("OpenAI Decisions (/decisions)");
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Endpoint address"]')!));
+    const input = row.querySelector<HTMLInputElement>('input[aria-label="Endpoint address"]')!;
     await act(async () => fireEvent.change(input, { target: { value: "https://example.test/decisions" } }));
-    await act(async () => fireEvent.click(container!.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
 
     expect(document.body.textContent).toContain("Model scope - OpenAI Decisions");
     expect(findButtonByText("Save", document.body).disabled).toBe(true);
@@ -300,17 +371,19 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
       }
     }));
 
-    const defaultRow = container!.querySelector('[title="OpenAI Chat (/chat/completions)"]')!.closest(".group")!;
+    const defaultRow = endpointRow("OpenAI Chat (/chat/completions)");
     await act(async () => fireEvent.click(defaultRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
-    expect(document.body.textContent).toContain("Gemini");
-    expect(document.body.textContent).not.toContain("Responses");
-    expect(document.body.textContent).not.toContain("Anthropic");
+    const defaultMenu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(defaultMenu.textContent).toContain("Gemini");
+    expect(defaultMenu.textContent).not.toContain("Responses");
+    expect(defaultMenu.textContent).not.toContain("Anthropic");
     await act(async () => fireEvent.click(defaultRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
 
-    const geminiRow = container!.querySelector('[title="Gemini (/models/{model}:generateContent)"]')!.closest(".group")!;
+    const geminiRow = endpointRow("Gemini (/models/{model}:generateContent)");
     await act(async () => fireEvent.click(geminiRow.querySelector<HTMLButtonElement>('button[aria-label="Endpoint actions"]')!));
-    expect(document.body.textContent).not.toContain("Responses");
-    expect(document.body.textContent).not.toContain("Anthropic");
+    const endpointMenu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(endpointMenu.textContent).not.toContain("Responses");
+    expect(endpointMenu.textContent).not.toContain("Anthropic");
     await act(async () => fireEvent.click(findButtonByText("Set as default", document.body)));
     expect(document.body.textContent).toContain("Promoting endpoint drops model scope");
     expect(setProviderDefaultEndpoint).not.toHaveBeenCalled();

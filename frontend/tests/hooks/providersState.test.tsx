@@ -69,7 +69,7 @@ function makeWrapper() {
 }
 
 describe("useProvidersState 点击添加即建供应商", () => {
-  it("立即写入配置并持久化:默认名/唯一 id/合法占位 URL/空模型", async () => {
+  it("立即写入配置并持久化:默认名/唯一 id/空端点/空模型", async () => {
     mockWindowWr();
     const persist = vi.fn(async () => true);
     const { result } = renderHook(() => useHarness({ persist }), { wrapper: makeWrapper() });
@@ -83,10 +83,9 @@ describe("useProvidersState 点击添加即建供应商", () => {
     expect(persist).toHaveBeenCalledTimes(1);
     const provider = result.current.config.Providers[0]!;
     expect(provider.name).toBe("New provider 1");
-    // 后端 Provider::from_raw 要求 path-safe id 与 http(s) base_url,否则
-    // 整个网关快照 provider_error → 全部转发 502。
     expect(provider.id).toBe("provider");
-    expect(provider.api_base_url).toBe("https://example.invalid/v1");
+    expect(provider.api_base_url).toBeUndefined();
+    expect(provider.endpoints).toBeUndefined();
     expect(provider.models).toEqual([]);
     expect(provider.enabled).toBe(true);
     expect(result.current.providerCreatedIndex).toBe(0);
@@ -226,6 +225,44 @@ describe("useProvidersState URL 模式与批量加模型", () => {
     expect(result.current.config.Providers[0]!.urlMode).toBeUndefined();
     act(() => result.current.setProviderBaseUrl(0, "https://api.example.com/v1/"));
     expect(result.current.config.Providers[0]!.api_base_url).toBe("https://api.example.com/v1");
+  });
+
+  it("附加端点空槽位在保存前清理，空映射摘键", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({ config: { Providers: [seedProvider()] } }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderEndpoints(0, {
+      gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" },
+      openai_responses: { api_base_url: "   ", urlMode: "base" }
+    }));
+    expect(result.current.config.Providers[0]!.endpoints).toEqual({
+      gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" }
+    });
+
+    act(() => result.current.setProviderEndpoints(0, {
+      openai_responses: { api_base_url: "", urlMode: "base" }
+    }));
+    expect(result.current.config.Providers[0]!.endpoints).toBeUndefined();
+  });
+
+  it("空白主端点提升附加端点时不生成空旧主端点", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: {
+        Providers: [seedProvider({
+          api_base_url: "",
+          endpoints: {
+            gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" }
+          }
+        })]
+      }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderDefaultEndpoint(0, "gemini_generate_content"));
+    const provider = result.current.config.Providers[0]!;
+    expect(provider.type).toBe("gemini_generate_content");
+    expect(provider.api_base_url).toBe("https://gemini.test/v1beta");
+    expect(provider.endpoints).toBeUndefined();
   });
 
   // 20261017_01:批量添加 —— 单次落库、跳过已存在、元数据只落在新增模型。
@@ -458,6 +495,8 @@ describe("useProvidersState 聊天/决策端点与 Gemini", () => {
             gemini_generate_content: { api_base_url: "https://gemini.example/v1beta", models: ["m1", "m2"], urlMode: "base" },
             openai_decisions: { api_base_url: "https://host/decisions", models: ["m1", "m2"], urlMode: "base" }
           },
+          modelWires: { m1: "gemini_generate_content" },
+          decisionModelWires: { m1: "openai_decisions" },
           models: ["m1", "m2"]
         })]
       }
@@ -466,6 +505,8 @@ describe("useProvidersState 聊天/决策端点与 Gemini", () => {
     act(() => result.current.updateModel(0, "m1", { name: "m3", inputTypes: ["text"] }));
     expect(result.current.config.Providers[0]?.endpoints?.gemini_generate_content?.models).toEqual(["m3", "m2"]);
     expect(result.current.config.Providers[0]?.endpoints?.openai_decisions?.models).toEqual(["m3", "m2"]);
+    expect(result.current.config.Providers[0]?.modelWires).toEqual({ m3: "gemini_generate_content" });
+    expect(result.current.config.Providers[0]?.decisionModelWires).toEqual({ m3: "openai_decisions" });
 
     act(() => result.current.removeModel(0, "m2"));
     expect(result.current.config.Providers[0]?.endpoints?.gemini_generate_content?.models).toEqual(["m3"]);
@@ -488,6 +529,64 @@ describe("useProvidersState 聊天/决策端点与 Gemini", () => {
     act(() => result.current.setProviderModelWire(0, "m2", "gemini_generate_content"));
     expect(result.current.config.Providers[0]?.modelWires?.m2).toBe("gemini_generate_content");
     expect(result.current.config.Providers[0]?.endpoints?.gemini_generate_content?.models).toEqual(["m1", "m2"]);
+  });
+
+  it("决策绑定自动补入端点白名单，并与聊天绑定并存", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: {
+        Providers: [seedProvider({
+          endpoints: {
+            openai_decisions: { api_base_url: "https://host/decisions", models: ["m1"], urlMode: "base" },
+            openai_responses: { api_base_url: "https://host/v1", models: ["m2"], urlMode: "base" }
+          },
+          modelWires: { m2: "openai_responses" },
+          models: ["m1", "m2"]
+        })]
+      }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderDecisionModelWire(0, "m2", "openai_decisions"));
+    expect(result.current.config.Providers[0]?.decisionModelWires).toEqual({ m2: "openai_decisions" });
+    expect(result.current.config.Providers[0]?.modelWires).toEqual({ m2: "openai_responses" });
+    expect(result.current.config.Providers[0]?.endpoints?.openai_decisions?.models).toEqual(["m1", "m2"]);
+  });
+
+  it("决策端点范围变化原子清理失效决策绑定", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: {
+        Providers: [seedProvider({
+          decisionModelWires: { m2: "openai_decisions" },
+          endpoints: {
+            openai_decisions: { api_base_url: "https://host/decisions", models: ["m1", "m2"], urlMode: "base" }
+          },
+          models: ["m1", "m2"]
+        })]
+      }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderEndpointModels(0, "openai_decisions", ["m1"]));
+    expect(result.current.config.Providers[0]?.decisionModelWires).toBeUndefined();
+  });
+
+  it("删除决策端点只清理对应决策绑定", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: {
+        Providers: [seedProvider({
+          decisionModelWires: { m1: "openai_decisions" },
+          endpoints: {
+            openai_decisions: { api_base_url: "https://host/decisions", models: ["m1"], urlMode: "base" }
+          },
+          modelWires: { m1: "openai_chat_completions" }
+        })]
+      }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderEndpoints(0, {}));
+    expect(result.current.config.Providers[0]?.decisionModelWires).toBeUndefined();
+    expect(result.current.config.Providers[0]?.modelWires).toEqual({ m1: "openai_chat_completions" });
   });
 
   it("存量未知 Gemini 主类型只读，默认切换不改写", () => {

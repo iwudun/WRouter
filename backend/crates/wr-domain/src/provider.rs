@@ -365,12 +365,17 @@ pub mod endpoint_wire {
         )
     }
 
-    /// 聊天模型可绑定的线格式（决策两条不参与模型绑定）。
+    /// 聊天模型可绑定的线格式。
     pub fn is_chat_wire(value: &str) -> bool {
         matches!(
             value,
             OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES | GEMINI_GENERATE_CONTENT
         )
+    }
+
+    /// 决策模型可绑定的线格式。
+    pub fn is_decision_wire(value: &str) -> bool {
+        matches!(value, OPENAI_DECISIONS | SYSTEMONE)
     }
 }
 
@@ -387,10 +392,11 @@ pub enum EndpointSource {
     Attached,
 }
 
-/// 显式模型绑定承诺的端点不可用；禁止静默回落主端点。
+/// 端点选择失败；显式模型绑定不可用或选中空白主端点。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EndpointSelectionError {
     BoundEndpointUnavailable { model: String, wire: String },
+    MainEndpointUnconfigured,
 }
 
 impl std::fmt::Display for EndpointSelectionError {
@@ -400,6 +406,9 @@ impl std::fmt::Display for EndpointSelectionError {
                 f,
                 "Bound endpoint '{wire}' is unavailable for model '{model}'"
             ),
+            Self::MainEndpointUnconfigured => {
+                write!(f, "Provider main endpoint api_base_url is not configured")
+            }
         }
     }
 }
@@ -652,6 +661,66 @@ fn parse_model_wires(
     Ok(parsed)
 }
 
+/// 模型级决策线格式绑定。键必须在 provider.models；值必须是已配置的
+/// 决策 wire；绑定到决策端点时，该端点 models 若存在必须包含该模型。
+fn parse_decision_model_wires(
+    raw: &Map<String, Value>,
+    provider_models: &[String],
+    endpoints: &BTreeMap<String, ProviderEndpoint>,
+) -> Result<BTreeMap<String, String>, String> {
+    let Some(value) = raw
+        .get("decisionModelWires")
+        .or_else(|| raw.get("decision_model_wires"))
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(items) = value.as_object() else {
+        return Err("provider decisionModelWires must be an object".to_owned());
+    };
+    let mut parsed = BTreeMap::new();
+    for (model, wire) in items {
+        let model = model.trim();
+        if model.is_empty() {
+            return Err("provider decisionModelWires has an empty model".to_owned());
+        }
+        if !provider_models.iter().any(|existing| existing == model) {
+            return Err(format!(
+                "provider decisionModelWires model {model} is not in provider.models"
+            ));
+        }
+        let wire = wire
+            .as_str()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                format!("provider decisionModelWires.{model} must be a non-empty string")
+            })?;
+        if !endpoint_wire::is_decision_wire(wire) {
+            return Err(format!(
+                "provider decisionModelWires.{model} must be a decision wire, got {wire}"
+            ));
+        }
+        let Some(endpoint) = endpoints.get(wire) else {
+            return Err(format!(
+                "provider decisionModelWires.{model} references unconfigured endpoint {wire}"
+            ));
+        };
+        if let Some(allowed) = &endpoint.models
+            && !allowed.iter().any(|item| item == model)
+        {
+            return Err(format!(
+                "provider decisionModelWires.{model} is not listed by endpoint {wire} models"
+            ));
+        }
+        if parsed.insert(model.to_owned(), wire.to_owned()).is_some() {
+            return Err(format!(
+                "provider decisionModelWires contains duplicate model {model}"
+            ));
+        }
+    }
+    Ok(parsed)
+}
+
 /// 网关转发所需的 provider 实体(R2 子集)。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Provider {
@@ -705,6 +774,8 @@ pub struct Provider {
     pub endpoints: BTreeMap<String, ProviderEndpoint>,
     /// P3.3:模型 → 聊天线格式绑定；空 = 全部走 Auto。
     pub model_wires: BTreeMap<String, String>,
+    /// 模型 → 决策线格式绑定；空 = direct → sibling Auto。
+    pub decision_model_wires: BTreeMap<String, String>,
 }
 
 impl Provider {
@@ -736,7 +807,10 @@ impl Provider {
         } else {
             base_url_raw.trim_end_matches('/').to_owned()
         };
-        if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+        if !base_url.is_empty()
+            && !base_url.starts_with("http://")
+            && !base_url.starts_with("https://")
+        {
             return Err("Provider base_url must start with http:// or https://".to_owned());
         }
         let protocol_value = raw
@@ -832,6 +906,7 @@ impl Provider {
         let main_wire = canonical_wire_for(protocol, protocol_style.as_deref());
         let endpoints = parse_endpoints(raw, main_wire, &models)?;
         let model_wires = parse_model_wires(raw, &models, main_wire, &endpoints)?;
+        let decision_model_wires = parse_decision_model_wires(raw, &models, &endpoints)?;
         // Python: {str(k): float(v) for k, v in (value.get("billing") or {}).items()}
         // —— 非数值键值会抛 TypeError,这里镜像为 Err。
         let billing = match raw.get("billing").filter(|v| py_bool(v)) {
@@ -904,6 +979,7 @@ impl Provider {
             ),
             endpoints,
             model_wires,
+            decision_model_wires,
         })
     }
 
@@ -944,7 +1020,8 @@ impl Provider {
 
     /// 为客户端线格式选择主/附加端点。Auto 请求在附加端点缺失、
     /// 白名单不含模型或 family 未知时回落主端点；显式 `modelWires`
-    /// 绑定是承诺，任何不可用都返回错误，禁止回落 Main。
+    /// 绑定是承诺，任何不可用都返回错误，禁止回落 Main。主端点未配置
+    /// 地址时返回 [`EndpointSelectionError::MainEndpointUnconfigured`]。
     pub fn select_endpoint(
         &self,
         client_protocol: &str,
@@ -970,7 +1047,7 @@ impl Provider {
                 if explicit_wire.is_some() {
                     return Err(unavailable());
                 }
-                return Ok(self.main_endpoint());
+                return self.main_endpoint();
             };
             if endpoint
                 .models
@@ -980,13 +1057,13 @@ impl Provider {
                 if explicit_wire.is_some() {
                     return Err(unavailable());
                 }
-                return Ok(self.main_endpoint());
+                return self.main_endpoint();
             }
             let Some(family) = wire_family(target_wire) else {
                 if explicit_wire.is_some() {
                     return Err(unavailable());
                 }
-                return Ok(self.main_endpoint());
+                return self.main_endpoint();
             };
             return Ok(SelectedEndpoint {
                 source: EndpointSource::Attached,
@@ -999,11 +1076,14 @@ impl Provider {
                 models: endpoint.models.clone(),
             });
         }
-        Ok(self.main_endpoint())
+        self.main_endpoint()
     }
 
-    fn main_endpoint(&self) -> SelectedEndpoint {
-        SelectedEndpoint {
+    fn main_endpoint(&self) -> Result<SelectedEndpoint, EndpointSelectionError> {
+        if self.base_url.trim().is_empty() {
+            return Err(EndpointSelectionError::MainEndpointUnconfigured);
+        }
+        Ok(SelectedEndpoint {
             source: EndpointSource::Main,
             key: self.canonical_wire_protocol().to_owned(),
             base_url: self.base_url.clone(),
@@ -1012,12 +1092,15 @@ impl Provider {
             native_responses: self.serves_openai_responses_natively(),
             protocol_style: self.protocol_style.clone(),
             models: None,
-        }
+        })
     }
 
     /// 为决策 wire 选择附加端点；决策第一版只支持附加端点。
     pub fn select_decision_endpoint(&self, wire: &str, model: &str) -> Option<SelectedEndpoint> {
         let endpoint = self.endpoints.get(wire)?;
+        if endpoint.base_url.trim().is_empty() {
+            return None;
+        }
         if endpoint
             .models
             .as_ref()
@@ -1154,6 +1237,17 @@ impl Provider {
                 "modelWires".to_owned(),
                 Value::Object(
                     self.model_wires
+                        .iter()
+                        .map(|(model, wire)| (model.clone(), Value::String(wire.clone())))
+                        .collect(),
+                ),
+            );
+        }
+        if !self.decision_model_wires.is_empty() {
+            m.insert(
+                "decisionModelWires".to_owned(),
+                Value::Object(
+                    self.decision_model_wires
                         .iter()
                         .map(|(model, wire)| (model.clone(), Value::String(wire.clone())))
                         .collect(),

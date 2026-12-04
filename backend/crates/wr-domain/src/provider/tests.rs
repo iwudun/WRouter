@@ -20,14 +20,14 @@ fn parses_defaults_like_python() {
 
 #[test]
 fn retired_provider_aliases_are_ignored() {
-    // 旧键不再读取:只有 base_url 不构成合法 provider。
+    // 旧键不再读取:只有 base_url 时主端点保持未配置。
     let legacy = provider(json!({
         "id": "prov-x",
         "base_url": "https://legacy.example",
         "protocol": "openai",
     }))
-    .unwrap_err();
-    assert!(legacy.contains("base_url"), "{legacy}");
+    .unwrap();
+    assert!(legacy.base_url.is_empty());
     // 最新键正常读取;旧别名即使并存也不参与。
     let parsed = provider(json!({
         "id": "prov-x",
@@ -40,6 +40,28 @@ fn retired_provider_aliases_are_ignored() {
     .unwrap();
     assert_eq!(parsed.base_url, "https://current.example/anthropic");
     assert_eq!(parsed.api_key, "sk-new");
+}
+
+#[test]
+fn main_base_url_may_be_missing_or_blank_but_non_empty_must_be_http() {
+    for raw in [
+        json!({"id": "prov-x", "protocol": "openai"}),
+        json!({"id": "prov-x", "api_base_url": " \t\n", "protocol": "openai"}),
+    ] {
+        let parsed = provider(raw).unwrap();
+        assert!(parsed.base_url.is_empty());
+        assert_eq!(
+            parsed.select_endpoint("openai", "m"),
+            Err(EndpointSelectionError::MainEndpointUnconfigured)
+        );
+    }
+    for base_url in ["ftp://example.com", "example.com"] {
+        let error = provider(json!({
+            "id": "prov-x", "api_base_url": base_url, "protocol": "openai",
+        }))
+        .unwrap_err();
+        assert!(error.contains("http:// or https://"), "{error}");
+    }
 }
 
 #[test]
@@ -107,6 +129,62 @@ fn parses_and_selects_attached_endpoints() {
 }
 
 #[test]
+fn blank_main_base_url_allows_attached_chat_and_decision_endpoints() {
+    let parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": " \t ",
+        "protocol": "openai",
+        "models": ["chat-model", "decision-model"],
+        "endpoints": {
+            "anthropic_messages": {
+                "api_base_url": "https://anthropic.example",
+                "urlMode": "base",
+                "models": ["chat-model"]
+            },
+            "openai_decisions": {
+                "api_base_url": "https://decisions.example",
+                "urlMode": "base",
+                "models": ["decision-model"]
+            }
+        }
+    }))
+    .unwrap();
+    let chat = parsed.select_endpoint("anthropic", "chat-model").unwrap();
+    assert_eq!(chat.source, EndpointSource::Attached);
+    assert_eq!(chat.key, endpoint_wire::ANTHROPIC_MESSAGES);
+    let decision = parsed
+        .select_decision_endpoint(endpoint_wire::OPENAI_DECISIONS, "decision-model")
+        .unwrap();
+    assert_eq!(decision.source, EndpointSource::Attached);
+    assert_eq!(decision.key, endpoint_wire::OPENAI_DECISIONS);
+}
+
+#[test]
+fn decision_endpoint_with_blank_address_is_unavailable() {
+    let mut parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "openai_decisions": {
+                "api_base_url": "https://decisions.example",
+                "urlMode": "base"
+            }
+        }
+    }))
+    .unwrap();
+    parsed
+        .endpoints
+        .get_mut(endpoint_wire::OPENAI_DECISIONS)
+        .unwrap()
+        .base_url = " \t ".to_owned();
+    assert!(parsed
+        .select_decision_endpoint(endpoint_wire::OPENAI_DECISIONS, "m")
+        .is_none());
+}
+
+#[test]
 fn rejects_invalid_endpoint_declarations() {
     let duplicate = provider(json!({
         "id": "prov-x", "api_base_url": "https://main.example/v1",
@@ -135,6 +213,17 @@ fn rejects_invalid_endpoint_declarations() {
     }))
     .unwrap_err();
     assert!(bad_model.contains("not in provider.models"), "{bad_model}");
+
+    for base_url in ["", " \t "] {
+        let blank = provider(json!({
+            "id": "prov-x", "api_base_url": "", "protocol": "openai", "models": ["m"],
+            "endpoints": {"anthropic_messages": {
+                "api_base_url": base_url, "urlMode": "base"
+            }}
+        }))
+        .unwrap_err();
+        assert!(blank.contains("requires api_base_url"), "{blank}");
+    }
 }
 
 #[test]
@@ -311,6 +400,87 @@ fn gemini_auto_selection_respects_whitelist_and_explicit_binding_never_falls_bac
         parsed.select_endpoint("openai", "allowed"),
         Err(EndpointSelectionError::BoundEndpointUnavailable { .. })
     ));
+}
+
+#[test]
+fn decision_model_wires_parse_validate_and_roundtrip() {
+    let parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "type": "openai_chat_completions",
+        "models": ["m"],
+        "endpoints": {
+            "openai_decisions": {
+                "api_base_url": "https://decisions.example",
+                "urlMode": "base",
+                "models": ["m"]
+            },
+            "systemone": {
+                "api_base_url": "https://systemone.example",
+                "urlMode": "base"
+            }
+        },
+        "modelWires": {"m": "openai_chat_completions"},
+        "decisionModelWires": {"m": "systemone"}
+    }))
+    .unwrap();
+    assert_eq!(
+        parsed.model_wires.get("m").map(String::as_str),
+        Some(endpoint_wire::OPENAI_CHAT)
+    );
+    assert_eq!(
+        parsed.decision_model_wires.get("m").map(String::as_str),
+        Some(endpoint_wire::SYSTEMONE)
+    );
+    let dict = parsed.to_dict(false);
+    assert_eq!(dict["modelWires"]["m"], json!("openai_chat_completions"));
+    assert_eq!(dict["decisionModelWires"]["m"], json!("systemone"));
+
+    let snake = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["m"],
+        "endpoints": {
+            "openai_decisions": {"api_base_url": "https://decisions.example", "urlMode": "base"}
+        },
+        "decision_model_wires": {"m": "openai_decisions"}
+    }))
+    .unwrap();
+    assert_eq!(
+        snake.decision_model_wires.get("m").map(String::as_str),
+        Some(endpoint_wire::OPENAI_DECISIONS)
+    );
+
+    let cases = [
+        json!({
+            "id": "prov-x", "api_base_url": "https://main.example", "protocol": "openai",
+            "models": ["m"], "decisionModelWires": {"m": "openai_decisions"}
+        }),
+        json!({
+            "id": "prov-x", "api_base_url": "https://main.example", "protocol": "openai",
+            "models": ["m"],
+            "endpoints": {"openai_decisions": {"api_base_url": "https://d.example", "urlMode": "base"}},
+            "decisionModelWires": {"other": "openai_decisions"}
+        }),
+        json!({
+            "id": "prov-x", "api_base_url": "https://main.example", "protocol": "openai",
+            "models": ["m"],
+            "endpoints": {"openai_decisions": {"api_base_url": "https://d.example", "urlMode": "base"}},
+            "decisionModelWires": {"m": "openai_chat_completions"}
+        }),
+        json!({
+            "id": "prov-x", "api_base_url": "https://main.example", "protocol": "openai",
+            "models": ["m"],
+            "endpoints": {"openai_decisions": {"api_base_url": "https://d.example", "urlMode": "base", "models": ["other"]}},
+            "decisionModelWires": {"m": "openai_decisions"}
+        }),
+    ];
+    for (index, raw) in cases.into_iter().enumerate() {
+        let error = provider(raw).unwrap_err();
+        assert!(!error.is_empty(), "case {index} should fail");
+    }
 }
 
 #[test]

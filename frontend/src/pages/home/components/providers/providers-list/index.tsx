@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { GatewayProviderConfig, ProviderModelInputType, ProviderModelMetadata, ProviderModelPrice } from "@/contracts/app";
+import type { GatewayDecisionProtocol, GatewayProviderConfig, ProviderModelInputType, ProviderModelMetadata, ProviderModelPrice } from "@/contracts/app";
 import {
   GatewayProviderProtocol, ModelGroupConfig,
   ProviderConnectivityCheckReport, ProviderCredentialConfig, ProviderKeyMode,
   ProviderClientFingerprintOverride, ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
   ProxyUpstreamConfig, globalProxySummary,
   providerMatchesQuery, providerModelInputTypes, providerProxyOverride, providerProxySummary,
-  configuredProviderChatWires, resolvedProxyIconMode, useAppText,
+  configuredProviderChatWires, decisionWireOrder, isConfiguredProviderEndpoint, resolvedProxyIconMode, useAppText,
 } from "../../../shared/index";
 import { ProviderDetailPanel } from "../provider-detail-panel";
 import { ModelFormDialog, createDefaultModelFields, type ModelFormFields } from "../provider-model-form";
@@ -250,10 +250,15 @@ export function ProvidersView({
     () => configuredProviderChatWires(selected?.provider),
     [selected?.provider]
   );
+  const configuredDecisionWires = useMemo(
+    () => decisionWireOrder.filter((wire) => isConfiguredProviderEndpoint(selected?.provider.endpoints?.[wire])),
+    [selected?.provider]
+  );
 
   const [editTarget, setEditTarget] = useState<{
     apiFormat?: GatewayProviderProtocol;
     contextWindow?: number;
+    decisionApiFormat?: GatewayDecisionProtocol;
     inputTypes: ProviderModelInputType[];
     maxOutputTokens?: number;
     metadata?: ProviderModelMetadata;
@@ -266,6 +271,7 @@ export function ProvidersView({
     setEditTarget({
       apiFormat: provider.modelWires?.[model],
       contextWindow: provider.modelContextWindow?.[model],
+      decisionApiFormat: provider.decisionModelWires?.[model],
       inputTypes: providerModelInputTypes(provider, model),
       maxOutputTokens: provider.modelMaxOutputTokens?.[model],
       metadata: provider.modelMetadata?.[model],
@@ -589,6 +595,7 @@ export function ProvidersView({
         </div>
 
         <ModelFormDialog
+          configuredDecisionWires={configuredDecisionWires}
           configuredWires={configuredWires}
           existingModels={selected?.provider.models ?? []}
           mode="add"
@@ -598,12 +605,14 @@ export function ProvidersView({
           usdCnyRate={usdCnyRate}
         />
         <ModelFormDialog
+          configuredDecisionWires={configuredDecisionWires}
           configuredWires={configuredWires}
           existingModels={selected?.provider.models ?? []}
           mode="edit"
           initial={editTarget ? {
             apiFormat: editTarget.apiFormat,
             contextWindow: editTarget.contextWindow,
+            decisionApiFormat: editTarget.decisionApiFormat,
             inputTypes: editTarget.inputTypes,
             maxOutputTokens: editTarget.maxOutputTokens,
             metadata: editTarget.metadata,

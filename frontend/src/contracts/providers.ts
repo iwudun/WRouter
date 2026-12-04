@@ -138,6 +138,8 @@ export type GatewayProviderConfig = {
   models: string[];
   /** P3.3:模型 → 聊天线格式绑定；缺省 = Auto（客户端协议优先）。 */
   modelWires?: Partial<Record<string, GatewayProviderProtocol>>;
+  /** 模型 → 决策线格式绑定；缺省 = Auto（direct 优先，sibling 兜底）。 */
+  decisionModelWires?: Partial<Record<string, GatewayDecisionProtocol>>;
   name: string;
   /** Backend-facing protocol family ("openai" | "anthropic"); the gateway
    *  reads this key (defaults to "openai") while ``type`` stays the

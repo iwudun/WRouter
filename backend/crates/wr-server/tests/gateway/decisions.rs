@@ -19,7 +19,7 @@ async fn decisions_direct_passthrough() {
     let (app, dir) = build_app(
         "decisions-direct",
         json!([provider_entry(
-            "https://main.invalid/v1",
+            " \t ",
             json!({
                 "endpoints": {
                     "openai_decisions": {
@@ -130,6 +130,108 @@ async fn decision_endpoint_uses_openai_auth_and_logs_endpoint_identity() {
         );
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+#[tokio::test]
+async fn explicit_decision_binding_overrides_direct_and_translates() {
+    let direct = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/decisions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "m-test",
+            "answers": [{"type": "predicate", "probability": 0.1}]
+        })))
+        .mount(&direct)
+        .await;
+    let bound = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "m-test",
+            "answers": {"q": {"type": "noul", "noul": 0.8}}
+        })))
+        .expect(1)
+        .mount(&bound)
+        .await;
+    let (app, dir) = build_app(
+        "decisions-explicit-sibling",
+        json!([provider_entry(
+            "https://main.invalid/v1",
+            json!({
+                "endpoints": {
+                    "openai_decisions": {"api_base_url": direct.uri(), "urlMode": "base"},
+                    "systemone": {"api_base_url": bound.uri(), "urlMode": "base"}
+                },
+                "decisionModelWires": {"m-test": "systemone"}
+            })
+        )]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1/decisions",
+        json!({
+            "model": "prov-test/m-test",
+            "input": "ping",
+            "questions": [{"name": "q", "type": "predicate"}]
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["answers"][0]["probability"].as_f64().unwrap() > 0.7, "{body}");
+    assert!(direct.received_requests().await.unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn explicit_decision_binding_failure_never_tries_sibling() {
+    let sibling = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/decisions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "model": "m-test",
+            "answers": [{"type": "predicate", "probability": 0.9}]
+        })))
+        .mount(&sibling)
+        .await;
+    let bound = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/systemone"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("bound failed"))
+        .expect(1)
+        .mount(&bound)
+        .await;
+    let (app, dir) = build_app(
+        "decisions-explicit-no-fallback",
+        json!([provider_entry(
+            "https://main.invalid/v1",
+            json!({
+                "endpoints": {
+                    "openai_decisions": {"api_base_url": sibling.uri(), "urlMode": "base"},
+                    "systemone": {"api_base_url": bound.uri(), "urlMode": "base"}
+                },
+                "decisionModelWires": {"m-test": "systemone"}
+            })
+        )]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1/decisions",
+        json!({
+            "model": "prov-test/m-test",
+            "input": "ping",
+            "questions": [{"name": "q", "type": "predicate"}]
+        }),
+        &[],
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK, "{body}");
+    assert!(sibling.received_requests().await.unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[tokio::test]

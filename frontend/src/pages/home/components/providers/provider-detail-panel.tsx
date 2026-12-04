@@ -695,6 +695,7 @@ export function providerModelRowEqual(
     a.provider.modelPrices === b.provider.modelPrices &&
     a.provider.models === b.provider.models &&
     a.provider.modelWires === b.provider.modelWires &&
+    a.provider.decisionModelWires === b.provider.decisionModelWires &&
     a.provider.endpoints === b.provider.endpoints &&
     a.provider.type === b.provider.type &&
     // 20261201:检测态勾选与「可用/不可用」徽标。
@@ -778,6 +779,7 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   // 2026-09-10:直接展示可调用的全称「供应商/模型名」,名称右侧紧跟复制按钮。
   const fullName = `${provider.name}/${model}`;
   const boundWire = provider.modelWires?.[model];
+  const boundDecisionWire = provider.decisionModelWires?.[model];
   const inDecisionScope = providerDecisionScope(provider, model).explicit;
   const supportsVision = providerModelSupportsVision(provider, model);
   const contextWindow = provider.modelContextWindow?.[model];
@@ -840,13 +842,13 @@ export const ProviderModelRow = memo(function ProviderModelRow({
           {t(providerProtocolShortLabel(boundWire))}
         </Badge>
       ) : null}
-      {!checkMode && inDecisionScope ? (
+      {!checkMode && (boundDecisionWire || inDecisionScope) ? (
         <Badge
           className="shrink-0 px-1.5 py-0"
-          title={t("Included in a decision endpoint model scope")}
-          variant="secondary"
+          title={boundDecisionWire ? t("Decision protocol binding") : t("Included in a decision endpoint model scope")}
+          variant={boundDecisionWire ? "outline" : "secondary"}
         >
-          {t("Decision")}
+          {boundDecisionWire ? t(providerProtocolShortLabel(boundDecisionWire)) : t("Decision")}
         </Badge>
       ) : null}
       {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}

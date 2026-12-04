@@ -301,3 +301,87 @@ async fn model_wire_binding_overrides_client_protocol() {
     assert!(text.contains("bound anthropic"), "{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+async fn wait_endpoint_log(dir: &std::path::Path) -> Value {
+    use wr_app::ports::RequestLogStore as _;
+    let store = wr_infra::sqlite::SqliteStore::open(dir).await.unwrap();
+    let mut row = None;
+    for _ in 0..60 {
+        if let Some(found) = store
+            .list_request_logs(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .next()
+        {
+            row = Some(found);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let row = row.expect("端点配置错误请求日志必须落库");
+    store.close().await;
+    row
+}
+
+#[tokio::test]
+async fn blank_main_endpoint_fails_before_upstream_for_json_and_stream() {
+    for stream in [false, true] {
+        let decision = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(ok_chat()))
+            .mount(&decision)
+            .await;
+        let tag = format!("endpoint-blank-main-{stream}");
+        let (app, dir) = build_app(
+            &tag,
+            json!([provider_entry(
+                " \t ",
+                json!({
+                    "endpoints": {
+                        "openai_decisions": {
+                            "api_base_url": decision.uri(),
+                            "urlMode": "base"
+                        }
+                    }
+                })
+            )]),
+            json!([]),
+        )
+        .await;
+        let snapshot = wr_server::gateway::ConfigSnapshot::load(
+            &wr_infra::sqlite_config::SqliteConfigSource::new(&dir),
+        )
+        .unwrap();
+        assert!(snapshot.provider_error.is_none());
+        let body = json!({
+            "model": "prov-test/m-test",
+            "messages": [{"role": "user", "content": "hi"}],
+            "stream": stream,
+        });
+        let response_text = if stream {
+            let (status, _, text) = send_stream_body(app, body).await;
+            assert_eq!(status, StatusCode::BAD_GATEWAY, "{text}");
+            text
+        } else {
+            let (status, body, _) = send_json(app, "/v1/chat/completions", body, &[]).await;
+            assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+            body.to_string()
+        };
+        assert!(
+            response_text.contains("Provider main endpoint api_base_url is not configured"),
+            "{response_text}"
+        );
+        assert_eq!(decision.received_requests().await.unwrap().len(), 0);
+
+        let row = wait_endpoint_log(&dir).await;
+        let attempt = &row["retry_attempts"][0];
+        assert_eq!(
+            attempt["provider_endpoint"],
+            json!({"source": "main", "key": "openai_chat_completions", "wire": "openai_chat_completions"})
+        );
+        assert_eq!(attempt["sent_offset_ms"], Value::Null);
+        assert_eq!(attempt["upstream_request"], Value::Null);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

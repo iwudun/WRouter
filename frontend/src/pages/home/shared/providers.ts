@@ -77,14 +77,6 @@ export function providerDisplayIcon(provider: GatewayProviderConfig): string {
   return provider.icon?.trim() ?? "";
 }
 
-/** 「点击添加」即建供应商的占位 Base URL(20261129_02)。
- *
- * 后端 `Provider::from_raw` 要求 `id` 非空且 `api_base_url` 以 http(s)://
- * 开头;任一 provider 解析失败会让网关快照 `provider_error` 生效,所有转发
- * 502。新条目在用户填真实地址前必须有合法占位值 —— `.invalid` 是保留
- * TLD,保证不会把流量打到真实服务;models 为空时该供应商本来也不可路由。 */
-export const NEW_PROVIDER_PLACEHOLDER_BASE_URL = "https://example.invalid/v1";
-
 export function createProviderDraftFromProvider(provider: GatewayProviderConfig): AddProviderDraft {
   const baseUrl = providerBaseUrl(provider);
   const protocol = toProviderProtocol(provider.type) ?? toProviderProtocol(provider.provider) ?? "openai_chat_completions";

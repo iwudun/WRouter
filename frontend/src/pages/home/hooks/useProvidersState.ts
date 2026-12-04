@@ -14,7 +14,6 @@ import {
   GatewayProviderConfig, GatewayProviderProtocol,
   mergeProviderModelLists, modelContextWindowForModels, modelDescriptionsForModels, modelDisplayNamesForModels,
   modelInputTypesForModels, modelMaxOutputTokensForModels, modelMetadataForModels, modelPricesForModels,
-  NEW_PROVIDER_PLACEHOLDER_BASE_URL,
   nextNumberedName,
   normalizeModelInputTypes,
   ProviderConnectivityCheckReport,
@@ -33,6 +32,7 @@ import {
 import { api, hasBridge } from "@/lib/api";
 import { normalizeProviderEndpointBaseUrl } from "@/lib/url";
 import type {
+  GatewayDecisionProtocol,
   ProviderClientFingerprintOverride,
   ProviderEndpointProtocol,
   ProviderModelInputType,
@@ -40,7 +40,7 @@ import type {
   ProviderModelPrice,
   ProviderUrlMode,
 } from "@/contracts/app";
-import { configuredProviderChatWires, isGatewayChatProtocol, providerEndpointDescriptor } from "../shared/provider-endpoints";
+import { configuredProviderChatWires, decisionWireOrder, isConfiguredProviderEndpoint, isGatewayChatProtocol, providerEndpointDescriptor } from "../shared/provider-endpoints";
 import {
   applyProviderAccounts, applyProviderCredentialMode, applyProviderFixedKey,
   applyProviderLegacyKeyMigration,
@@ -98,6 +98,24 @@ function pruneInvalidModelWires(provider: GatewayProviderConfig): void {
   provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
 }
 
+/** 清理不存在、地址为空或模型范围不再包含目标的决策绑定。 */
+function pruneInvalidDecisionModelWires(provider: GatewayProviderConfig): void {
+  if (!provider.decisionModelWires) {
+    return;
+  }
+  const allowed = new Set<string>(decisionWireOrder.filter((wire) =>
+    isConfiguredProviderEndpoint(provider.endpoints?.[wire])
+  ));
+  const wires = { ...provider.decisionModelWires };
+  for (const [model, wire] of Object.entries(wires)) {
+    const endpoint = wire ? provider.endpoints?.[wire] : undefined;
+    if (!wire || !allowed.has(wire) || (endpoint?.models && !endpoint.models.includes(model))) {
+      delete wires[model];
+    }
+  }
+  provider.decisionModelWires = Object.keys(wires).length > 0 ? wires : undefined;
+}
+
 function normalizeEndpoints(provider: GatewayProviderConfig): void {
   if (!provider.endpoints) {
     return;
@@ -106,10 +124,17 @@ function normalizeEndpoints(provider: GatewayProviderConfig): void {
     if (!endpoint || !isGatewayChatProtocol(rawWire) && rawWire !== "openai_decisions" && rawWire !== "systemone") {
       continue;
     }
+    if (!isConfiguredProviderEndpoint(endpoint)) {
+      delete provider.endpoints[rawWire as ProviderEndpointProtocol];
+      continue;
+    }
     const wire = rawWire as ProviderEndpointProtocol;
     const urlMode = wire === "gemini_generate_content" ? "base" : endpoint.urlMode === "full" ? "full" : "base";
     endpoint.api_base_url = normalizeProviderEndpointBaseUrl(endpoint.api_base_url, wire, urlMode);
     endpoint.urlMode = urlMode === "full" ? "full" : "base";
+  }
+  if (Object.keys(provider.endpoints).length === 0) {
+    provider.endpoints = undefined;
   }
 }
 
@@ -118,7 +143,8 @@ function providerCanUseChatWire(provider: GatewayProviderConfig, wire: GatewayPr
 }
 
 function providerCanUseDecisionWire(provider: GatewayProviderConfig): boolean {
-  const hasDecision = Boolean(provider.endpoints?.openai_decisions || provider.endpoints?.systemone);
+  const hasDecision = isConfiguredProviderEndpoint(provider.endpoints?.openai_decisions)
+    || isConfiguredProviderEndpoint(provider.endpoints?.systemone);
   return !hasDecision || providerCanUseChatWire(provider, "openai_chat_completions");
 }
 
@@ -132,9 +158,9 @@ export function useProvidersState({
   // 覆盖,用一个同步 ref 挡住重入(persist 完成前不再受理)。
   const addingProviderRef = useRef(false);
 
-  /** 新增供应商(20261129_02):立即生成默认名 + path-safe id + 合法占位
-   *  base_url 并持久化。占位 URL 不是可选项 —— 后端快照对缺 URL 的 provider
-   *  会置全局 provider_error,所有转发 502(见 providers.ts 常量注释)。 */
+  /** 新增供应商(20261129_02):立即生成默认名 + path-safe id 并持久化。
+   *  端点地址保持空白，由用户在详情页按实际用途填写；后端允许未配置
+   *  供应商存在，但空白主端点不会被聊天选路。 */
   async function addProvider(): Promise<boolean> {
     if (addingProviderRef.current) {
       return false;
@@ -149,7 +175,6 @@ export function useProvidersState({
         .map((provider) => provider.id)
         .filter((id): id is string => Boolean(id));
       const provider: GatewayProviderConfig = {
-        api_base_url: NEW_PROVIDER_PLACEHOLDER_BASE_URL,
         enabled: true,
         id: uniqueProviderId("provider", usedIds),
         models: [],
@@ -256,7 +281,7 @@ export function useProvidersState({
     void persistConfig(next, setActionError);
   }
 
-  function updateModel(providerIndex: number, model: string, patch: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
+  function updateModel(providerIndex: number, model: string, patch: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; decisionApiFormat?: GatewayDecisionProtocol; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; name?: string; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const models = provider ? mergeProviderModelLists(provider.models) : [];
@@ -275,6 +300,7 @@ export function useProvidersState({
         provider.modelMetadata = renameRecordKey(provider.modelMetadata, model, newName);
         provider.modelPrices = renameRecordKey(provider.modelPrices, model, newName);
         provider.modelWires = renameRecordKey(provider.modelWires, model, newName);
+        provider.decisionModelWires = renameRecordKey(provider.decisionModelWires, model, newName);
         if (provider.endpoints) {
           for (const endpoint of Object.values(provider.endpoints)) {
             if (endpoint?.models) {
@@ -286,7 +312,7 @@ export function useProvidersState({
       }
       if ("apiFormat" in patch) {
         const wires = { ...(provider.modelWires ?? {}) };
-        if (patch.apiFormat) {
+        if (patch.apiFormat && configuredChatWires(provider).includes(patch.apiFormat)) {
           wires[key] = patch.apiFormat;
           const endpoint = provider.endpoints?.[patch.apiFormat];
           if (endpoint?.models && !endpoint.models.includes(key)) {
@@ -299,6 +325,22 @@ export function useProvidersState({
           delete wires[key];
         }
         provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
+      }
+      if ("decisionApiFormat" in patch) {
+        const wires = { ...(provider.decisionModelWires ?? {}) };
+        const endpoint = patch.decisionApiFormat ? provider.endpoints?.[patch.decisionApiFormat] : undefined;
+        if (patch.decisionApiFormat && isConfiguredProviderEndpoint(endpoint)) {
+          wires[key] = patch.decisionApiFormat;
+          if (endpoint.models && !endpoint.models.includes(key)) {
+            provider.endpoints = {
+              ...(provider.endpoints ?? {}),
+              [patch.decisionApiFormat]: { ...endpoint, models: [...endpoint.models, key] }
+            };
+          }
+        } else {
+          delete wires[key];
+        }
+        provider.decisionModelWires = Object.keys(wires).length > 0 ? wires : undefined;
       }
       if (patch.contextWindow !== undefined) {
         const windows = { ...(provider.modelContextWindow ?? {}) };
@@ -371,7 +413,7 @@ export function useProvidersState({
       const current = toProviderProtocol(provider.type);
       const target = provider.endpoints?.[wire];
       // 存量未知 Gemini 主类型只读；未配置 wire 不允许“只改协议”。
-      if (!current || current === wire || !target || !isGatewayChatProtocol(wire)) {
+      if (!current || current === wire || !isConfiguredProviderEndpoint(target) || !isGatewayChatProtocol(wire)) {
         return config;
       }
       if (configuredChatWires(provider).some((configuredWire) => !providerCanUseChatWire(provider, configuredWire)) ||
@@ -382,11 +424,13 @@ export function useProvidersState({
       const endpoints = { ...(provider.endpoints ?? {}) };
       delete endpoints[wire];
       const oldUrlMode = current === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
-      endpoints[current] = {
-        api_base_url: normalizeProviderEndpointBaseUrl(provider.api_base_url ?? "", current, oldUrlMode),
-        urlMode: oldUrlMode
-      };
-      provider.endpoints = endpoints;
+      if (provider.api_base_url?.trim()) {
+        endpoints[current] = {
+          api_base_url: normalizeProviderEndpointBaseUrl(provider.api_base_url, current, oldUrlMode),
+          urlMode: oldUrlMode
+        };
+      }
+      provider.endpoints = Object.keys(endpoints).length > 0 ? endpoints : undefined;
       provider.type = wire;
       provider.protocol = protocolFamily(wire);
       const targetUrlMode = wire === "gemini_generate_content" ? "base" : target.urlMode === "full" ? "full" : "base";
@@ -411,6 +455,9 @@ export function useProvidersState({
       if (!provider || !provider.models.includes(model)) {
         return config;
       }
+      if (wire && !configuredChatWires(provider).includes(wire)) {
+        return config;
+      }
       const wires = { ...(provider.modelWires ?? {}) };
       if (wire) {
         wires[model] = wire;
@@ -425,6 +472,40 @@ export function useProvidersState({
         delete wires[model];
       }
       provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
+      return config;
+    });
+    setConfigDraft(next);
+    void persistConfig(next, setActionError);
+  }
+
+  /** 模型级决策线格式绑定（undefined = direct → sibling Auto）。 */
+  function setProviderDecisionModelWire(
+    providerIndex: number,
+    model: string,
+    wire: GatewayDecisionProtocol | undefined
+  ) {
+    const next = buildConfigUpdate((config) => {
+      const provider = config.Providers[providerIndex];
+      if (!provider || !provider.models.includes(model)) {
+        return config;
+      }
+      const endpoint = wire ? provider.endpoints?.[wire] : undefined;
+      if (wire && !isConfiguredProviderEndpoint(endpoint)) {
+        return config;
+      }
+      const wires = { ...(provider.decisionModelWires ?? {}) };
+      if (wire && endpoint) {
+        wires[model] = wire;
+        if (endpoint.models && !endpoint.models.includes(model)) {
+          provider.endpoints = {
+            ...(provider.endpoints ?? {}),
+            [wire]: { ...endpoint, models: [...endpoint.models, model] }
+          };
+        }
+      } else {
+        delete wires[model];
+      }
+      provider.decisionModelWires = Object.keys(wires).length > 0 ? wires : undefined;
       return config;
     });
     setConfigDraft(next);
@@ -504,20 +585,26 @@ export function useProvidersState({
       if (!provider) {
         return config;
       }
-      const candidateWires = Object.keys(endpoints ?? {}).filter(isGatewayChatProtocol);
+      const configuredEndpoints = Object.fromEntries(
+        Object.entries(endpoints ?? {}).filter(([, endpoint]) => isConfiguredProviderEndpoint(endpoint))
+      ) as NonNullable<GatewayProviderConfig["endpoints"]>;
+      const candidateWires = Object.keys(configuredEndpoints).filter(isGatewayChatProtocol);
       const mainWire = toProviderProtocol(provider.type);
+      const hasDecision = isConfiguredProviderEndpoint(configuredEndpoints.openai_decisions)
+        || isConfiguredProviderEndpoint(configuredEndpoints.systemone);
       if (candidateWires.some((wire) => !providerCanUseChatWire(provider, wire)) ||
-        (mainWire && !providerCanUseChatWire(provider, mainWire)) ||
-        ((endpoints?.openai_decisions || endpoints?.systemone) && !providerCanUseChatWire(provider, "openai_chat_completions"))) {
+        (provider.api_base_url?.trim() && mainWire && !providerCanUseChatWire(provider, mainWire)) ||
+        (hasDecision && !providerCanUseChatWire(provider, "openai_chat_completions"))) {
         setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
         return config;
       }
-      provider.endpoints = endpoints && Object.keys(endpoints).length > 0
-        ? endpoints
+      provider.endpoints = Object.keys(configuredEndpoints).length > 0
+        ? configuredEndpoints
         : undefined;
       normalizeEndpoints(provider);
       // 删除/移动端点后，清理指向不存在端点的模型绑定，避免保存被后端拒绝。
       pruneInvalidModelWires(provider);
+      pruneInvalidDecisionModelWires(provider);
       return config;
     });
     setConfigDraft(next);
@@ -533,7 +620,7 @@ export function useProvidersState({
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const endpoint = provider?.endpoints?.[wire];
-      if (!provider || !endpoint) {
+      if (!provider || !isConfiguredProviderEndpoint(endpoint)) {
         return config;
       }
       const descriptor = providerEndpointDescriptor(wire);
@@ -560,6 +647,7 @@ export function useProvidersState({
         delete provider.endpoints[wire]!.models;
       }
       pruneInvalidModelWires(provider);
+      pruneInvalidDecisionModelWires(provider);
       return config;
     });
     setConfigDraft(next);
@@ -705,7 +793,7 @@ export function useProvidersState({
     void persistConfig(updated, setActionError);
   }
 
-  function addModel(providerIndex: number, name: string, fields: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
+  function addModel(providerIndex: number, name: string, fields: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; decisionApiFormat?: GatewayDecisionProtocol; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       const trimmed = name.trim();
@@ -714,7 +802,7 @@ export function useProvidersState({
       }
       const models = mergeProviderModelLists([...provider.models, trimmed]);
       provider.models = models;
-      if (fields.apiFormat) {
+      if (fields.apiFormat && configuredChatWires(provider).includes(fields.apiFormat)) {
         const wires = { ...(provider.modelWires ?? {}), [trimmed]: fields.apiFormat };
         provider.modelWires = wires;
         const endpoint = provider.endpoints?.[fields.apiFormat];
@@ -723,6 +811,21 @@ export function useProvidersState({
             ...(provider.endpoints ?? {}),
             [fields.apiFormat]: { ...endpoint, models: [...endpoint.models, trimmed] }
           };
+        }
+      }
+      if (fields.decisionApiFormat) {
+        const endpoint = provider.endpoints?.[fields.decisionApiFormat];
+        if (isConfiguredProviderEndpoint(endpoint)) {
+          provider.decisionModelWires = {
+            ...(provider.decisionModelWires ?? {}),
+            [trimmed]: fields.decisionApiFormat
+          };
+          if (endpoint.models && !endpoint.models.includes(trimmed)) {
+            provider.endpoints = {
+              ...(provider.endpoints ?? {}),
+              [fields.decisionApiFormat]: { ...endpoint, models: [...endpoint.models, trimmed] }
+            };
+          }
         }
       }
       if (fields.contextWindow !== undefined) {
@@ -769,7 +872,7 @@ export function useProvidersState({
   // 20261017_01:批量添加(获取模型面板多选)。单次 buildConfigUpdate +
   // 单次 persist(循环 addModel 会写 N 次库);已存在的模型跳过,不覆盖
   // 既有元数据;元数据值作为批量默认值。全部已存在 = 无操作不落库。
-  function addModels(providerIndex: number, names: string[], fields: { contextWindow?: number; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
+  function addModels(providerIndex: number, names: string[], fields: { apiFormat?: GatewayProviderProtocol; contextWindow?: number; decisionApiFormat?: GatewayDecisionProtocol; inputTypes?: ProviderModelInputType[]; maxOutputTokens?: number; price?: ProviderModelPrice } & ProviderModelMetadataPatch) {
     let changed = false;
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
@@ -785,6 +888,42 @@ export function useProvidersState({
       changed = true;
       const models = mergeProviderModelLists([...provider.models, ...fresh]);
       provider.models = models;
+      if (fields.apiFormat && configuredChatWires(provider).includes(fields.apiFormat)) {
+        const wires = { ...(provider.modelWires ?? {}) };
+        for (const name of fresh) {
+          wires[name] = fields.apiFormat;
+        }
+        provider.modelWires = wires;
+        const endpoint = provider.endpoints?.[fields.apiFormat];
+        if (endpoint?.models) {
+          provider.endpoints = {
+            ...(provider.endpoints ?? {}),
+            [fields.apiFormat]: {
+              ...endpoint,
+              models: Array.from(new Set([...endpoint.models, ...fresh]))
+            }
+          };
+        }
+      }
+      if (fields.decisionApiFormat) {
+        const endpoint = provider.endpoints?.[fields.decisionApiFormat];
+        if (isConfiguredProviderEndpoint(endpoint)) {
+          const wires = { ...(provider.decisionModelWires ?? {}) };
+          for (const name of fresh) {
+            wires[name] = fields.decisionApiFormat;
+          }
+          provider.decisionModelWires = wires;
+          if (endpoint.models) {
+            provider.endpoints = {
+              ...(provider.endpoints ?? {}),
+              [fields.decisionApiFormat]: {
+                ...endpoint,
+                models: Array.from(new Set([...endpoint.models, ...fresh]))
+              }
+            };
+          }
+        }
+      }
       if (fields.contextWindow !== undefined) {
         const windows = { ...(provider.modelContextWindow ?? {}) };
         for (const name of fresh) {
@@ -874,6 +1013,11 @@ export function useProvidersState({
         delete wires[model];
         provider.modelWires = Object.keys(wires).length > 0 ? wires : undefined;
       }
+      if (provider.decisionModelWires) {
+        const wires = { ...provider.decisionModelWires };
+        delete wires[model];
+        provider.decisionModelWires = Object.keys(wires).length > 0 ? wires : undefined;
+      }
       if (provider.endpoints) {
         for (const [wire, endpoint] of Object.entries(provider.endpoints)) {
           if (!endpoint?.models) {
@@ -927,6 +1071,7 @@ export function useProvidersState({
     setProviderEndpointModels,
     setProviderDefaultEndpoint,
     setProviderModelWire,
+    setProviderDecisionModelWire,
     setProviderClientFingerprint,
     setProviderHeaders,
     setProviderProxy,

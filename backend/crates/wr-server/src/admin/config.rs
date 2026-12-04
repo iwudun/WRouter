@@ -473,8 +473,9 @@ pub fn validate_model_prices_raw(prices: Option<&Value>, label: &str) -> Result<
 ///
 /// `preset` 模式要求:①presetId 必须命中内置指纹表(未知 id 拒绝 ——
 /// 防手改/版本更迭后静默归 off);②预设声明的 compatibleProtocols 必须覆盖
-/// 该 provider 的主端点及所有已配置聊天端点的有效上游线格式(防「Claude Code
-/// 预设打到 openai 上游」凭空制造 400)。决策端点固定按 OpenAI 家族校验。
+/// 该 provider 已配置的主端点及所有已配置聊天端点的有效上游线格式(防
+/// 「Claude Code 预设打到 openai 上游」凭空制造 400)。决策端点固定按
+/// OpenAI 家族校验。
 /// 前端下拉禁选是主防线,这里是后端闸门。
 pub fn validate_client_fingerprint_raw(
     raw: &serde_json::Map<String, Value>,
@@ -501,7 +502,10 @@ pub fn validate_client_fingerprint_raw(
         .as_ref()
         .map(|provider| provider.effective_wire_protocol().to_owned())
         .unwrap_or_default();
-    let mut wires = vec![(label.to_owned(), main_wire)];
+    let mut wires = Vec::new();
+    if wr_domain::provider::provider_base_url(raw).is_some() {
+        wires.push((label.to_owned(), main_wire));
+    }
     if let Some(endpoints) = raw.get("endpoints").and_then(Value::as_object) {
         for (key, _) in endpoints {
             // 兼容值沿用 preset 的线格式值域:OpenAI Chat = openai;
@@ -672,6 +676,18 @@ mod tests {
         );
         assert!(error.contains("'gemini'"), "{error}");
         raw.remove("endpoints");
+        assert!(validate_client_fingerprint_raw(&raw, "providers[0]").is_ok());
+    }
+
+    #[test]
+    fn fingerprint_preset_skips_blank_main_endpoint() {
+        let raw = json!({
+            "id": "p", "api_base_url": " \t ", "protocol": "gemini",
+            "clientFingerprint": {"mode": "preset", "presetId": "zcode"},
+        })
+        .as_object()
+        .unwrap()
+        .clone();
         assert!(validate_client_fingerprint_raw(&raw, "providers[0]").is_ok());
     }
 

@@ -2,6 +2,7 @@ import type {
   GatewayChatProtocol,
   GatewayDecisionProtocol,
   GatewayProviderConfig,
+  ProviderEndpointConfig,
   ProviderEndpointProtocol
 } from "@/contracts/app";
 
@@ -102,16 +103,24 @@ export function providerEndpointDescriptor(wire: ProviderEndpointProtocol): Endp
   return PROVIDER_ENDPOINT_DESCRIPTORS[wire];
 }
 
-/** 模型绑定下拉只使用主聊天端点与附加聊天端点，决策 wire 永不进入。 */
+/** 只有非空地址的端点才参与已配置判定、探针与路由候选。 */
+export function isConfiguredProviderEndpoint(
+  endpoint: ProviderEndpointConfig | undefined
+): endpoint is ProviderEndpointConfig {
+  return Boolean(endpoint && endpoint.api_base_url.trim());
+}
+
+/** 模型绑定下拉只使用已配置的主聊天端点与附加聊天端点，决策 wire 永不进入。 */
 export function configuredProviderChatWires(provider: GatewayProviderConfig | undefined): GatewayChatProtocol[] {
   if (!provider) {
     return [];
   }
-  const main = isGatewayChatProtocol(provider.type) ? provider.type : undefined;
-  if (!main) {
-    return [];
-  }
-  return chatWireOrder.filter((wire) => wire === main || Boolean(provider.endpoints?.[wire]));
+  const main = isGatewayChatProtocol(provider.type) && provider.api_base_url?.trim()
+    ? provider.type
+    : undefined;
+  return chatWireOrder.filter((wire) => wire === main
+    ? Boolean(main)
+    : isConfiguredProviderEndpoint(provider.endpoints?.[wire]));
 }
 
 export function providerDecisionScope(
@@ -120,7 +129,7 @@ export function providerDecisionScope(
 ): { explicit: boolean; all: boolean } {
   const decisions = decisionWireOrder
     .map((wire) => provider.endpoints?.[wire])
-    .filter((endpoint): endpoint is NonNullable<typeof endpoint> => Boolean(endpoint));
+    .filter(isConfiguredProviderEndpoint);
   return {
     explicit: decisions.some((endpoint) => endpoint.models?.includes(model)),
     all: decisions.some((endpoint) => !endpoint.models)

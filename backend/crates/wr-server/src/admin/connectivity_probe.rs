@@ -706,6 +706,7 @@ fn probe_provider(
         ),
         endpoints: Default::default(),
         model_wires: Default::default(),
+        decision_model_wires: Default::default(),
     }
 }
 

@@ -529,6 +529,37 @@ async fn providers_upsert_delete_round_trip() {
 }
 
 #[tokio::test]
+async fn providers_upsert_allows_blank_main_base_url() {
+    let (app, _store, _deps) = build_app("prov-blank-main").await;
+    let (status, body) = send_json(
+        app.clone(),
+        "PUT",
+        "/api/v1/providers/p1",
+        Some("test-admin-token"),
+        Some(json!({
+            "id": "p1",
+            "name": "P1",
+            "api_base_url": " \t ",
+            "protocol": "openai",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["base_url"], json!(""));
+
+    let (status, body) = send_json(
+        app,
+        "GET",
+        "/api/v1/providers",
+        Some("test-admin-token"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body[0]["base_url"], json!(""));
+}
+
+#[tokio::test]
 async fn providers_list_masks_secrets() {
     let (app, store, _deps) = build_app("prov-list").await;
     store

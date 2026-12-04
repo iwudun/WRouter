@@ -35,11 +35,12 @@ async function mountRow(provider: GatewayProviderConfig) {
   });
 }
 
-describe("ProviderModelRow 决策范围徽标", () => {
-  it("同一模型可同时显示聊天协议绑定与决策徽标", async () => {
+describe("ProviderModelRow 决策范围与绑定徽标", () => {
+  it("同一模型可同时显示聊天协议绑定与显式决策协议绑定", async () => {
     await mountRow({
+      decisionModelWires: { m1: "systemone" },
       endpoints: {
-        openai_decisions: { api_base_url: "https://host/decisions", models: ["m1"], urlMode: "base" }
+        systemone: { api_base_url: "https://host/systemone", models: ["m1"], urlMode: "base" }
       },
       modelWires: { m1: "gemini_generate_content" },
       models: ["m1"],
@@ -47,6 +48,18 @@ describe("ProviderModelRow 决策范围徽标", () => {
       type: "openai_chat_completions"
     });
     expect(container!.textContent).toContain("Gemini");
+    expect(container!.textContent).toContain("System One");
+  });
+
+  it("仅决策端点范围覆盖时显示弱化决策徽标", async () => {
+    await mountRow({
+      endpoints: {
+        openai_decisions: { api_base_url: "https://host/decisions", models: ["m1"], urlMode: "base" }
+      },
+      models: ["m1"],
+      name: "P",
+      type: "openai_chat_completions"
+    });
     expect(container!.textContent).toContain("Decision");
   });
 

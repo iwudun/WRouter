@@ -217,10 +217,14 @@ pub fn endpoint_with_query(
 /// 决策端点 URL：`openai_decisions → /decisions`、`systemone → /systemone`。
 /// `urlMode=full` 原样直打；base 模式复用 `append_endpoint` 的版本段规则。
 pub fn decision_endpoint(provider: &Provider, wire: &str) -> Option<String> {
-    if provider.url_mode == UrlMode::Full {
-        return Some(provider.base_url.trim().to_owned());
+    let base = provider.base_url.trim();
+    if base.is_empty() {
+        return None;
     }
-    let base = provider.base_url.trim_end_matches('/');
+    if provider.url_mode == UrlMode::Full {
+        return Some(base.to_owned());
+    }
+    let base = base.trim_end_matches('/');
     match wire {
         crate::provider::endpoint_wire::OPENAI_DECISIONS => {
             Some(append_endpoint(base, "/decisions"))
@@ -795,6 +799,7 @@ mod endpoint_tests {
             client_fingerprint: None,
             endpoints: Default::default(),
             model_wires: Default::default(),
+            decision_model_wires: Default::default(),
         }
     }
 
@@ -941,6 +946,22 @@ mod endpoint_tests {
             endpoint("openai", &slash_query, "m", false),
             "https://gw.example.com/llm/claude/?edition=us"
         );
+    }
+
+    #[test]
+    fn decision_endpoint_rejects_blank_base_url() {
+        for url_mode in [UrlMode::Base, UrlMode::Full] {
+            let mut blank = provider(" \t\n");
+            blank.url_mode = url_mode;
+            assert_eq!(
+                decision_endpoint(&blank, crate::provider::endpoint_wire::OPENAI_DECISIONS),
+                None
+            );
+            assert_eq!(
+                decision_endpoint(&blank, crate::provider::endpoint_wire::SYSTEMONE),
+                None
+            );
+        }
     }
 
     #[test]

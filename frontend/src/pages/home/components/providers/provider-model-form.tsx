@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type {
+  GatewayDecisionProtocol,
   GatewayProviderProtocol,
   ProviderModelCapability,
   ProviderModelInputType,
@@ -35,6 +36,7 @@ export type ModelFormFields = {
   apiFormat?: GatewayProviderProtocol;
   capabilities: ProviderModelCapability[];
   contextWindow?: number;
+  decisionApiFormat?: GatewayDecisionProtocol;
   inputTypes: ProviderModelInputType[];
   maxOutputTokens?: number;
   outputTypes: ProviderModelOutputType[];
@@ -101,6 +103,7 @@ function convertPriceText(raw: string, from: "CNY" | "USD", to: "CNY" | "USD", r
 // rejected inline: existingModels must contain every currently registered
 // model name (edit mode includes the model's own name).
 export function ModelFormDialog({
+  configuredDecisionWires = [],
   configuredWires = [],
   existingModels,
   initial,
@@ -110,11 +113,13 @@ export function ModelFormDialog({
   open,
   usdCnyRate
 }: {
+  configuredDecisionWires?: GatewayDecisionProtocol[];
   configuredWires?: GatewayProviderProtocol[];
   existingModels: string[];
   initial?: {
     apiFormat?: GatewayProviderProtocol;
     contextWindow?: number;
+    decisionApiFormat?: GatewayDecisionProtocol;
     inputTypes?: ProviderModelInputType[];
     maxOutputTokens?: number;
     metadata?: ProviderModelMetadata;
@@ -136,6 +141,8 @@ export function ModelFormDialog({
   const [outputTypes, setOutputTypes] = useState<ProviderModelOutputType[]>(["text"]);
   const [capabilities, setCapabilities] = useState<ProviderModelCapability[]>([]);
   const [apiFormat, setApiFormat] = useState<GatewayProviderProtocol | "">("");
+  const [decisionApiFormat, setDecisionApiFormat] = useState<GatewayDecisionProtocol | "">("");
+  const [bindingTab, setBindingTab] = useState<"chat" | "decision">("chat");
   // 20261126_01 §7.1:定价区(币种默认人民币;缓存两项留空 = 回退输入价)。
   const [priceCurrency, setPriceCurrency] = useState<"CNY" | "USD">("CNY");
   const [priceInput, setPriceInput] = useState("");
@@ -158,6 +165,8 @@ export function ModelFormDialog({
       setOutputTypes(mode === "edit" ? providerModelOutputTypes(initial?.metadata) : ["text"]);
       setCapabilities(mode === "edit" ? providerModelCapabilities(initial?.metadata) : []);
       setApiFormat(mode === "edit" ? initial?.apiFormat ?? "" : "");
+      setDecisionApiFormat(mode === "edit" ? initial?.decisionApiFormat ?? "" : "");
+      setBindingTab("chat");
       const seededPrice = mode === "edit" ? initial?.price : undefined;
       setPriceCurrency(seededPrice?.currency === "USD" ? "USD" : "CNY");
       setPriceInput(seededPrice ? String(seededPrice.inputPerMillion) : "");
@@ -247,9 +256,12 @@ export function ModelFormDialog({
         }
       : undefined;
   const fields: ModelFormFields = {
-    ...(configuredWires.length > 0 ? { apiFormat: apiFormat || undefined } : {}),
+    ...(configuredWires.length > 0 || initial?.apiFormat ? { apiFormat: apiFormat || undefined } : {}),
     capabilities,
     contextWindow: Number.isFinite(parsedContextWindow) && parsedContextWindow > 0 ? parsedContextWindow : undefined,
+    ...(configuredDecisionWires.length > 0 || initial?.decisionApiFormat
+      ? { decisionApiFormat: decisionApiFormat || undefined }
+      : {}),
     inputTypes,
     maxOutputTokens: Number.isFinite(parsedMaxOutputTokens) && parsedMaxOutputTokens > 0 ? parsedMaxOutputTokens : undefined,
     outputTypes,
@@ -331,24 +343,63 @@ export function ModelFormDialog({
               ) : null}
             </div>
           </Field>
-          {configuredWires.length > 0 ? (
+          {configuredWires.length > 0 || configuredDecisionWires.length > 0 ? (
             <Field
+              action={
+                <div aria-label={t("Protocol binding")} className="inline-flex items-center rounded-[7px] bg-muted p-0.5" role="tablist">
+                  {(["chat", "decision"] as const).map((tab) => {
+                    const active = bindingTab === tab;
+                    return (
+                      <button
+                        aria-selected={active}
+                        className={cn(
+                          "relative z-[1] inline-flex h-5 items-center whitespace-nowrap rounded-[5px] px-2.5 text-caption leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/30",
+                          active
+                            ? "bg-background text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.06)]"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        key={tab}
+                        onClick={() => setBindingTab(tab)}
+                        role="tab"
+                        type="button"
+                      >
+                        {tab === "chat" ? t("Chat") : t("Decision")}
+                      </button>
+                    );
+                  })}
+                </div>
+              }
               labelClassName="text-body font-semibold text-foreground"
               label={t("Protocol binding")}
-              labelHint={<FieldLabelHint>{t("Model protocol binding hint")}</FieldLabelHint>}
+              labelHint={<FieldLabelHint>{bindingTab === "chat" ? t("Model protocol binding hint") : t("Decision protocol binding hint")}</FieldLabelHint>}
             >
-              <SelectControl
-                aria-label={t("Protocol binding")}
-                onChange={(value) => setApiFormat(value as GatewayProviderProtocol | "")}
-                options={[
-                  { label: t("Auto"), value: "" },
-                  ...configuredWires.map((wire) => ({
-                    label: t(providerProtocolShortLabel(wire)),
-                    value: wire
-                  }))
-                ]}
-                value={apiFormat}
-              />
+              {bindingTab === "chat" ? (
+                <SelectControl
+                  aria-label={t("Protocol binding")}
+                  onChange={(value) => setApiFormat(value as GatewayProviderProtocol | "")}
+                  options={[
+                    { label: t("Auto"), value: "" },
+                    ...configuredWires.map((wire) => ({
+                      label: t(providerProtocolShortLabel(wire)),
+                      value: wire
+                    }))
+                  ]}
+                  value={apiFormat}
+                />
+              ) : (
+                <SelectControl
+                  aria-label={t("Decision protocol binding")}
+                  onChange={(value) => setDecisionApiFormat(value as GatewayDecisionProtocol | "")}
+                  options={[
+                    { label: t("Auto"), value: "" },
+                    ...configuredDecisionWires.map((wire) => ({
+                      label: t(providerProtocolShortLabel(wire)),
+                      value: wire
+                    }))
+                  ]}
+                  value={decisionApiFormat}
+                />
+              )}
             </Field>
           ) : null}
           <Field labelClassName="text-body font-semibold text-foreground" label={t("Context window")}>

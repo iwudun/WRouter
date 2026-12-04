@@ -13,6 +13,7 @@ let root: Root | null = null;
 let container: HTMLElement | null = null;
 
 async function mountDialog(overrides: {
+  configuredDecisionWires?: Parameters<typeof ModelFormDialog>[0]["configuredDecisionWires"];
   configuredWires?: Parameters<typeof ModelFormDialog>[0]["configuredWires"];
   existingModels?: string[];
   initial?: Parameters<typeof ModelFormDialog>[0]["initial"];
@@ -24,6 +25,7 @@ async function mountDialog(overrides: {
   root = createRoot(container);
   root.render(
     <ModelFormDialog
+      configuredDecisionWires={overrides.configuredDecisionWires}
       configuredWires={overrides.configuredWires}
       existingModels={overrides.existingModels ?? []}
       initial={overrides.initial}
@@ -104,6 +106,37 @@ describe("ModelFormDialog", () => {
     fireEvent.change(formatSelect!, { target: { value: "openai_responses" } });
     fireEvent.click(buttonWithText("Add")!);
     expect(onSave).toHaveBeenCalledWith("m1", expect.objectContaining({ apiFormat: "openai_responses" }));
+  });
+
+  it("聊天/决策绑定 Tab 独立编辑并同时保存", async () => {
+    const onSave = vi.fn();
+    await mountDialog({
+      configuredDecisionWires: ["openai_decisions", "systemone"],
+      configuredWires: ["openai_responses"],
+      initial: {
+        apiFormat: "openai_responses",
+        contextWindow: 200000,
+        decisionApiFormat: "openai_decisions",
+        inputTypes: ["text"],
+        maxOutputTokens: 8192,
+        name: "m1"
+      },
+      mode: "edit",
+      onSave
+    });
+
+    expect(container!.querySelector<HTMLSelectElement>('select[aria-label="Protocol binding"]')?.value).toBe("openai_responses");
+    await act(async () => fireEvent.click(buttonWithText("Decision")!));
+    const decisionSelect = container!.querySelector<HTMLSelectElement>('select[aria-label="Decision protocol binding"]')!;
+    expect(decisionSelect.value).toBe("openai_decisions");
+    expect(Array.from(decisionSelect.options).map((option) => option.value)).toEqual(["", "openai_decisions", "systemone"]);
+    fireEvent.change(decisionSelect, { target: { value: "systemone" } });
+    fireEvent.click(buttonWithText("Save")!);
+
+    expect(onSave).toHaveBeenCalledWith("m1", expect.objectContaining({
+      apiFormat: "openai_responses",
+      decisionApiFormat: "systemone"
+    }));
   });
 
   it("Gemini 进入协议绑定下拉", async () => {

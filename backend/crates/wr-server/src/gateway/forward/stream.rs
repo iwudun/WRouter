@@ -767,6 +767,14 @@ pub(super) async fn run_stream_pipeline(
                             "key": wire,
                             "wire": wire,
                         })),
+                        wr_domain::provider::EndpointSelectionError::MainEndpointUnconfigured => {
+                            let wire = provider.canonical_wire_protocol();
+                            Some(json!({
+                                "source": "main",
+                                "key": wire,
+                                "wire": wire,
+                            }))
+                        }
                     };
                     trail_push(
                         &attempts,

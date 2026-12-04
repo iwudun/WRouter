@@ -180,8 +180,12 @@ async fn forward_decision(
                 continue;
             }
             let target_wire = match decision_target_wire(provider, source, &candidate.model) {
-                Some(wire) => wire,
-                None => continue,
+                Ok(Some(wire)) => wire,
+                Ok(None) => continue,
+                Err(error) => {
+                    last_error = error;
+                    continue;
+                }
             };
             let Some(endpoint) = provider.select_decision_endpoint(target_wire, &candidate.model)
             else {
@@ -380,18 +384,32 @@ fn decision_target_wire(
     provider: &Provider,
     source: DecisionProtocol,
     model: &str,
-) -> Option<&'static str> {
+) -> Result<Option<&'static str>, String> {
+    if let Some(bound) = provider.decision_model_wires.get(model) {
+        let wire = match bound.as_str() {
+            endpoint_wire::OPENAI_DECISIONS => endpoint_wire::OPENAI_DECISIONS,
+            endpoint_wire::SYSTEMONE => endpoint_wire::SYSTEMONE,
+            other => return Err(format!("Invalid bound decision endpoint '{other}' for model '{model}'")),
+        };
+        if provider.select_decision_endpoint(wire, model).is_none() {
+            return Err(format!(
+                "Bound decision endpoint '{wire}' is unavailable for model '{model}'"
+            ));
+        }
+        return Ok(Some(wire));
+    }
+
     let direct = source.endpoint_key();
     if provider.select_decision_endpoint(direct, model).is_some() {
-        return Some(direct);
+        return Ok(Some(direct));
     }
     let sibling = match source {
         DecisionProtocol::OpenAiDecisions => endpoint_wire::SYSTEMONE,
         DecisionProtocol::SystemOne => endpoint_wire::OPENAI_DECISIONS,
     };
-    provider
+    Ok(provider
         .select_decision_endpoint(sibling, model)
-        .map(|_| sibling)
+        .map(|_| sibling))
 }
 
 fn decision_error_result(status: u16, message: &str, request_id: &str) -> ForwardJsonResult {
