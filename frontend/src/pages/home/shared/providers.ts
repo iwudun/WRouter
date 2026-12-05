@@ -16,7 +16,6 @@ import type {
   ProviderProxyOverride,
   ProviderEndpointProtocol,
 } from "@/contracts/app";
-import { BUILTIN_CLIENT_FINGERPRINT_PRESETS } from "@/contracts/app";
 import { providerUrlWithDefaultScheme } from "@/lib/url";
 import { providerProtocolOptions } from "./options";
 import { PROVIDER_ENDPOINT_DESCRIPTORS, isGatewayChatProtocol, providerEndpointDescriptor } from "./provider-endpoints";
@@ -175,19 +174,6 @@ export function clientFingerprintPresetCompatible(
   protocol: GatewayProviderProtocol
 ): boolean {
   return preset.compatibleProtocols.includes(providerWireProtocol(protocol));
-}
-
-/** 内置预设是否兼容供应商当前所有有效聊天 wire；未知预设由后端门禁裁决。 */
-export function providerPresetCompatibleWithWire(
-  provider: Pick<GatewayProviderConfig, "clientFingerprint">,
-  wire: GatewayProviderProtocol
-): boolean {
-  const fingerprint = provider.clientFingerprint;
-  if (fingerprint?.mode !== "preset" || !fingerprint.presetId) {
-    return true;
-  }
-  const preset = BUILTIN_CLIENT_FINGERPRINT_PRESETS.find((item) => item.id === fingerprint.presetId);
-  return !preset || clientFingerprintPresetCompatible(preset, wire);
 }
 
 export function toProviderProtocol(value: string | undefined): GatewayProviderProtocol | undefined {

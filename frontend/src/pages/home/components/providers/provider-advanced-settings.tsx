@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Children, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ProviderProxyOverride, ProxyPreset } from "@/contracts/app";
@@ -57,6 +57,7 @@ export function ProviderAdvancedSettings({
   contentClassName,
   defaultOpen = false,
   summary,
+  summaryItems,
   children
 }: {
   className?: string;
@@ -66,35 +67,52 @@ export function ProviderAdvancedSettings({
   defaultOpen?: boolean;
   /** 收起态标题行的已配置摘要(仅非默认项;空 = 全默认不显示)。 */
   summary?: string;
+  /** 多配置项摘要;优先于 summary。 */
+  summaryItems?: string[];
   children: ReactNode;
 }) {
   const t = useAppText();
   const [open, setOpen] = useState(defaultOpen);
+  const items = (summaryItems ?? (summary ? [summary] : [])).filter(Boolean);
   return (
     <div className={cn("min-w-0", className)}>
       <button
         aria-expanded={open}
-        className="flex w-full items-center gap-1.5 text-left"
+        className="flex w-full items-center gap-2 py-1 text-left transition-colors hover:text-foreground"
         onClick={() => setOpen((value) => !value)}
+        title={items.length > 0 ? items.join(" · ") : undefined}
         type="button"
       >
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="shrink-0 text-body font-medium text-foreground">
-            {t("Advanced settings")}
+        <span className="shrink-0 text-body font-medium text-foreground">{t("Advanced settings")}</span>
+        <ChevronRight
+          className={cn(
+            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90"
+          )}
+        />
+        {items.length > 0 ? (
+          <span className="ml-auto min-w-0 truncate text-caption font-normal text-muted-foreground">
+            {items.join(" · ")}
           </span>
-          {/* 收起=箭头向右,展开=旋转向下(经典 disclosure 语义)。 */}
-          <ChevronRight
-            className={cn(
-              "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
-              open && "rotate-90"
-            )}
-          />
-          {summary ? (
-            <span className="min-w-0 truncate text-caption text-muted-foreground">{summary}</span>
-          ) : null}
-        </span>
+        ) : null}
       </button>
-      {open ? <div className={cn("min-w-0 pt-2", contentClassName)}>{children}</div> : null}
+      {open ? (
+        <div className="mt-2 overflow-hidden rounded-lg border border-border/60 bg-background/60">
+          <div className={cn("min-w-0 px-3 py-3", contentClassName)}>
+            {Children.map(children, (child, index) => (
+              <div
+                className={cn(
+                  "min-w-0 py-3 first:pt-0 last:pb-0",
+                  index > 0 && "border-t border-border/50"
+                )}
+                key={index}
+              >
+                {child}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

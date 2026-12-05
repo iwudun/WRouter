@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Braces, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { Field, FieldLabelHint, useAppText } from "../../shared";
+import { FieldLabelHint, useAppText } from "../../shared";
 
 // 方案 20261016_03:供应商「自定义请求头」编辑器(高级配置)。
 // 落库键为 `headers` —— 后端 Provider.headers 直接消费,是三级优先级的
@@ -86,65 +86,74 @@ export function ProviderHeadersEditor({
   }
 
   return (
-    <div className={cn("grid grid-cols-1 gap-3", className)}>
-      <Field
-        action={
-          <Button
-            className="h-7 gap-1 px-2 text-caption"
-            onClick={() => setRows((current) => [...current, { id: nextHeaderRowId(), key: "", value: "" }])}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {t("Add header")}
-          </Button>
-        }
-        label={t("Custom request headers")}
-        labelClassName={labelClassName}
-        labelHint={<FieldLabelHint>{t("Custom request headers hint")}</FieldLabelHint>}
-      >
-        {rows.length === 0 ? (
-          <div className="flex items-center rounded-md border border-dashed border-border bg-muted/20 px-3 py-2 text-caption text-muted-foreground">
-            {t("No custom headers yet.")}
+    <div className={cn("min-w-0", className)}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className={cn("flex items-center gap-1 text-body font-medium text-foreground", labelClassName)}>
+            <span>{t("Custom request headers")}</span>
+            <FieldLabelHint>
+              {`${t("Override individual headers supplied by the client fingerprint preset.")}\n${t("Custom request headers hint")}`}
+            </FieldLabelHint>
           </div>
-        ) : (
-          <div className="space-y-1.5">
-            {rows.map((row) => (
-              <div className="flex items-center gap-1.5" key={row.id}>
-                <Input
-                  aria-label={t("Header name")}
-                  className="h-8 w-[38%] font-mono text-caption"
-                  onBlur={() => commit(rows)}
-                  onChange={(event) => updateRow(row.id, { key: event.target.value })}
-                  placeholder="User-Agent"
-                  spellCheck={false}
-                  value={row.key}
-                />
-                <Input
-                  aria-label={t("Header value")}
-                  className="h-8 min-w-0 flex-1 font-mono text-caption"
-                  onBlur={() => commit(rows)}
-                  onChange={(event) => updateRow(row.id, { value: event.target.value })}
-                  placeholder="value"
-                  spellCheck={false}
-                  value={row.value}
-                />
-                <Button
-                  aria-label={`${t("Remove")} ${row.key || t("Header name")}`}
-                  className="h-8 w-8 shrink-0 p-0 hover:bg-destructive/20 hover:text-destructive"
-                  onClick={() => removeRow(row.id)}
-                  size="iconSm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ))}
+        </div>
+        <Button
+          className="h-7 shrink-0 gap-1 px-2 text-caption"
+          onClick={() => setRows((current) => [...current, { id: nextHeaderRowId(), key: "", value: "" }])}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          {t("Add header")}
+        </Button>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="mt-2 flex items-center justify-center gap-2 rounded-md border border-dashed border-border bg-muted/20 px-3 py-3 text-caption text-muted-foreground">
+          <Braces className="h-4 w-4 shrink-0 text-muted-foreground/50" />
+          <span>{t("No custom headers yet.")}</span>
+        </div>
+      ) : (
+        <div className="mt-3 space-y-1.5">
+          <div className="grid grid-cols-[38%_minmax(0,1fr)_32px] gap-1.5 px-1 text-caption text-muted-foreground">
+            <span>{t("Header name")}</span>
+            <span>{t("Header value")}</span>
+            <span />
           </div>
-        )}
-      </Field>
+          {rows.map((row) => (
+            <div className="grid grid-cols-[38%_minmax(0,1fr)_32px] items-center gap-1.5" key={row.id}>
+              <Input
+                aria-label={t("Header name")}
+                className="h-8 w-full font-mono text-caption"
+                onBlur={() => commit(rows)}
+                onChange={(event) => updateRow(row.id, { key: event.target.value })}
+                placeholder="User-Agent"
+                spellCheck={false}
+                value={row.key}
+              />
+              <Input
+                aria-label={t("Header value")}
+                className="h-8 min-w-0 w-full font-mono text-caption"
+                onBlur={() => commit(rows)}
+                onChange={(event) => updateRow(row.id, { value: event.target.value })}
+                placeholder="value"
+                spellCheck={false}
+                value={row.value}
+              />
+              <Button
+                aria-label={`${t("Remove")} ${row.key || t("Header name")}`}
+                className="h-8 w-8 shrink-0 p-0 hover:bg-destructive/20 hover:text-destructive"
+                onClick={() => removeRow(row.id)}
+                size="iconSm"
+                type="button"
+                variant="ghost"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

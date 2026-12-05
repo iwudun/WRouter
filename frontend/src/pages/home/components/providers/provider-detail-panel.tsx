@@ -37,7 +37,6 @@ import { ProviderModelsFetchDialog } from "./provider-models-fetch";
 import { ApiKeyFormDialog, ProviderApiKeysSection } from "./provider-api-keys";
 import {
   ProviderAdvancedSettings,
-  joinAdvancedSummary,
   providerFingerprintSummary,
   providerProxySummary
 } from "./provider-advanced-settings";
@@ -212,7 +211,7 @@ export function ProviderDetailPanel({
     proxyDraft.mode !== "inherit" ||
     fingerprintDraft.clientFingerprintMode !== "off" ||
     advancedHeaderCount > 0;
-  const advancedSummary = joinAdvancedSummary([
+  const advancedSummaryItems = [
     providerProxySummary(t, proxyDraft.mode, proxyDraft.presetId, proxyPresets),
     providerFingerprintSummary(
       t,
@@ -220,7 +219,7 @@ export function ProviderDetailPanel({
       fingerprintDraft.clientFingerprintPresetId
     ),
     advancedHeaderCount > 0 ? `${t("Headers")} ×${advancedHeaderCount}` : ""
-  ]);
+  ].filter(Boolean);
 
   // 2026-09-06 第五轮:存量 legacy 单密钥自动迁入列表(单次配置写入),
   // 面板对所有供应商统一渲染密钥列表。2026-10-11:条件放宽为「供应商级
@@ -342,7 +341,6 @@ export function ProviderDetailPanel({
 
   // 详情页主章节与左侧供应商列表名称保持同一主文字层级；高级设置内部标题再降一级。
   const sectionLabelClassName = "text-body font-medium text-foreground";
-  const advancedSectionLabelClassName = "text-caption font-medium text-muted-foreground";
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -467,12 +465,10 @@ export function ProviderDetailPanel({
               API 密钥之后)。有非默认配置时默认展开,收起态标题行只摘要
               非默认项。三字段组件/交互原样保留,仅收纳进折叠层。 */}
           <ProviderAdvancedSettings
-            contentClassName="space-y-4 pl-3"
             defaultOpen={advancedConfigured}
-            summary={advancedSummary}
+            summaryItems={advancedSummaryItems}
           >
             <ProviderProxyField
-              labelClassName={advancedSectionLabelClassName}
               mode={proxyDraft.mode}
               onChange={changeProxy}
               onOpenProxySettings={onOpenProxySettings}
@@ -481,16 +477,13 @@ export function ProviderDetailPanel({
             />
 
             <ProviderClientFingerprintField
-              labelClassName={advancedSectionLabelClassName}
               mode={fingerprintDraft.clientFingerprintMode}
               onChange={changeClientFingerprint}
               presetId={fingerprintDraft.clientFingerprintPresetId}
-              protocol={protocol}
             />
 
             <ProviderHeadersEditor
               headers={provider.headers}
-              labelClassName={advancedSectionLabelClassName}
               onChange={(next) => setProviderHeaders(index, next)}
             />
           </ProviderAdvancedSettings>

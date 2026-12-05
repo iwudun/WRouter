@@ -24,7 +24,6 @@ import {
   probeProxyPayload,
   providerProbeApiKey,
   providerProbeCandidates,
-  providerPresetCompatibleWithWire,
   proxyOverrideFromSelection,
   splitLines, toProviderProtocol,
   uniqueProviderId
@@ -136,16 +135,6 @@ function normalizeEndpoints(provider: GatewayProviderConfig): void {
   if (Object.keys(provider.endpoints).length === 0) {
     provider.endpoints = undefined;
   }
-}
-
-function providerCanUseChatWire(provider: GatewayProviderConfig, wire: GatewayProviderProtocol): boolean {
-  return providerPresetCompatibleWithWire(provider, wire);
-}
-
-function providerCanUseDecisionWire(provider: GatewayProviderConfig): boolean {
-  const hasDecision = isConfiguredProviderEndpoint(provider.endpoints?.openai_decisions)
-    || isConfiguredProviderEndpoint(provider.endpoints?.systemone);
-  return !hasDecision || providerCanUseChatWire(provider, "openai_chat_completions");
 }
 
 export function useProvidersState({
@@ -416,11 +405,6 @@ export function useProvidersState({
       if (!current || current === wire || !isConfiguredProviderEndpoint(target) || !isGatewayChatProtocol(wire)) {
         return config;
       }
-      if (configuredChatWires(provider).some((configuredWire) => !providerCanUseChatWire(provider, configuredWire)) ||
-        !providerCanUseDecisionWire(provider)) {
-        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
-        return config;
-      }
       const endpoints = { ...(provider.endpoints ?? {}) };
       delete endpoints[wire];
       const oldUrlMode = current === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
@@ -535,10 +519,6 @@ export function useProvidersState({
       if (!protocol) {
         return config;
       }
-      if (!providerCanUseChatWire(provider, protocol) || !providerCanUseDecisionWire(provider)) {
-        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
-        return config;
-      }
       // Gemini 固定 Base；Full 模式其他协议只 trim，不归一化。
       const urlMode = protocol === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
       provider.api_base_url = normalizeProviderEndpointBaseUrl(baseUrl, protocol, urlMode);
@@ -588,16 +568,6 @@ export function useProvidersState({
       const configuredEndpoints = Object.fromEntries(
         Object.entries(endpoints ?? {}).filter(([, endpoint]) => isConfiguredProviderEndpoint(endpoint))
       ) as NonNullable<GatewayProviderConfig["endpoints"]>;
-      const candidateWires = Object.keys(configuredEndpoints).filter(isGatewayChatProtocol);
-      const mainWire = toProviderProtocol(provider.type);
-      const hasDecision = isConfiguredProviderEndpoint(configuredEndpoints.openai_decisions)
-        || isConfiguredProviderEndpoint(configuredEndpoints.systemone);
-      if (candidateWires.some((wire) => !providerCanUseChatWire(provider, wire)) ||
-        (provider.api_base_url?.trim() && mainWire && !providerCanUseChatWire(provider, mainWire)) ||
-        (hasDecision && !providerCanUseChatWire(provider, "openai_chat_completions"))) {
-        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
-        return config;
-      }
       provider.endpoints = Object.keys(configuredEndpoints).length > 0
         ? configuredEndpoints
         : undefined;
@@ -673,8 +643,8 @@ export function useProvidersState({
   }
 
   /** 20261016_03:详情面板客户端指纹切换(表单下拉的详情页对应物)。
-   *  off / preset 未选到具体预设 → 摘键(等于默认不落库);保存门禁在后端
-   *  (presetId 未知 / 协议不兼容 → 400,由 persistConfig 错误通道呈现)。 */
+   *  off / preset 未选到具体预设 → 摘键(等于默认不落库);后端只拒绝未知
+   *  presetId,不兼容端点由运行时按线格式跳过注入。 */
   function setProviderClientFingerprint(
     providerIndex: number,
     fingerprint: ProviderClientFingerprintOverride | undefined
@@ -682,12 +652,6 @@ export function useProvidersState({
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       if (!provider) {
-        return config;
-      }
-      const candidate = { ...provider, clientFingerprint: fingerprint };
-      if (configuredChatWires(candidate).some((wire) => !providerCanUseChatWire(candidate, wire)) ||
-        !providerCanUseDecisionWire(candidate)) {
-        setActionError(t("The selected client fingerprint preset is not compatible with this API format."));
         return config;
       }
       provider.clientFingerprint = fingerprint;

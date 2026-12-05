@@ -369,6 +369,7 @@ export function ModelFormDialog({
                   })}
                 </div>
               }
+              actionInline
               labelClassName="text-body font-semibold text-foreground"
               label={t("Protocol binding")}
               labelHint={<FieldLabelHint>{bindingTab === "chat" ? t("Model protocol binding hint") : t("Decision protocol binding hint")}</FieldLabelHint>}

@@ -126,6 +126,9 @@ describe("ModelFormDialog", () => {
     });
 
     expect(container!.querySelector<HTMLSelectElement>('select[aria-label="Protocol binding"]')?.value).toBe("openai_responses");
+    const tablist = container!.querySelector<HTMLElement>('[role="tablist"]')!;
+    expect(tablist.parentElement?.parentElement?.textContent).toContain("Protocol binding");
+    expect(tablist.parentElement?.parentElement?.className).not.toContain("justify-between");
     await act(async () => fireEvent.click(buttonWithText("Decision")!));
     const decisionSelect = container!.querySelector<HTMLSelectElement>('select[aria-label="Decision protocol binding"]')!;
     expect(decisionSelect.value).toBe("openai_decisions");

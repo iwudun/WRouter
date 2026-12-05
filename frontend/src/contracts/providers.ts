@@ -47,13 +47,13 @@ export type ProviderUrlMode = "base" | "full";
  *  宽松解析,非法结构归 off。 */
 export type ProviderClientFingerprintOverride = {
   mode: "passthrough" | "preset";
-  /** 仅 mode="preset" 时有意义;未知 id 由后端解析归 off、保存门禁拒绝。 */
+  /** 仅 mode="preset" 时有意义;未知 id 由后端解析归 off、保存门禁拒绝；不兼容端点运行时跳过注入。 */
   presetId?: string;
 };
 
 /** 内置客户端指纹预设(前端下拉数据源)。与后端
  *  `wr-domain/src/protocol/presets/*.json` 同源维护:增删预设时两侧同步;
- *  权威始终在后端(未知 id 归 off,保存门禁拒绝不兼容组合)。 */
+ *  权威始终在后端(未知 id 归 off,保存门禁拒绝;不兼容端点运行时归 off)。 */
 export type ClientFingerprintPresetInfo = {
   compatibleProtocols: Array<"openai" | "openai_responses" | "anthropic" | "gemini">;
   id: string;

@@ -26,7 +26,6 @@ import {
   isConfiguredProviderEndpoint,
   probeProxyPayload,
   providerEndpointDescriptor,
-  providerPresetCompatibleWithWire,
   providerProbeApiKey,
   providerProtocolPathSuffix,
   providerProtocolShortLabel,
@@ -115,30 +114,22 @@ function useAnchoredPopover() {
 }
 
 const menuItemClassName =
-  "flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-caption text-foreground outline-none transition-colors hover:bg-muted focus-visible:bg-muted";
+  "flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-caption text-foreground outline-none transition-colors hover:bg-muted focus-visible:bg-muted disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
 
 function EndpointRowMenu({
-  configuredDefaultWires,
-  defaultWire,
   isDefault,
   kind,
   onEdit,
   onMakeDefault,
-  onChangeDefaultProtocol,
   onOpenModels,
-  onRemove,
   onDetect,
   t
 }: {
-  configuredDefaultWires: GatewayChatProtocol[];
-  defaultWire: GatewayChatProtocol | null;
   isDefault: boolean;
   kind: "chat" | "decision";
   onEdit: () => void;
   onMakeDefault: () => void;
-  onChangeDefaultProtocol: (wire: GatewayChatProtocol) => void;
   onOpenModels: () => void;
-  onRemove: () => void;
   onDetect: () => void;
   t: Translate;
 }) {
@@ -172,48 +163,32 @@ function EndpointRowMenu({
           <button className={menuItemClassName} onClick={() => run(onEdit)} role="menuitem" type="button">
             {t("Edit endpoint address")}
           </button>
-          {!isDefault ? (
-            <button className={menuItemClassName} onClick={() => run(onOpenModels)} role="menuitem" type="button">
-              {t("Model scope")}
-            </button>
-          ) : null}
+          <button
+            className={menuItemClassName}
+            disabled={isDefault}
+            onClick={() => run(onOpenModels)}
+            role="menuitem"
+            title={isDefault ? t("Default endpoint always serves all models.") : undefined}
+            type="button"
+          >
+            {t("Model scope")}
+          </button>
           {kind === "decision" ? (
             <button className={menuItemClassName} onClick={() => run(onDetect)} role="menuitem" type="button">
               {t("Detect decision endpoints")}
             </button>
-          ) : null}
-          {isDefault && defaultWire ? (
-            <>
-              <div className="px-2 pb-1 pt-2 text-caption text-muted-foreground">{t("Default protocol")}</div>
-              {configuredDefaultWires.map((wire) => (
-                <button
-                  className={menuItemClassName}
-                  key={wire}
-                  onClick={() => run(() => onChangeDefaultProtocol(wire))}
-                  role="menuitem"
-                  type="button"
-                >
-                  <span>{wireLabel(wire, t)}</span>
-                  {wire === defaultWire ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
-                </button>
-              ))}
-            </>
-          ) : null}
-          {!isDefault && kind === "chat" ? (
-            <button className={menuItemClassName} onClick={() => run(onMakeDefault)} role="menuitem" type="button">
-              {t("Set as default")}
-            </button>
-          ) : null}
-          {!isDefault ? (
+          ) : (
             <button
-              className={cn(menuItemClassName, "text-destructive hover:bg-destructive/10 hover:text-destructive")}
-              onClick={() => run(onRemove)}
+              className={menuItemClassName}
+              disabled={isDefault}
+              onClick={() => run(onMakeDefault)}
               role="menuitem"
+              title={isDefault ? t("This endpoint is already the default.") : undefined}
               type="button"
             >
-              {t("Remove endpoint")}
+              {t("Set as default")}
             </button>
-          ) : null}
+          )}
         </PopoverContent>,
         document.body
       ) : null}
@@ -248,7 +223,7 @@ function EndpointAddress({
       <button
         aria-label={ariaLabel}
         className={cn(
-          "block w-full truncate rounded-sm text-left font-mono text-body outline-none transition-colors focus-visible:bg-muted/60 disabled:cursor-default disabled:hover:text-foreground/90",
+          "block w-full truncate rounded-sm pl-[30px] text-left font-mono text-body outline-none transition-colors focus-visible:bg-muted/60 disabled:cursor-default disabled:hover:text-foreground/90",
           value ? "text-foreground/90 hover:text-foreground" : "text-muted-foreground/70 hover:text-muted-foreground"
         )}
         disabled={readOnly}
@@ -311,11 +286,13 @@ function EndpointAddress({
 
 function UrlModeControl({
   disabled = false,
+  disabledReason,
   mode,
   onChange,
   t
 }: {
   disabled?: boolean;
+  disabledReason?: string;
   mode: ProviderUrlMode;
   onChange: (mode: ProviderUrlMode) => void;
   t: Translate;
@@ -329,7 +306,7 @@ function UrlModeControl({
   return (
     <div
       aria-label={t("URL mode")}
-      className="inline-flex shrink-0 items-center rounded-[7px] bg-muted p-0.5"
+      className="mx-auto inline-flex shrink-0 items-center rounded-[7px] bg-muted p-0.5"
       role="group"
     >
       <button
@@ -337,7 +314,7 @@ function UrlModeControl({
         className={optionClass(mode === "base")}
         disabled={disabled}
         onClick={() => onChange("base")}
-        title={t("Base mode hint")}
+        title={disabled && disabledReason ? disabledReason : t("Base mode hint")}
         type="button"
       >
         {t("Base mode")}
@@ -347,7 +324,7 @@ function UrlModeControl({
         className={optionClass(mode === "full")}
         disabled={disabled}
         onClick={() => onChange("full")}
-        title={t("Full mode hint")}
+        title={disabled && disabledReason ? disabledReason : t("Full mode hint")}
         type="button"
       >
         {t("Full mode")}
@@ -626,11 +603,6 @@ export function ProviderEndpointsSection({
   const legacyReadOnly = !defaultWire;
   const attachedChatWires = chatWireOrder.filter((wire) => wire !== defaultWire);
   const configuredDecisionWires = decisionWireOrder.filter((wire) => isConfiguredProviderEndpoint(endpoints[wire]));
-  const configuredDefaultWires = defaultWire
-    ? chatWireOrder.filter((wire) => wire === defaultWire
-      ? Boolean(baseUrlLabel.trim())
-      : isConfiguredProviderEndpoint(endpoints[wire]))
-    : [];
   const [endpointTab, setEndpointTab] = useState<EndpointTab>("chat");
   const endpointTabRef = useRef<EndpointTab>("chat");
   const [editing, setEditing] = useState<{ isDefault: boolean; wire: ProviderEndpointProtocol | string } | null>(null);
@@ -713,13 +685,6 @@ export function ProviderEndpointsSection({
     setProviderEndpoints(index, Object.keys(next).length > 0 ? next : undefined);
   }
 
-  function wirePresetCompatible(wire: ProviderEndpointProtocol): boolean {
-    return providerPresetCompatibleWithWire(
-      provider,
-      providerEndpointDescriptor(wire).kind === "decision" ? "openai_chat_completions" : wire as GatewayChatProtocol
-    );
-  }
-
   function startEdit(isDefault: boolean, wire: ProviderEndpointProtocol | string, value: string) {
     setEditing({ isDefault, wire });
     setEditValue(value);
@@ -746,10 +711,6 @@ export function ProviderEndpointsSection({
     }
 
     const wire = editing.wire as ProviderEndpointProtocol;
-    if (!wirePresetCompatible(wire)) {
-      notify(t("The selected client fingerprint preset is not compatible with this API format."));
-      return;
-    }
     const current = endpoints[wire];
     if (!value) {
       if (isConfiguredProviderEndpoint(current)) {
@@ -797,10 +758,6 @@ export function ProviderEndpointsSection({
 
   function requestDefault(wire: GatewayChatProtocol) {
     if (!defaultWire || wire === defaultWire || !isConfiguredProviderEndpoint(endpoints[wire])) {
-      return;
-    }
-    if (!wirePresetCompatible(wire)) {
-      notify(t("The selected client fingerprint preset is not compatible with this API format."));
       return;
     }
     const models = endpoints[wire]?.models;
@@ -1042,23 +999,27 @@ export function ProviderEndpointsSection({
       ) : null}
       <div
         aria-labelledby={`provider-endpoint-tab-${endpointTab}`}
-        className="flex h-[130px] flex-col divide-y divide-border/50 overflow-y-auto rounded-lg border border-border/60"
+        className="flex h-[144px] flex-col divide-y divide-border/50 overflow-y-auto rounded-lg border border-border/60"
         id={`provider-endpoint-panel-${endpointTab}`}
         role="tabpanel"
       >
         {endpointTab === "chat" ? (
           <>
-            <div className="group flex min-h-8 shrink-0 items-center gap-2 px-3 py-1">
-              <div className="w-[176px] shrink-0 min-w-0">
+            <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1">
+              <div className="w-[128px] shrink-0 min-w-0">
                 <EndpointProtocolLabel wire={defaultWire ?? provider.type ?? "Unknown"} t={t} />
               </div>
-              {defaultWire && providerEndpointDescriptor(defaultWire).supportsFullUrl ? (
-                <UrlModeControl
-                  mode={effectiveUrlMode(provider, defaultWire, true)}
-                  onChange={(mode) => setProviderUrlMode(index, mode)}
-                  t={t}
-                />
-              ) : null}
+              <div className="w-[96px] shrink-0">
+                {defaultWire ? (
+                  <UrlModeControl
+                    disabled={defaultWire === "gemini_generate_content"}
+                    disabledReason={defaultWire === "gemini_generate_content" ? t("Gemini endpoints only support Base URL mode.") : undefined}
+                    mode={effectiveUrlMode(provider, defaultWire, true)}
+                    onChange={(mode) => setProviderUrlMode(index, mode)}
+                    t={t}
+                  />
+                ) : null}
+              </div>
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <EndpointAddress
@@ -1083,16 +1044,12 @@ export function ProviderEndpointsSection({
                 ) : null}
                 {defaultWire ? (
                   <EndpointRowMenu
-                    configuredDefaultWires={configuredDefaultWires}
-                    defaultWire={defaultWire}
                     isDefault
                     kind="chat"
-                    onChangeDefaultProtocol={requestDefault}
                     onDetect={() => undefined}
                     onEdit={() => startEdit(true, defaultWire, baseUrlLabel)}
                     onMakeDefault={() => undefined}
                     onOpenModels={() => undefined}
-                    onRemove={() => undefined}
                     t={t}
                   />
                 ) : null}
@@ -1104,18 +1061,19 @@ export function ProviderEndpointsSection({
               const configured = isConfiguredProviderEndpoint(endpoint);
               const mode = configured ? effectiveUrlMode(provider, wire) : "base";
               return (
-                <div className="group flex min-h-8 shrink-0 items-center gap-2 px-3 py-1" key={wire}>
-                  <div className="w-[176px] shrink-0 min-w-0">
+                <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1" key={wire}>
+                  <div className="w-[128px] shrink-0 min-w-0">
                     <EndpointProtocolLabel wire={wire} t={t} />
                   </div>
-                  {providerEndpointDescriptor(wire).supportsFullUrl ? (
+                  <div className="w-[96px] shrink-0">
                     <UrlModeControl
-                      disabled={!configured}
+                      disabled={!configured || wire === "gemini_generate_content"}
+                      disabledReason={wire === "gemini_generate_content" ? t("Gemini endpoints only support Base URL mode.") : undefined}
                       mode={mode}
                       onChange={(nextMode) => updateEndpoint(wire, { urlMode: nextMode })}
                       t={t}
                     />
-                  ) : null}
+                  </div>
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <EndpointAddress
@@ -1146,16 +1104,12 @@ export function ProviderEndpointsSection({
                     ) : null}
                     {configured ? (
                       <EndpointRowMenu
-                        configuredDefaultWires={configuredDefaultWires}
-                        defaultWire={defaultWire ?? null}
                         isDefault={false}
                         kind="chat"
-                        onChangeDefaultProtocol={requestDefault}
                         onDetect={() => undefined}
                         onEdit={() => startEdit(false, wire, endpoint.api_base_url)}
                         onMakeDefault={() => requestDefault(wire)}
                         onOpenModels={() => openModelScope(wire)}
-                        onRemove={() => removeEndpoint(wire)}
                         t={t}
                       />
                     ) : null}
@@ -1171,17 +1125,18 @@ export function ProviderEndpointsSection({
               const configured = isConfiguredProviderEndpoint(endpoint);
               const mode = configured ? effectiveUrlMode(provider, wire) : "base";
               return (
-                <div className="group flex min-h-8 shrink-0 items-center gap-2 px-3 py-1" key={wire}>
-                  <div className="flex w-[176px] shrink-0 min-w-0 items-center gap-1.5">
+                <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1" key={wire}>
+                  <div className="flex w-[128px] shrink-0 min-w-0 items-center">
                     <EndpointProtocolLabel wire={wire} t={t} />
-                    <Badge className="px-1.5 py-0" variant="secondary">{t("Decision")}</Badge>
                   </div>
-                  <UrlModeControl
-                    disabled={!configured}
-                    mode={mode}
-                    onChange={(nextMode) => updateEndpoint(wire, { urlMode: nextMode })}
-                    t={t}
-                  />
+                  <div className="w-[96px] shrink-0">
+                    <UrlModeControl
+                      disabled={!configured}
+                      mode={mode}
+                      onChange={(nextMode) => updateEndpoint(wire, { urlMode: nextMode })}
+                      t={t}
+                    />
+                  </div>
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <EndpointAddress
@@ -1209,16 +1164,12 @@ export function ProviderEndpointsSection({
                     ) : <span className="px-1 text-caption text-muted-foreground/70">{t("Not configured")}</span>}
                     {configured ? (
                       <EndpointRowMenu
-                        configuredDefaultWires={[]}
-                        defaultWire={null}
                         isDefault={false}
                         kind="decision"
-                        onChangeDefaultProtocol={() => undefined}
                         onDetect={() => void detect(wire)}
                         onEdit={() => startEdit(false, wire, endpoint.api_base_url)}
                         onMakeDefault={() => undefined}
                         onOpenModels={() => openModelScope(wire)}
-                        onRemove={() => removeEndpoint(wire)}
                         t={t}
                       />
                     ) : null}

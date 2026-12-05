@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ProviderProxyOverride, ProxyPreset } from "@/contracts/app";
 import {
-  Field, SelectControl, proxyPresetAddress, useAppText
+  FieldLabelHint, SelectControl, proxyPresetAddress, useAppText
 } from "../../shared/index";
 
 // 方案 20260906_01 F3:供应商「网络代理」字段 —— 新建供应商表单(草稿态)与
@@ -52,16 +52,22 @@ export function ProviderProxyField({
   ];
 
   return (
-    <div className={cn("grid grid-cols-1 gap-3", className)}>
-      <Field label={t("Network proxy")} labelClassName={labelClassName}>
-        <div className="flex items-center gap-2">
-          {/* 模式框固定窄宽;预设框包装 div 占满余宽(select 本身 w-full)。 */}
+    <div className={cn("space-y-3", className)}>
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[120px_minmax(0,1fr)] lg:items-center">
+        <div className="min-w-0">
+          <div className={cn("flex items-center gap-1 text-body font-medium text-foreground", labelClassName)}>
+            <span>{t("Network proxy")}</span>
+            <FieldLabelHint>
+              {t("Follow the global default, or choose a dedicated proxy for this provider.")}
+            </FieldLabelHint>
+          </div>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
           <div className="w-[180px] shrink-0">
             <SelectControl
               aria-label={t("Network proxy")}
               onChange={(value) => {
                 const next = value as ProviderProxyOverride["mode"];
-                // 切到「自定义代理」时默认选中第一个预设(有可选时),省一次点击。
                 onChange(next, next === "preset" ? presetId || presets[0]?.id || "" : "");
               }}
               options={modeOptions}
@@ -78,7 +84,7 @@ export function ProviderProxyField({
             />
           </div>
         </div>
-      </Field>
+      </div>
 
       {mode === "preset" && presets.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300/40 bg-amber-50/60 px-3 py-2 dark:border-amber-500/25 dark:bg-amber-500/10">

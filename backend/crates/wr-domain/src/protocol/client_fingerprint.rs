@@ -525,8 +525,8 @@ mod tests {
 
     #[test]
     fn preset_incompatible_protocol_degrades_to_off() {
-        // claude-code 只兼容 anthropic 线格式;打到 openai 上游静默归 off
-        // (保存侧门禁是主防线,这里是注入期兜底)。
+        // claude-code 只兼容 anthropic 线格式;打到 openai 上游静默归 off。
+        // 保存侧允许跨端点复用,这里在注入期按线格式跳过。
         let mut p = provider("openai", None);
         with_fingerprint(&mut p, json!({"mode": "preset", "presetId": "claude-code"}));
         assert!(resolve_fingerprint_headers(&p, None).is_empty());

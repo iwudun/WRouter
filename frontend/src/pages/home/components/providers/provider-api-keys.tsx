@@ -1,13 +1,20 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent
+} from "react";
 import { createPortal } from "react-dom";
 import { Reorder, useDragControls } from "motion/react";
 import {
+  Check,
   CircleAlert,
   Eye,
   EyeOff,
   GripVertical,
-  MoreHorizontal,
-  Pencil,
   RotateCcw,
   Trash2,
   X
@@ -107,7 +114,8 @@ function maskedApiKey(value: string | undefined, t: Translate) {
   if (!key) {
     return t("Not set");
   }
-  return key.length > 4 ? `••••••••${key.slice(-4)}` : "••••••••";
+  const suffix = key.length > 4 ? key.slice(-4) : "";
+  return `${"•".repeat(key.length - suffix.length)}${suffix}`;
 }
 
 export function ProviderApiKeysEditor({
@@ -121,7 +129,6 @@ export function ProviderApiKeysEditor({
   onClearCooldown
 }: ProviderApiKeysEditorProps) {
   const t = useAppText();
-  const [editingAccount, setEditingAccount] = useState<ProviderCredentialConfig>();
   const [clearingAccountId, setClearingAccountId] = useState<string>();
   const [deletingAccountId, setDeletingAccountId] = useState<string>();
   const [visualOrder, setVisualOrder] = useState<ProviderCredentialConfig[]>();
@@ -153,7 +160,6 @@ export function ProviderApiKeysEditor({
   }, [coolingCount]);
 
   useEffect(() => {
-    setEditingAccount(undefined);
     setVisualOrder(undefined);
     setDraggingId(undefined);
     setDeletingAccountId(undefined);
@@ -188,19 +194,18 @@ export function ProviderApiKeysEditor({
 
   function saveAccount(account: ProviderCredentialConfig, values: ProviderApiKeyFormValues) {
     const patch: Partial<ProviderCredentialConfig> = {};
-    if (values.label !== account.label) {
+    if ("label" in values && values.label !== account.label) {
       patch.label = values.label;
     }
     if (values.api_key && values.api_key !== account.api_key) {
       patch.api_key = values.api_key;
     }
-    if (!fixedMode && values.weight !== undefined && values.weight !== (account.weight ?? 1)) {
+    if ("weight" in values && !fixedMode && values.weight !== undefined && values.weight !== (account.weight ?? 1)) {
       patch.weight = values.weight;
     }
     if (Object.keys(patch).length > 0) {
       updateAccountRow(account.id ?? "", patch);
     }
-    setEditingAccount(undefined);
   }
 
   function removeAccountRow(accountId: string) {
@@ -260,6 +265,7 @@ export function ProviderApiKeysEditor({
           {list.map((account) => (
             <ProviderApiKeyRow
               account={account}
+              accounts={accounts}
               clearing={clearingAccountId === account.id}
               dragging={draggingId === account.id}
               fixedMode={fixedMode}
@@ -267,8 +273,8 @@ export function ProviderApiKeysEditor({
               now={now}
               onClearCooldown={() => void clearCooldown(account.id ?? "")}
               onDragPointerDown={() => setDraggingId(account.id ?? "")}
-              onEdit={() => setEditingAccount(account)}
               onRemove={() => setDeletingAccountId(account.id ?? "")}
+              onSave={(values) => saveAccount(account, values)}
               onToggleEnabled={() => toggleAccountRow(account.id ?? "")}
               showClearCooldown={Boolean(onClearCooldown)}
               stat={statsByAccountId.get(account.id ?? "")}
@@ -277,16 +283,6 @@ export function ProviderApiKeysEditor({
           ))}
         </Reorder.Group>
       )}
-
-      {editingAccount ? (
-        <ApiKeyFormDialog
-          account={editingAccount}
-          accounts={accounts}
-          fixedMode={fixedMode}
-          onClose={() => setEditingAccount(undefined)}
-          onSave={(values) => saveAccount(editingAccount, values)}
-        />
-      ) : null}
 
       {deletingAccount ? (
         <DeleteApiKeyDialog
@@ -499,16 +495,19 @@ function cooldownRemainingMs(stat: ProviderCredentialAccountStat, fetchedAt: num
   return Math.max(0, stat.cooldownRemainingMs - Math.max(0, now - fetchedAt));
 }
 
+type InlineApiKeyField = "label" | "apiKey" | "weight";
+
 type ProviderApiKeyRowProps = {
   account: ProviderCredentialConfig;
+  accounts: ProviderCredentialConfig[];
   clearing: boolean;
   dragging: boolean;
   fixedMode: boolean;
   now: number;
   onClearCooldown: () => void;
   onDragPointerDown: () => void;
-  onEdit: () => void;
   onRemove: () => void;
+  onSave: (values: ProviderApiKeyFormValues) => void;
   onToggleEnabled: () => void;
   showClearCooldown: boolean;
   stat?: ProviderCredentialAccountStat;
@@ -517,14 +516,15 @@ type ProviderApiKeyRowProps = {
 
 function ProviderApiKeyRow({
   account,
+  accounts,
   clearing,
   dragging,
   fixedMode,
   now,
   onClearCooldown,
   onDragPointerDown,
-  onEdit,
   onRemove,
+  onSave,
   onToggleEnabled,
   showClearCooldown,
   stat,
@@ -532,6 +532,11 @@ function ProviderApiKeyRow({
 }: ProviderApiKeyRowProps) {
   const t = useAppText();
   const dragControls = useDragControls();
+  const [editing, setEditing] = useState<InlineApiKeyField>();
+  const [labelDraft, setLabelDraft] = useState("");
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
+  const [weightDraft, setWeightDraft] = useState("1");
+  const [revealed, setRevealed] = useState(false);
   const accountId = account.id ?? "";
   const enabled = account.enabled !== false;
   const cooling = Boolean(stat && stat.state === "cooling");
@@ -548,6 +553,92 @@ function ProviderApiKeyRow({
     stat?.cooldownReason,
     stat?.lastStatusCode ? `HTTP ${stat.lastStatusCode}` : undefined
   ].filter(Boolean).join(" · ");
+  const trimmedLabel = labelDraft.trim();
+  const duplicateLabel = Boolean(
+    trimmedLabel && accounts.some((item) => item.id !== account.id && (item.label ?? "").trim() === trimmedLabel)
+  );
+  const parsedWeight = numberValue(weightDraft.trim() === "" ? "1" : weightDraft);
+  const weightValid = Number.isFinite(parsedWeight) && parsedWeight >= 0;
+
+  function startEdit(field: InlineApiKeyField) {
+    setLabelDraft(account.label ?? "");
+    setApiKeyDraft(account.api_key ?? "");
+    setWeightDraft(String(account.weight ?? 1));
+    setRevealed(false);
+    setEditing(field);
+  }
+
+  function cancelEdit() {
+    setEditing(undefined);
+    setRevealed(false);
+  }
+
+  function commitEdit() {
+    if (!editing) {
+      return;
+    }
+    if (editing === "label") {
+      if (duplicateLabel) {
+        return;
+      }
+      onSave({ label: trimmedLabel || undefined });
+    } else if (editing === "apiKey") {
+      onSave({ api_key: apiKeyDraft.trim() || undefined });
+    } else if (weightValid) {
+      onSave({ weight: parsedWeight });
+    } else {
+      return;
+    }
+    cancelEdit();
+  }
+
+  function editKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitEdit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      cancelEdit();
+    }
+  }
+
+  function editBlur(event: ReactFocusEvent<HTMLDivElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      commitEdit();
+    }
+  }
+
+  function editorActions(disabled = false) {
+    return (
+      <>
+        <Button
+          aria-label={t("Save")}
+          className="h-5 w-5 shrink-0 p-0"
+          disabled={disabled}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={commitEdit}
+          size="iconSm"
+          title={t("Save")}
+          type="button"
+          variant="ghost"
+        >
+          <Check className="h-3.5 w-3.5 text-emerald-500" />
+        </Button>
+        <Button
+          aria-label={t("Cancel")}
+          className="h-5 w-5 shrink-0 p-0"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={cancelEdit}
+          size="iconSm"
+          title={t("Cancel")}
+          type="button"
+          variant="ghost"
+        >
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      </>
+    );
+  }
 
   return (
     <Reorder.Item
@@ -574,13 +665,72 @@ function ProviderApiKeyRow({
       >
         <GripVertical className="h-3.5 w-3.5" />
       </span>
-      <span className="w-[112px] shrink-0 truncate text-body font-medium text-foreground" title={account.label || accountId}>
-        {account.label || accountId}
-      </span>
+      <div className="w-[136px] shrink-0 min-w-0">
+        {editing === "label" ? (
+          <div className="flex min-w-0 items-center gap-1" onBlur={editBlur}>
+            <Input
+              aria-label={t("Key name")}
+              autoFocus
+              className={cn("h-6 min-w-0 flex-1 text-caption", duplicateLabel && "border-destructive focus-visible:ring-destructive/30")}
+              onChange={(event) => setLabelDraft(event.target.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              onKeyDown={editKeyDown}
+              spellCheck={false}
+              value={labelDraft}
+            />
+            {editorActions(duplicateLabel)}
+          </div>
+        ) : (
+          <button
+            aria-label={t("Key name")}
+            className="block w-full truncate rounded-sm text-left text-body font-medium text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
+            onClick={() => startEdit("label")}
+            title={account.label || accountId}
+            type="button"
+          >
+            {account.label || accountId}
+          </button>
+        )}
+      </div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-body text-muted-foreground" title={t("API key")}>
-          {maskedApiKey(account.api_key, t)}
-        </span>
+        {editing === "apiKey" ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1" onBlur={editBlur}>
+            <div className="relative min-w-0 flex-1">
+              <Input
+                aria-label={t("API key")}
+                autoFocus
+                className="h-6 min-w-0 pr-8 font-mono text-caption"
+                onChange={(event) => setApiKeyDraft(event.target.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={editKeyDown}
+                spellCheck={false}
+                type={revealed ? "text" : "password"}
+                value={apiKeyDraft}
+              />
+              <button
+                aria-label={revealed ? t("Hide") : t("Show")}
+                className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setRevealed((value) => !value)}
+                title={revealed ? t("Hide") : t("Show")}
+                type="button"
+              >
+                {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+            {editorActions()}
+          </div>
+        ) : (
+          <button
+            aria-label={t("Edit API key")}
+            className="min-w-0 flex-1 truncate rounded-sm text-center font-mono text-body text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:bg-muted/60"
+            onClick={() => startEdit("apiKey")}
+            title={t("Edit API key")}
+            type="button"
+          >
+            {maskedApiKey(account.api_key, t)}
+          </button>
+        )}
         <Badge
           className="shrink-0 px-1.5 py-0"
           title={badgeTitle}
@@ -592,15 +742,40 @@ function ProviderApiKeyRow({
       {fixedMode ? (
         enabled ? <Badge className="shrink-0 px-1.5 py-0" variant="secondary">{t("Current fixed")}</Badge> : null
       ) : (
-        <span className="shrink-0 whitespace-nowrap text-caption text-muted-foreground">
-          {t("Weight")} {account.weight ?? 1}
-        </span>
+        <div className="w-[104px] shrink-0">
+          {editing === "weight" ? (
+            <div className="flex items-center gap-1" onBlur={editBlur}>
+              <Input
+                aria-label={t("Weight")}
+                autoFocus
+                className={cn("h-6 min-w-0 flex-1 text-caption", !weightValid && "border-destructive focus-visible:ring-destructive/30")}
+                inputMode="numeric"
+                min={0}
+                onChange={(event) => setWeightDraft(event.target.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={editKeyDown}
+                type="number"
+                value={weightDraft}
+              />
+              {editorActions(!weightValid)}
+            </div>
+          ) : (
+            <button
+              aria-label={t("Weight")}
+              className="w-full rounded-sm px-1 text-left text-caption text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:bg-muted/60"
+              onClick={() => startEdit("weight")}
+              title={t("Weight")}
+              type="button"
+            >
+              {t("Weight")} {account.weight ?? 1}
+            </button>
+          )}
+        </div>
       )}
       <Toggle checked={enabled} onChange={onToggleEnabled} size="xs" title={t("Key status")} />
       <ProviderApiKeyRowMenu
         clearing={clearing}
         onClearCooldown={onClearCooldown}
-        onEdit={onEdit}
         onRemove={onRemove}
         showClearCooldown={showClearCooldown && state === "cooling"}
         t={t}
@@ -612,14 +787,12 @@ function ProviderApiKeyRow({
 function ProviderApiKeyRowMenu({
   clearing,
   onClearCooldown,
-  onEdit,
   onRemove,
   showClearCooldown,
   t
 }: {
   clearing: boolean;
   onClearCooldown: () => void;
-  onEdit: () => void;
   onRemove: () => void;
   showClearCooldown: boolean;
   t: Translate;
@@ -633,7 +806,7 @@ function ProviderApiKeyRowMenu({
     <>
       <Button
         aria-label={t("API key actions")}
-        className="h-6 w-6 shrink-0 p-0 text-muted-foreground opacity-60 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+        className="h-6 w-6 shrink-0 p-0 text-muted-foreground opacity-60 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
         onClick={() => setOpen((value) => !value)}
         ref={triggerRef}
         size="iconSm"
@@ -641,7 +814,7 @@ function ProviderApiKeyRowMenu({
         type="button"
         variant="ghost"
       >
-        <MoreHorizontal className="h-3.5 w-3.5" />
+        <Trash2 className="h-3.5 w-3.5" />
       </Button>
       {open ? createPortal(
         <PopoverContent
@@ -651,10 +824,6 @@ function ProviderApiKeyRowMenu({
           role="menu"
           style={{ left: position.left, top: position.top }}
         >
-          <button aria-label={t("Edit API key")} className={menuItemClassName} onClick={() => run(onEdit)} role="menuitem" type="button">
-            <Pencil className="h-3.5 w-3.5" />
-            {t("Edit API key")}
-          </button>
           {showClearCooldown ? (
             <button
               aria-label={t("Clear cooldown")}

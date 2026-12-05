@@ -40,6 +40,7 @@ import { routeTargetOptions } from "../providers";
 
 export function Field({
   action,
+  actionInline = false,
   children,
   className,
   label,
@@ -47,6 +48,7 @@ export function Field({
   labelHint
 }: {
   action?: React.ReactNode;
+  actionInline?: boolean;
   children: React.ReactNode;
   className?: string;
   label: React.ReactNode;
@@ -72,7 +74,7 @@ export function Field({
   if (action) {
     return (
       <div className={cn("block min-w-0 space-y-1", className)}>
-        <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className={cn("flex min-w-0 items-center gap-2", !actionInline && "justify-between")}>
           {labelRow}
           <div className="shrink-0">{action}</div>
         </div>

@@ -3,7 +3,7 @@
 //  - 历史数据兼容:挂载时为无名称存量密钥补默认名「密钥 N」;
 //  - 徽章渲染 冷却中(剩余时间) / 正常 / 禁用;解冷却触发 stats 重取;
 //  - 固定模式单启用走 setProviderFixedKey 单次写入;负载均衡自由启停;
-//  - 密钥按需编辑弹窗:眼睛切明文、保存更新、空值保留原密钥;
+//  - 密钥名称/密钥/权重行内编辑:眼睛切明文、保存更新、空值保留原密钥;
 //  - 名称不可重名;删除/weight 提交走 setProviderAccounts。
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, waitFor } from "@testing-library/react";
@@ -154,6 +154,20 @@ describe("ProviderApiKeysSection (K6/K7)", () => {
     expect(c.textContent).toContain("Disabled");
   });
 
+  it("密钥掩码居中显示并保留更长前缀", async () => {
+    const c = mountSection(makeProps());
+
+    const key = provider.accounts![0].api_key!;
+    const expectedMask = `${"•".repeat(key.length - 4)}${key.slice(-4)}`;
+    await waitFor(() => {
+      expect(c.textContent).toContain(expectedMask);
+    });
+    const masked = c.querySelector('button[aria-label="Edit API key"]');
+    expect(masked?.className).toContain("text-center");
+    expect(masked?.textContent).toBe(expectedMask);
+    expect(masked?.textContent?.length).toBe(key.length);
+  });
+
   it("「立即解冷却」调用 clearCredentialCooldown 并触发 stats 重取", async () => {
     const props = makeProps();
     const c = mountSection(props);
@@ -193,57 +207,53 @@ describe("ProviderApiKeysSection (K6/K7)", () => {
     expect(balancedProps.setProviderFixedKey).not.toHaveBeenCalled();
   });
 
-  it("密钥名称不能重名:冲突保存被拒并提示,配置不变", async () => {
+  it("密钥名称行内编辑:重名时禁止保存,合法名称直接提交", async () => {
     const props = makeProps();
     const c = mountSection(props);
     await waitFor(() => {
-      expect(rowActionButtons(c).length).toBe(3);
+      expect(c.querySelectorAll('button[aria-label="Key name"]').length).toBe(3);
     });
 
-    fireEvent.click(rowActionButtons(c)[1]);
-    fireEvent.click(findButtonByAriaLabel("Edit API key", document.body));
-    const labelInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Key name"]');
+    fireEvent.click(c.querySelectorAll('button[aria-label="Key name"]')[1]);
+    const labelInput = c.querySelector<HTMLInputElement>('input[aria-label="Key name"]');
     expect(labelInput).toBeTruthy();
 
     const callsBefore = props.setProviderAccounts.mock.calls.length;
     fireEvent.change(labelInput!, { target: { value: "Main" } });
-    expect(document.body.textContent).toContain("Key name already exists.");
-    expect(findButtonByText("Save").disabled).toBe(true);
+    expect(findButtonByAriaLabel("Save", c).disabled).toBe(true);
     expect(props.setProviderAccounts.mock.calls.length).toBe(callsBefore);
 
     fireEvent.change(labelInput!, { target: { value: "Spare" } });
-    fireEvent.click(findButtonByText("Save"));
+    fireEvent.click(findButtonByAriaLabel("Save", c));
     const renamed = props.setProviderAccounts.mock.calls.at(-1)![1];
     expect(renamed.find((account: { id?: string }) => account.id === "a2").label).toBe("Spare");
   });
 
-  it("密钥按需编辑:眼睛切明文,保存更新,空值保留原密钥", async () => {
+  it("密钥行内编辑:眼睛切明文,保存更新,空值保留原密钥", async () => {
     const props = makeProps();
     const c = mountSection(props);
     await waitFor(() => {
-      expect(rowActionButtons(c).length).toBe(3);
+      expect(c.querySelector('button[aria-label="Edit API key"]')).toBeTruthy();
     });
 
-    fireEvent.click(rowActionButtons(c)[0]);
-    fireEvent.click(findButtonByAriaLabel("Edit API key", document.body));
-    const keyInput = document.body.querySelector<HTMLInputElement>('input[aria-label="API key"]');
+    fireEvent.click(c.querySelector('button[aria-label="Edit API key"]')!);
+    const keyInput = c.querySelector<HTMLInputElement>('input[aria-label="API key"]');
     expect(keyInput?.getAttribute("type")).toBe("password");
-    fireEvent.click(findButtonByAriaLabel("Show", document.body));
+    fireEvent.click(findButtonByAriaLabel("Show", c));
     expect(keyInput?.getAttribute("type")).toBe("text");
-    fireEvent.click(findButtonByAriaLabel("Hide", document.body));
+    fireEvent.click(findButtonByAriaLabel("Hide", c));
     expect(keyInput?.getAttribute("type")).toBe("password");
 
     fireEvent.change(keyInput!, { target: { value: "sk-replaced" } });
-    fireEvent.click(findButtonByText("Save"));
+    fireEvent.click(findButtonByAriaLabel("Save", c));
     const replaced = props.setProviderAccounts.mock.calls.at(-1)![1];
     expect(replaced.find((account: { id?: string }) => account.id === "a1").api_key).toBe("sk-replaced");
 
     const callsBefore = props.setProviderAccounts.mock.calls.length;
-    fireEvent.click(rowActionButtons(c)[0]);
-    fireEvent.click(findButtonByAriaLabel("Edit API key", document.body));
-    const emptyKeyInput = document.body.querySelector<HTMLInputElement>('input[aria-label="API key"]');
+    fireEvent.click(c.querySelector('button[aria-label="Edit API key"]')!);
+    const emptyKeyInput = c.querySelector<HTMLInputElement>('input[aria-label="API key"]');
     fireEvent.change(emptyKeyInput!, { target: { value: "" } });
-    fireEvent.click(findButtonByText("Save"));
+    fireEvent.click(findButtonByAriaLabel("Save", c));
     expect(props.setProviderAccounts.mock.calls.length).toBe(callsBefore);
   });
 
@@ -255,6 +265,7 @@ describe("ProviderApiKeysSection (K6/K7)", () => {
     });
 
     fireEvent.click(rowActionButtons(c)[0]);
+    expect(document.querySelector('[role="menuitem"][aria-label="Edit API key"]')).toBeNull();
     fireEvent.click(findButtonByAriaLabel("Remove key", document.body));
     expect(props.setProviderAccounts).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Delete this API key from the provider?");
@@ -269,19 +280,18 @@ describe("ProviderApiKeysSection (K6/K7)", () => {
     expect(grips.length).toBe(3);
   });
 
-  it("负载均衡权重通过编辑弹窗提交", async () => {
+  it("负载均衡权重通过行内编辑提交", async () => {
     const props = makeProps({ ...provider, credentialStrategy: "balanced" });
     const c = mountSection(props);
     await waitFor(() => {
-      expect(rowActionButtons(c).length).toBe(3);
+      expect(c.querySelector('button[aria-label="Weight"]')).toBeTruthy();
     });
 
-    fireEvent.click(rowActionButtons(c)[0]);
-    fireEvent.click(findButtonByAriaLabel("Edit API key", document.body));
-    const weightInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Weight"]');
+    fireEvent.click(c.querySelector('button[aria-label="Weight"]')!);
+    const weightInput = c.querySelector<HTMLInputElement>('input[aria-label="Weight"]');
     expect(weightInput).toBeTruthy();
     fireEvent.change(weightInput!, { target: { value: "7" } });
-    fireEvent.click(findButtonByText("Save"));
+    fireEvent.click(findButtonByAriaLabel("Save", c));
     const weighted = props.setProviderAccounts.mock.calls.at(-1)![1];
     expect(weighted.find((account: { id?: string }) => account.id === "a1").weight).toBe(7);
   });

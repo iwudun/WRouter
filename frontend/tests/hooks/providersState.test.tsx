@@ -403,7 +403,7 @@ describe("useProvidersState 聊天/决策端点与 Gemini", () => {
     expect(provider.modelWires?.m1).toBe("gemini_generate_content");
   });
 
-  it("不兼容 preset 阻止切换到 Gemini", () => {
+  it("preset 允许切换到不兼容端点，由运行时跳过指纹注入", () => {
     mockWindowWr();
     const { result } = renderHook(() => useHarness({
       config: {
@@ -417,8 +417,8 @@ describe("useProvidersState 聊天/决策端点与 Gemini", () => {
     }), { wrapper: makeWrapper() });
 
     act(() => result.current.setProviderDefaultEndpoint(0, "gemini_generate_content"));
-    expect(result.current.config.Providers[0]?.type).toBe("openai_chat_completions");
-    expect(result.current.actionError).toBe("The selected client fingerprint preset is not compatible with this API format.");
+    expect(result.current.config.Providers[0]?.type).toBe("gemini_generate_content");
+    expect(result.current.actionError).toBe("");
   });
 
   it("模型范围 setter 单次写入白名单并原子解除冲突绑定", () => {
