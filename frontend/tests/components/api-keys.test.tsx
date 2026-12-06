@@ -337,10 +337,10 @@ describe("ApiKeysView 空状态与行操作", () => {
 });
 
 describe("AddApiKeyDialog", () => {
-  function mountAdd(options: { modelOptions?: string[]; saving?: boolean } = {}) {
+  function mountAdd(options: { draft?: ReturnType<typeof createApiKeyDraft>; modelOptions?: string[]; saving?: boolean } = {}) {
     const props = {
       canSubmit: true,
-      draft: createApiKeyDraft(),
+      draft: options.draft ?? createApiKeyDraft(),
       error: "",
       modelOptions: options.modelOptions ?? ["prov/m1", "prov/m2"],
       onChange: vi.fn(),
@@ -374,6 +374,39 @@ describe("AddApiKeyDialog", () => {
     const cost = screen.getByLabelText("Cost quota") as HTMLInputElement;
     expect(token.placeholder).toBe("Unlimited");
     expect(cost.placeholder).toBe("Unlimited");
+  });
+
+  it("额度设置三列一行，顺序为统计窗口、费用、Token", () => {
+    mountAdd();
+    const window = screen.getByLabelText("Statistics window");
+    const cost = screen.getByLabelText("Cost quota");
+    const token = screen.getByLabelText("Token quota");
+    expect(window.compareDocumentPosition(cost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(cost.compareDocumentPosition(token) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Quota settings").closest("section")?.querySelector(".sm\\:grid-cols-3")).not.toBeNull();
+  });
+
+  it("费用币种改为标题行 Tab，并按汇率转换已填金额", () => {
+    const props = mountAdd({
+      draft: {
+        ...createApiKeyDraft(),
+        quotaCost: "7.2",
+        quotaCostCurrency: "CNY"
+      }
+    });
+    expect(screen.queryByRole("combobox", { name: "Currency" })).toBeNull();
+    const currency = screen.getByRole("group", { name: "Currency" });
+    const cost = screen.getByLabelText("Cost quota");
+    expect(cost.parentElement?.contains(currency)).toBe(true);
+    expect(currency.className).toContain("absolute");
+    expect(currency.className).toContain("right-1");
+    expect(currency.className).toContain("p-0");
+    expect(currency.textContent).toContain("CNY");
+    expect(currency.textContent).toContain("USD");
+    expect(screen.getByText("USD").className).toContain("h-6");
+    expect(screen.getByText("CNY").className).toContain("aria-pressed:bg-primary/10");
+    fireEvent.click(screen.getByText("USD"));
+    expect(props.onChange).toHaveBeenLastCalledWith({ quotaCost: "1", quotaCostCurrency: "USD" });
   });
 
   it("过期档位是分段控件;自定义时展开时间输入", () => {

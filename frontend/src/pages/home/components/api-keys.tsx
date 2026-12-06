@@ -875,17 +875,11 @@ function ApiKeyFormFields({
         hint={t("Leave both empty for unlimited quota. Cost and all-time token quotas are enforced on actual usage; windowed token quotas are estimated before forwarding and reset on restart.")}
         title={t("Quota settings")}
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={t("Token quota")}>
-            <Input
-              min={1}
-              placeholder={t("Unlimited")}
-              type="number"
-              value={draft.quotaTokens}
-              onChange={(event) => onChange({ quotaTokens: event.target.value })}
-            />
-          </Field>
-          <Field label={t("Statistics window")}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Field
+            label={t("Statistics window")}
+            labelClassName="h-4 text-caption font-medium uppercase tracking-wide text-muted-foreground"
+          >
             <SelectControl
               value={draft.quotaWindow}
               onChange={(value) => onChange({
@@ -902,10 +896,14 @@ function ApiKeyFormFields({
             />
           </Field>
           {/* 金额限额(20261129_01):与 Token 共用统计窗口;按实际费用累计执行 */}
-          <Field label={t("Cost quota")}>
-            <div className="flex gap-2">
+          <Field
+            label={t("Cost quota")}
+            labelClassName="h-4 text-caption font-medium uppercase tracking-wide text-muted-foreground"
+          >
+            <div className="relative">
               <Input
-                className="min-w-0 flex-1"
+                aria-label={t("Cost quota")}
+                className="pr-20"
                 min={0}
                 placeholder={t("Unlimited")}
                 step="any"
@@ -913,17 +911,30 @@ function ApiKeyFormFields({
                 value={draft.quotaCost}
                 onChange={(event) => onChange({ quotaCost: event.target.value })}
               />
-              <SelectControl
-                aria-label={t("Currency")}
-                className="w-[88px] shrink-0"
-                value={draft.quotaCostCurrency}
-                onChange={(value) => switchQuotaCostCurrency(value as ApiKeyCostCurrency)}
+              <SegmentedControl<ApiKeyCostCurrency>
+                ariaLabel={t("Currency")}
+                className="absolute right-1 top-1/2 -translate-y-1/2 bg-muted/60 p-0"
+                itemClassName="h-6 px-1.5 text-micro leading-none aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:shadow-none aria-pressed:ring-1 aria-pressed:ring-primary/20"
+                onChange={switchQuotaCostCurrency}
                 options={[
-                  { label: "¥ CNY", value: "CNY" },
-                  { label: "$ USD", value: "USD" }
+                  { label: "CNY", value: "CNY" },
+                  { label: "USD", value: "USD" }
                 ]}
+                value={draft.quotaCostCurrency}
               />
             </div>
+          </Field>
+          <Field
+            label={t("Token quota")}
+            labelClassName="h-4 text-caption font-medium uppercase tracking-wide text-muted-foreground"
+          >
+            <Input
+              min={1}
+              placeholder={t("Unlimited")}
+              type="number"
+              value={draft.quotaTokens}
+              onChange={(event) => onChange({ quotaTokens: event.target.value })}
+            />
           </Field>
         </div>
       </FormSection>

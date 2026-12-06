@@ -420,6 +420,57 @@ async fn usage_counts_only_requests_that_reached_a_provider() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// 分组行与 totals 同口径输出未定价请求数,被拒请求仍不参与计数。
+#[tokio::test]
+async fn usage_groups_include_unpriced_requests() {
+    let (store, dir) = store("usage-unpriced-groups").await;
+    for (request_id, cost_unpriced) in [
+        ("priced", false),
+        ("unpriced-1", true),
+        ("unpriced-2", true),
+    ] {
+        store
+            .append_request_log(
+                request_id,
+                &json!({
+                    "protocol": "openai", "model": "m1", "provider": "p1", "status": 200,
+                    "input_tokens": 1, "output_tokens": 1, "total_tokens": 2,
+                    "cost_usd": if cost_unpriced { 0.0 } else { 0.01 },
+                    "costUnpriced": cost_unpriced,
+                    "api_key_id": "k1", "client": "ZCode",
+                }),
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    store
+        .append_request_log(
+            "rejected",
+            &json!({
+                "protocol": "openai", "model": "m1", "status": 401,
+                "costUnpriced": true,
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+
+    let summary = store.usage_summary(Some("24h"), &json!({})).await.unwrap();
+    assert_eq!(summary["totals"]["requestCount"], json!(3));
+    assert_eq!(summary["totals"]["unpricedRequests"], json!(2));
+    for key in ["models", "clientModels", "providerModels"] {
+        let groups = summary[key].as_array().unwrap();
+        assert_eq!(groups.len(), 1, "{key} 应只保留一个有效分组");
+        assert_eq!(
+            groups[0]["unpricedRequests"],
+            json!(2),
+            "{key} 必须累计组内未定价请求,并排除被拒请求"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// 模型筛选:完整展示 label("供应商/模型名")与落库裸名都必须命中。
 #[tokio::test]
 async fn usage_model_filter_matches_display_label_and_bare_name() {

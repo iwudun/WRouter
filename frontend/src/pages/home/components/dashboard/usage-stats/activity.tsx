@@ -125,21 +125,24 @@ function UsageStatsActivityGrid({ activity, onSelect }: { activity: ReturnType<t
       <div className="w-full">
         <div
           className="mb-1 grid text-caption font-medium text-muted-foreground"
+          data-module="activity-months"
           style={{
             columnGap: `${cellGap}px`,
-            gridTemplateColumns: `repeat(${activity.weekCount}, minmax(0, 1fr))`,
-            marginLeft: `${labelColumnWidth + cellGap}px`
+            gridTemplateColumns: `${labelColumnWidth}px repeat(${activity.weekCount}, minmax(0, 1fr))`
           }}
         >
-          {activity.months.map((month) => (
-<span
-                  className="truncate"
-                  key={`${month.label}-${month.weekIndex}`}
-                  // 用月份实际跨越的列数；与下个月标签零重叠避免换行
-                  style={{ gridColumn: `${month.weekIndex + 1} / span ${Math.max(1, month.lastWeekIndex - month.weekIndex + 1)}` }}
-                >
-                  {month.label}
-                </span>
+          {activity.months.map((month, index) => (
+            <span
+              className="whitespace-nowrap"
+              key={`${month.label}-${month.weekIndex}`}
+              // 与日期网格共用标签列;最末月允许完整溢出到卡片内边距。
+              style={{
+                gridColumn: `${month.weekIndex + 2} / span ${Math.max(1, month.lastWeekIndex - month.weekIndex + 1)}`,
+                justifySelf: index === activity.months.length - 1 ? "end" : undefined
+              }}
+            >
+              {month.label}
+            </span>
           ))}
         </div>
         <div

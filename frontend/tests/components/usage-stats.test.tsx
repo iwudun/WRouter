@@ -54,7 +54,8 @@ const richUsageSnapshot: UsageStatsSnapshot = {
       avgFirstByteMs: 10,
       avgDecodeTps: 0,
       successRate: 0.833,
-      maxShare: 1
+      maxShare: 1,
+      unpricedRequests: 0
     },
     {
       caption: "Claude Code / provider-a/model-b",
@@ -75,7 +76,8 @@ const richUsageSnapshot: UsageStatsSnapshot = {
       avgFirstByteMs: 8,
       avgDecodeTps: 0,
       successRate: 1,
-      maxShare: 0.5
+      maxShare: 0.5,
+      unpricedRequests: 1
     },
     {
       caption: "curl / provider-b/model-c",
@@ -96,7 +98,8 @@ const richUsageSnapshot: UsageStatsSnapshot = {
       avgFirstByteMs: 5,
       avgDecodeTps: 0,
       successRate: 1,
-      maxShare: 0.4
+      maxShare: 0.4,
+      unpricedRequests: 0
     }
   ],
   generatedAt: new Date().toISOString(),
@@ -124,9 +127,9 @@ const richUsageSnapshot: UsageStatsSnapshot = {
     }
   ],
   models: [
-    { caption: "model-a", key: "model-a", label: "model-a", model: "model-a", provider: "provider-1", requestCount: 8, errorCount: 1, inputTokens: 800, outputTokens: 400, totalTokens: 1200, costUsd: 0.03, avgDurationMs: 125, cacheRatio: 0.25, cacheTokens: 200, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.875, maxShare: 1 },
-    { caption: "model-b", key: "model-b", label: "model-b", model: "model-b", provider: "provider-1", requestCount: 2, errorCount: 0, inputTokens: 200, outputTokens: 100, totalTokens: 300, costUsd: 0.01, avgDurationMs: 92, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1, maxShare: 0.25 },
-    { caption: "model-c", key: "model-c", label: "model-c", model: "model-c", provider: "provider-1", requestCount: 1, errorCount: 0, inputTokens: 5000, outputTokens: 0, totalTokens: 5000, costUsd: 0.001, avgDurationMs: 80, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1, maxShare: 1 }
+    { caption: "model-a", key: "model-a", label: "model-a", model: "model-a", provider: "provider-1", requestCount: 8, errorCount: 1, inputTokens: 800, outputTokens: 400, totalTokens: 1200, costUsd: 0.03, avgDurationMs: 125, cacheRatio: 0.25, cacheTokens: 200, avgFirstByteMs: 120, p50FirstByteMs: 100, p95FirstByteMs: 300, avgDecodeTps: 40, p50DecodeTps: 35, p95DecodeTps: 60, successRate: 0.875, maxShare: 1, unpricedRequests: 0 },
+    { caption: "model-b", key: "model-b", label: "model-b", model: "model-b", provider: "provider-1", requestCount: 2, errorCount: 0, inputTokens: 200, outputTokens: 100, totalTokens: 300, costUsd: 0.01, avgDurationMs: 92, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 80, p50FirstByteMs: 70, p95FirstByteMs: 120, avgDecodeTps: 60, p50DecodeTps: 55, p95DecodeTps: 80, successRate: 1, maxShare: 0.25, unpricedRequests: 1 },
+    { caption: "model-c", key: "model-c", label: "model-c", model: "model-c", provider: "provider-1", requestCount: 1, errorCount: 0, inputTokens: 5000, outputTokens: 0, totalTokens: 5000, costUsd: 0.001, avgDurationMs: 80, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, p50FirstByteMs: 0, p95FirstByteMs: 0, avgDecodeTps: 0, p50DecodeTps: 0, p95DecodeTps: 0, successRate: 1, maxShare: 1, unpricedRequests: 1 }
   ],
   providerModels: [],
   range: "7d",
@@ -135,7 +138,7 @@ const richUsageSnapshot: UsageStatsSnapshot = {
     { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 4, errorCount: 0, inputTokens: 400, outputTokens: 200, totalTokens: 600, costUsd: 0.015, avgDurationMs: 112, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
     { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 6, errorCount: 1, inputTokens: 600, outputTokens: 300, totalTokens: 900, costUsd: 0.025, avgDurationMs: 124, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.833 }
   ],
-  totals: { avgDurationMs: 119, cacheRatio: 0.2, cacheTokens: 200, costUsd: 0.04, errorCount: 1, inputTokens: 1000, outputTokens: 500, requestCount: 10, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.9, totalTokens: 1500 }
+  totals: { avgDurationMs: 119, cacheRatio: 0.2, cacheTokens: 200, costUsd: 0.04, errorCount: 1, inputTokens: 1000, outputTokens: 500, requestCount: 10, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.9, totalTokens: 1500, unpricedRequests: 2 }
 };
 
 let root: Root | null = null;
@@ -232,7 +235,7 @@ describe("UsageStatsView", () => {
     expect(metrics.map((cell) => cell.querySelector("div")?.textContent)).toEqual(["Token", "请求", "费用", "缓存命中率"]);
     // (20261102) 健康度 5 行 → 4 行:面板高度 340 → 284,总览卡同步压缩。
     expect(overview!.style.height).toBe("284px");
-    expect(container.querySelector<HTMLElement>('[data-module="health"]')!.style.height).toBe("284px");
+    expect(container.querySelector<HTMLElement>('[data-module="ranking"]')!.style.height).toBe("284px");
 
     // Token 说明行:输入/输出/缓存。
     expect(metrics[0].textContent).toContain("输入");
@@ -243,7 +246,9 @@ describe("UsageStatsView", () => {
     expect(metrics[1].textContent).toContain("成功率");
     expect(metrics[1].querySelector(".text-destructive")).not.toBeNull();
     // 费用块使用全局展示币种;缓存命中率 = 20%,带进度条。
+    expect(metrics[2].textContent).toContain("费用");
     expect(metrics[2].textContent).toContain("¥");
+    expect(metrics[2].textContent).toContain("已定价 8 · 未定价 2");
     expect(overview!.textContent).toContain("20%");
     expect(metrics[3].querySelector('[class*="rounded-full"]')).not.toBeNull();
     expect(overview!.textContent).not.toContain("解码速度");
@@ -253,7 +258,7 @@ describe("UsageStatsView", () => {
     expect(overview!.textContent).not.toContain("总请求数");
   });
 
-  it("(1b) 总览卡保留首字延迟分位数,费用块不再展示解码速度", async () => {
+  it("(1b) 总览卡不展示跨模型平均首字延迟分位数", async () => {
     const snapshot: UsageStatsSnapshot = {
       ...richUsageSnapshot,
       totals: {
@@ -269,10 +274,9 @@ describe("UsageStatsView", () => {
     const container = await waitForRender(mountView({ stats: snapshot }), '[data-module="overview"]');
     const overview = container.querySelector<HTMLElement>('[data-module="overview"]');
     expect(overview).not.toBeNull();
-    // 卡头右侧:首字延迟分位数(均值被长尾污染时看 P95)。
-    expect(overview!.textContent).toContain("首字延迟");
-    expect(overview!.textContent).toContain("P50");
-    expect(overview!.textContent).toContain("P95");
+    expect(overview!.textContent).not.toContain("首字延迟");
+    expect(overview!.textContent).not.toContain("P50");
+    expect(overview!.textContent).not.toContain("P95");
     const metrics = Array.from(overview!.querySelectorAll<HTMLElement>(".usage-stats-metric"));
     expect(metrics[2].textContent).toContain("费用");
     expect(metrics[2].textContent).not.toContain("tok/s");
@@ -291,6 +295,11 @@ describe("UsageStatsView", () => {
     expect(activity!.textContent).toContain("最近 30 天");
     expect(activity!.querySelector('[role="img"]')).not.toBeNull();
     expect(activity!.querySelectorAll(".overview-activity-cell").length).toBeGreaterThan(0);
+    const monthGrid = activity!.querySelector<HTMLElement>('[data-module="activity-months"]');
+    expect(monthGrid).not.toBeNull();
+    expect(monthGrid!.style.gridTemplateColumns).toContain("20px repeat(53");
+    expect(monthGrid!.style.marginLeft).toBe("");
+    expect(monthGrid!.querySelector("span:last-child")?.className).toContain("whitespace-nowrap");
   });
 
   it("(2b) 活跃度浮层走 fixed + portal，不被滚动容器裁剪", async () => {
@@ -307,7 +316,7 @@ describe("UsageStatsView", () => {
     });
   });
 
-  it("(3) 合并用量趋势卡：Token/请求指标 tab + 面积/柱状图标 tab + 右侧模型排行", async () => {
+  it("(3) 合并用量趋势卡：Token/请求指标 tab + 面积/柱状图标 tab，旧右侧排行已移除", async () => {
     const container = await waitForRender(mountView(), '[data-module="usage-trend"]');
     const trend = container.querySelector<HTMLElement>('[data-module="usage-trend"]');
     expect(trend).not.toBeNull();
@@ -319,20 +328,14 @@ describe("UsageStatsView", () => {
     // 图表默认面积图。
     await waitFor(() => expect(trend!.querySelector(".recharts-area")).not.toBeNull());
 
-    // 右侧排行榜:模型名 + 当前指标数值 + 命中率说明行;默认 Token 指标。
-    // 排行榜标题现在位于卡头标题行(不在排行榜容器内)。
-    const ranking = trend!.querySelector<HTMLElement>('[data-module="model-ranking"]');
-    expect(ranking).not.toBeNull();
-    // 20261106:原「模型 Token 排行」标题已换成「模型/客户端」维度 tab →
-    // 排行维度改由 aria-label 表达(可见标题不再存在)。
-    expect(ranking!.getAttribute("aria-label")).toBe("模型 Token 排行");
-    expect(ranking!.textContent).toContain("model-a");
-    expect(ranking!.textContent).toContain("model-b");
-    expect(ranking!.textContent).toContain("缓存命中率");
-    // 费用不再显示(20261102)。
-    expect(ranking!.textContent).not.toContain("$");
-    // 卡头行内不再有旧的小字号标题(caption)残留在排行榜实体里。
-    expect(ranking!.querySelector("div")?.textContent).not.toContain("排行");
+    // 排行已并入顶部独立卡片,趋势卡不再重复展示。
+    expect(trend!.querySelector('[data-module="model-ranking"]')).toBeNull();
+    expect(trend!.querySelector('[data-module="client-ranking"]')).toBeNull();
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    expect(ranking.getAttribute("aria-label")).toBe("排行榜");
+    expect(ranking.textContent).toContain("model-a");
+    expect(ranking.textContent).toContain("model-b");
+    expect(ranking.textContent).toContain("缓存命中率");
 
     // 旧的两张分析卡已合并下线。
     expect(container.querySelector('[data-module="token-consumption"]')).toBeNull();
@@ -354,25 +357,49 @@ describe("UsageStatsView", () => {
     await waitFor(() => expect(trend.querySelector(".recharts-area")).not.toBeNull());
   });
 
-  it("排行榜随指标切换排序：Token 降序 ↔ 请求降序，且不设条数上限", async () => {
-    const container = await waitForRender(mountView(), '[data-module="usage-trend"]');
-    const trend = container.querySelector<HTMLElement>('[data-module="usage-trend"]')!;
-    const ranking = trend.querySelector<HTMLElement>('[data-module="model-ranking"]')!;
-    const names = () => Array.from(ranking.querySelectorAll<HTMLElement>("span[title]")).map((el) => el.textContent);
+  it("排行榜随指标切换排序：Token 降序 ↔ 请求降序，条目使用宽松三行布局", async () => {
+    const container = await waitForRender(mountView(), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    const names = () => Array.from(ranking.querySelectorAll<HTMLElement>("[data-ranking-name]"))
+      .map((el) => el.getAttribute("data-ranking-name"));
 
     // 默认 Token 指标:按 totalTokens 降序(model-c 5000 > model-a 1200 > model-b 300)。
-    expect(ranking.getAttribute("aria-label")).toBe("模型 Token 排行");
+    expect(ranking.getAttribute("data-metric")).toBe("tokens");
     expect(names()).toEqual(["model-c", "model-a", "model-b"]);
-    // 全部 3 个模型都进排行(不 slice 上限)。
-    expect(names()).toHaveLength(3);
+    expect(ranking.querySelectorAll("[data-ranking-row]")).toHaveLength(3);
+    expect(ranking.querySelector("[data-ranking-row]")?.className).toContain("min-h-[56px]");
+    expect(ranking.querySelector("[data-ranking-row] .mt-1")?.className).toContain("leading-4");
+    expect(ranking.querySelector("[data-ranking-row] [data-ranking-value]")?.className).toContain("text-data");
 
     // 切到请求:按 requestCount 降序(model-a 8 > model-b 2 > model-c 1)。
-    clickButtonByText("请求", trend);
+    clickButtonByText("请求", ranking);
     await waitFor(() => expect(names()).toEqual(["model-a", "model-b", "model-c"]));
-    expect(ranking.getAttribute("aria-label")).toBe("模型调用排行");
-    // 费用列已移除;说明行保留另一维度 + 命中率。
-    expect(ranking.textContent).not.toContain("$");
-    expect(ranking.textContent).toContain("缓存命中率");
+    expect(ranking.getAttribute("data-metric")).toBe("requests");
+    expect(ranking.textContent).toContain("成功率");
+  });
+
+  it("排行榜可视区域固定约 3 条，但保留全部条目并可滚动", async () => {
+    const snapshot: UsageStatsSnapshot = {
+      ...richUsageSnapshot,
+      models: [
+        ...richUsageSnapshot.models,
+        {
+          ...richUsageSnapshot.models[2],
+          key: "model-d",
+          label: "model-d",
+          model: "model-d",
+          requestCount: 3,
+          totalTokens: 6000
+        }
+      ]
+    };
+    const container = await waitForRender(mountView({ stats: snapshot }), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    const names = Array.from(ranking.querySelectorAll<HTMLElement>("[data-ranking-name]"))
+      .map((row) => row.getAttribute("data-ranking-name"));
+    expect(names).toEqual(["model-d", "model-c", "model-a", "model-b"]);
+    expect(ranking.querySelectorAll("[data-ranking-row]")).toHaveLength(4);
+    expect(ranking.querySelector('[data-module="ranking-list"]')?.className).toContain("overflow-y-auto");
   });
 
   it("面积/柱状图标 tab 切换图型", async () => {
@@ -392,6 +419,10 @@ describe("UsageStatsView", () => {
 
   it("工具栏提供模型筛选下拉：选项来自 modelOptions，受控回显，选中回调携带完整 label", async () => {
     const container = await waitForRender(mountView(), ".overview-toolbar");
+    const toolbar = container.querySelector<HTMLElement>(".overview-toolbar")!;
+    expect(toolbar.className).toContain("sticky");
+    expect(toolbar.className).toContain("top-0");
+    expect(toolbar.className).toContain("bg-background");
 
     // 三个筛选控件：时间段分段钮 + 路由密钥 + 模型。
     const modelSelect = container.querySelector<HTMLSelectElement>('select[aria-label="模型"]');
@@ -436,41 +467,31 @@ describe("UsageStatsView", () => {
   });
 
   // 20261104_01 阶段三 · B-1a + 20261106(B-1b):客户端用量不再单独成卡,
-  // 改由「用量趋势」卡右侧排行列承载(卡头「模型/客户端」tab 切维度);
-  // 行数据仍按**纯 client** 归并 —— 同一客户端的多模型行合成一条。
+  // 改由顶部「排行榜」卡的模型/客户端 tab 切换;行数据仍按纯 client 归并。
   it("「客户端」维度 tab:排行按纯 client 归并(同一客户端的多模型行合成一条)", async () => {
-    const container = await waitForRender(mountView(), '[data-module="usage-trend"]');
-    const trend = container.querySelector<HTMLElement>('[data-module="usage-trend"]')!;
-    // 独立「客户端用量」卡已下线。
+    const container = await waitForRender(mountView(), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
     expect(container.querySelector('[data-module="client-usage"]')).toBeNull();
 
-    // 卡头的「模型/客户端」tab:默认「模型」选中。
-    const modelsTab = trend.querySelector<HTMLButtonElement>('[data-module="ranking-dimension-models"]');
-    const clientsTab = trend.querySelector<HTMLButtonElement>('[data-module="ranking-dimension-clients"]');
-    expect(modelsTab?.getAttribute("aria-pressed")).toBe("true");
-    expect(clientsTab?.getAttribute("aria-pressed")).toBe("false");
-    // 归一口径说明挂在客户端 tab 上(悬浮提示)。
+    const modelsTab = ranking.querySelector<HTMLButtonElement>('[data-module="ranking-card-dimension-models"]');
+    const clientsTab = ranking.querySelector<HTMLButtonElement>('[data-module="ranking-card-dimension-clients"]');
+    expect(modelsTab?.getAttribute("aria-selected")).toBe("true");
+    expect(clientsTab?.getAttribute("aria-selected")).toBe("false");
     expect(clientsTab?.getAttribute("title") ?? "").toContain("User-Agent");
 
     clientsTab!.click();
-    await waitFor(() => expect(trend.querySelector('[data-module="client-ranking"]')).not.toBeNull());
+    await waitFor(() => expect(ranking.getAttribute("data-dimension")).toBe("clients"));
 
-    const ranking = trend.querySelector<HTMLElement>('[data-module="client-ranking"]')!;
     const names = () => Array.from(ranking.querySelectorAll<HTMLElement>("[data-ranking-name]"))
       .map((row) => row.getAttribute("data-ranking-name"));
-    // 两个调用方(claude-cli 两行归并成一条 + curl 一条)。
     expect(names()).toEqual(["Claude Code", "curl"]);
-    // claude-cli:请求 6+2=8、Token 900+100=1000、输入 700、缓存 200 →
-    // 命中率 200/700(与后端 cache_ratio 口径一致:cache/input)。
     expect(ranking.textContent).toContain("Claude Code");
     expect(ranking.textContent).toContain("1,000");
     expect(ranking.textContent).toContain("缓存命中率");
-    expect(ranking.textContent).toContain("29%");
-    // 用到的模型(展示名)挪到悬浮提示(窄列里放不下)。
-    const title = ranking.querySelector<HTMLElement>('[data-ranking-name="Claude Code"] span[title]')?.getAttribute("title") ?? "";
+    expect(ranking.textContent).toContain("28.6%");
+    const title = ranking.querySelector<HTMLElement>('[data-ranking-name="Claude Code"] [title]')?.getAttribute("title") ?? "";
     expect(title).toContain("provider-a/model-a");
     expect(title).toContain("provider-a/model-b");
-    // curl:无缓存 → 命中率 0%。
     expect(ranking.textContent).toContain("0%");
   });
 
@@ -503,11 +524,10 @@ describe("UsageStatsView", () => {
   });
 
   it("客户端排行随指标 tab 切换排序：Token 降序 ↔ 请求降序", async () => {
-    const container = await waitForRender(mountView(), '[data-module="usage-trend"]');
-    const trend = container.querySelector<HTMLElement>('[data-module="usage-trend"]')!;
-    clickButtonByText("客户端", trend);
-    await waitFor(() => expect(trend.querySelector('[data-module="client-ranking"]')).not.toBeNull());
-    const ranking = trend.querySelector<HTMLElement>('[data-module="client-ranking"]')!;
+    const container = await waitForRender(mountView(), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    clickButtonByText("客户端", ranking);
+    await waitFor(() => expect(ranking.getAttribute("data-dimension")).toBe("clients"));
     const names = () => Array.from(ranking.querySelectorAll<HTMLElement>("[data-ranking-name]"))
       .map((row) => row.getAttribute("data-ranking-name"));
     const primary = (client: string) => ranking
@@ -520,9 +540,96 @@ describe("UsageStatsView", () => {
     expect(primary("curl")).toBe("400");
 
     // 切到请求指标:主数值换成请求数(Token 降到说明行)。
-    clickButtonByText("请求", trend);
+    clickButtonByText("请求", ranking);
     await waitFor(() => expect(primary("Claude Code")).toBe("8"));
     expect(primary("curl")).toBe("4");
     expect(names()).toEqual(["Claude Code", "curl"]);
+  });
+
+  it("模型排行提供 7 个指标 Tab，首字、解码、缓存与失败按正确方向排序", async () => {
+    const container = await waitForRender(mountView(), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    const metricTabs = Array.from(ranking.querySelectorAll<HTMLButtonElement>('[data-module^="ranking-metric-"]'));
+    expect(metricTabs.map((tab) => tab.textContent?.trim())).toEqual([
+      "Token", "请求", "费用", "首字", "解码", "缓存", "失败"
+    ]);
+    const names = () => Array.from(ranking.querySelectorAll<HTMLElement>("[data-ranking-name]"))
+      .map((row) => row.getAttribute("data-ranking-name"));
+    const primary = (name: string) => ranking
+      .querySelector<HTMLElement>(`[data-ranking-name="${name}"] [data-ranking-value]`)
+      ?.textContent ?? "";
+
+    clickButtonByText("首字", ranking);
+    await waitFor(() => expect(names()).toEqual(["model-b", "model-a"]));
+    expect(primary("model-b")).toBe("70 ms");
+    expect(ranking.textContent).toContain("P95 120 ms");
+
+    clickButtonByText("解码", ranking);
+    await waitFor(() => expect(names()).toEqual(["model-b", "model-a"]));
+    expect(primary("model-b")).toBe("60 tok/s");
+    expect(ranking.textContent).toContain("P50 55 tok/s");
+
+    clickButtonByText("缓存", ranking);
+    await waitFor(() => expect(names()).toEqual(["model-a", "model-b", "model-c"]));
+    expect(primary("model-a")).toBe("25%");
+    expect(primary("model-b")).toBe("0%");
+    expect(ranking.textContent).toContain("输入 800 · 缓存 200");
+
+    clickButtonByText("失败", ranking);
+    await waitFor(() => expect(names()).toEqual(["model-a"]));
+    expect(primary("model-a")).toBe("1");
+    expect(ranking.textContent).toContain("87.5%");
+  });
+
+  it("费用榜排除全未定价条目，并标记部分未定价为费用下限", async () => {
+    const container = await waitForRender(mountView(), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    clickButtonByText("费用", ranking);
+    await waitFor(() => expect(ranking.getAttribute("data-metric")).toBe("cost"));
+    const names = () => Array.from(ranking.querySelectorAll<HTMLElement>("[data-ranking-name]"))
+      .map((row) => row.getAttribute("data-ranking-name"));
+    const primary = (name: string) => ranking
+      .querySelector<HTMLElement>(`[data-ranking-name="${name}"] [data-ranking-value]`)
+      ?.textContent ?? "";
+
+    expect(names()).toEqual(["model-a", "model-b"]);
+    expect(primary("model-a")).toBe("¥0.22");
+    expect(primary("model-b")).toBe("≥¥0.07");
+    expect(ranking.textContent).toContain("未定价 1");
+    expect(ranking.textContent).not.toContain("model-c");
+  });
+
+  it("客户端维度禁用性能榜，并从性能指标自动回退到 Token", async () => {
+    const container = await waitForRender(mountView(), '[data-module="ranking"]');
+    const ranking = container.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    clickButtonByText("首字", ranking);
+    await waitFor(() => expect(ranking.getAttribute("data-metric")).toBe("firstByte"));
+    clickButtonByText("客户端", ranking);
+    await waitFor(() => expect(ranking.getAttribute("data-dimension")).toBe("clients"));
+    expect(ranking.getAttribute("data-metric")).toBe("tokens");
+    expect(ranking.querySelector<HTMLButtonElement>('[data-module="ranking-metric-firstByte"]')?.disabled).toBe(true);
+    expect(ranking.querySelector<HTMLButtonElement>('[data-module="ranking-metric-decode"]')?.disabled).toBe(true);
+  });
+
+  it("无失败与全未定价分别显示专属空态", async () => {
+    const noFailures: UsageStatsSnapshot = {
+      ...richUsageSnapshot,
+      models: richUsageSnapshot.models.map((row) => ({ ...row, errorCount: 0, successRate: 1 }))
+    };
+    const first = await waitForRender(mountView({ stats: noFailures }), '[data-module="ranking"]');
+    const firstRanking = first.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    clickButtonByText("失败", firstRanking);
+    await waitFor(() => expect(firstRanking.textContent).toContain("当前范围无失败请求"));
+
+    root?.unmount();
+    document.body.innerHTML = "";
+    const allUnpriced: UsageStatsSnapshot = {
+      ...richUsageSnapshot,
+      models: richUsageSnapshot.models.map((row) => ({ ...row, unpricedRequests: row.requestCount }))
+    };
+    const second = await waitForRender(mountView({ stats: allUnpriced }), '[data-module="ranking"]');
+    const secondRanking = second.querySelector<HTMLElement>('[data-module="ranking"]')!;
+    clickButtonByText("费用", secondRanking);
+    await waitFor(() => expect(secondRanking.textContent).toContain("当前范围暂无可用费用数据"));
   });
 });

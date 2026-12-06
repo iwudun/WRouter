@@ -8,8 +8,8 @@ export type TrendData = { models: TrendModel[]; rows: TrendRow[] };
 /**
  * 20261106:排行维度(模型 / 客户端)。
  *
- * 原先是「用量趋势」卡右侧只挂模型排行,客户端用量另开一张卡 → 现把
- * 两套排行合并进同一列,用卡头的 tab 切维度。
+ * 模型排行使用后端 models 分组;客户端排行使用 clientModels 按纯 client
+ * 归并后的用量行。两类维度共用顶部「排行榜」卡片。
  */
 export type RankingDimension = "models" | "clients";
 
@@ -34,6 +34,7 @@ export type ClientUsageRow = {
   models: string[];
   requestCount: number;
   totalTokens: number;
+  unpricedRequests: number;
 };
 
 /**

@@ -5,11 +5,11 @@ import { LayoutDashboard } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SavingsStatsSnapshot } from "@/contracts/app";
 import {
-  formatCompactNumber, formatDuration, formatPercent,
+  formatCompactNumber, formatPercent,
   UsageStatsRange, UsageStatsSnapshot, useAppText
 } from "../../../shared/index";
 import { useCostFormatter } from "../../../shared/cost-display";
-import { USAGE_PANEL_HEIGHT_PX } from "../usage-stats-health";
+import { USAGE_PANEL_HEIGHT_PX } from "./ranking-card";
 
 export function UsageStatsCardHeader({
   badge,
@@ -96,6 +96,7 @@ export function DataOverviewSection({
   }
   const cachePercent = Math.min(100, Math.max(0, totals.cacheRatio * 100));
   const unpricedRequests = totals.unpricedRequests ?? 0;
+  const pricedRequests = Math.max(0, totals.requestCount - unpricedRequests);
 
   return (
     <section
@@ -108,12 +109,6 @@ export function DataOverviewSection({
         badge={(
           <Badge variant="outline">{t("Range")}: {range}</Badge>
         )}
-        controls={totals.p95FirstByteMs != null && totals.p95FirstByteMs > 0 ? (
-          // 阶段四 C-8:首字延迟的分位数(均值会被长尾污染,排障看 P95)。
-          <span className="whitespace-nowrap text-caption text-muted-foreground">
-            {t("First token latency")} P50 {formatDuration(totals.p50FirstByteMs ?? 0)} · P95 {formatDuration(totals.p95FirstByteMs)}
-          </span>
-        ) : null}
         icon={LayoutDashboard}
         title={t("Data overview")}
         tone="blue"
@@ -142,7 +137,7 @@ export function DataOverviewSection({
         />
         <OverviewStatBlock
           label={t("Cost metric")}
-          sub={unpricedRequests > 0 ? `${t("Unpriced")} ${unpricedRequests}` : undefined}
+          sub={`${t("Priced")} ${formatCompactNumber(pricedRequests)} · ${t("Unpriced")} ${formatCompactNumber(unpricedRequests)}`}
           title={t("Total cost")}
           value={format(totals.costUsd)}
         />

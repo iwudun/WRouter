@@ -1314,6 +1314,7 @@ impl GroupRow {
         map.insert("requestCount".to_owned(), Value::from(total.request_count));
         map.insert("totalTokens".to_owned(), Value::from(total.total_tokens));
         map.insert("costUsd".to_owned(), number(round_even(total.cost_usd, 10)));
+        map.insert("unpricedRequests".to_owned(), Value::from(total.unpriced_count));
         map.insert("avgDurationMs".to_owned(), number(total.avg_duration()));
         map.insert("cacheRatio".to_owned(), number(total.cache_ratio()));
         map.insert("cacheTokens".to_owned(), Value::from(total.cache_tokens));

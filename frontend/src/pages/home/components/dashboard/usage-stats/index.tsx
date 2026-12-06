@@ -1,7 +1,6 @@
-// R?: usage-stats view — four metrics + trend / distribution / ranking
-// tabs. Trend chart is driven by the backend ``modelSeries`` aggregation so
-// each model gets its own color; filters (range / API key / model) are
-// plain selects in the toolbar.
+// R?: usage-stats view — overview metrics, multi-metric leaderboard,
+// activity calendar and trend chart. Filters (range / API key / model /
+// client) are plain selects in the toolbar.
 //
 // F1.5: the recharts tabs live in ../usage-stats-charts and are referenced
 // ONLY via React.lazy, so recharts stays out of the initial module graph and
@@ -20,10 +19,9 @@ import {
   UsageStatsRange, UsageStatsSnapshot, useAppText
 } from "../../../shared/index";
 import { ChartEmptyState, MODEL_PALETTE } from "../list-charts";
-import { UsageStatsHealthSection } from "../usage-stats-health";
 import { UsageStatsRangeSelector } from "../usage-stats-range";
 import { UsageStatsActivityCalendar } from "./activity";
-import { UsageStatsRanking } from "./ranking";
+import { UsageStatsRankingSection } from "./ranking-card";
 import { DataOverviewSection, UsageStatsCardHeader } from "./overview";
 import type {
   ClientUsageRow, RankingDimension, TrendChartKind, TrendData, TrendMetric, TrendModel, TrendRow
@@ -61,7 +59,8 @@ export function aggregateClientUsage(rows: UsageStatsSnapshot["clientModels"]): 
         inputTokens: 0,
         models: [],
         requestCount: 0,
-        totalTokens: 0
+        totalTokens: 0,
+        unpricedRequests: 0
       };
       byClient.set(client, acc);
     }
@@ -71,6 +70,7 @@ export function aggregateClientUsage(rows: UsageStatsSnapshot["clientModels"]): 
     acc.inputTokens += row.inputTokens;
     acc.cacheTokens += row.cacheTokens;
     acc.costUsd += row.costUsd;
+    acc.unpricedRequests += row.unpricedRequests ?? 0;
     // 模型展示名:后端 label = "{client} / {model_label}" → 截掉前缀段。
     const prefix = `${client} / `;
     const modelLabel = row.label.startsWith(prefix)
@@ -135,8 +135,7 @@ export function UsageStatsView({
   // 面积/柱状图标 tab 切换图型;右侧常驻模型调用排行榜。
   const [activeMetric, setActiveMetric] = useState<TrendMetric>("tokens");
   const [chartKind, setChartKind] = useState<TrendChartKind>("area");
-  // 20261106:排行维度 tab(模型 / 客户端)—— 原「模型 Token/调用 排行」
-  // 标题换成这个 tab,客户端用量从独立卡片搬进同一列。
+  // 排行维度(模型 / 客户端);指标 Tab 由排行榜卡片内部管理。
   const [rankingDimension, setRankingDimension] = useState<RankingDimension>("models");
 
   const totals = stats.totals;
@@ -146,40 +145,11 @@ export function UsageStatsView({
   const tokenTrend = useMemo(() => buildTrendData(stats.modelSeries, "tokens"), [stats.modelSeries]);
   const activeTrend = activeMetric === "tokens" ? tokenTrend : requestTrend;
 
-  // 图表与排行榜共用同一模型配色(tokenTrend/requestTrend 均按 modelSeries 顺序
-  // 取色),避免同模型在两处颜色不一致。
-  const modelColors = useMemo(
-    () => new Map(tokenTrend.models.map((model) => [model.name, model.color])),
-    [tokenTrend.models]
-  );
-  // 排行榜随指标 tab 切换:Token → 按 totalTokens 降序,请求 → 按 requestCount
-  // 降序(次级键为请求数);不设条数上限,容器内滚动。
-  const modelLeaderboardRows = useMemo(() => {
-    const metricKey = activeMetric === "tokens" ? "totalTokens" : "requestCount";
-    return stats.models
-      .filter((row) => row[metricKey] > 0)
-      .sort((a, b) => b[metricKey] - a[metricKey] || b.requestCount - a.requestCount);
-  }, [stats.models, activeMetric]);
-  const modelLeaderboardMax = modelLeaderboardRows.length > 0
-    ? (activeMetric === "tokens" ? modelLeaderboardRows[0].totalTokens : modelLeaderboardRows[0].requestCount)
-    : 0;
-
   // 20261104_01 阶段三 · B-1a:按调用方归并的用量行(后端 clientModels 是
   // (client, model, provider) 三元组维度行 → 前端按 client 合并)。
   // 20261106(B-1b):`client` 已是归一 id(产品名)→ 同一客户端的多个版本号
   // 在后端就合成了一条,这里不会再看到同客户端的多行。
   const clientUsageRows = useMemo(() => aggregateClientUsage(stats.clientModels), [stats.clientModels]);
-  // 排行随指标 tab 切换(Token → 按 totalTokens,请求 → 按 requestCount),
-  // 与模型排行榜同一口径。
-  const clientLeaderboardRows = useMemo(() => {
-    const metricKey = activeMetric === "tokens" ? "totalTokens" : "requestCount";
-    return clientUsageRows
-      .filter((row) => row[metricKey] > 0)
-      .sort((a, b) => b[metricKey] - a[metricKey] || b.requestCount - a.requestCount);
-  }, [activeMetric, clientUsageRows]);
-  const clientLeaderboardMax = clientLeaderboardRows.length > 0
-    ? (activeMetric === "tokens" ? clientLeaderboardRows[0].totalTokens : clientLeaderboardRows[0].requestCount)
-    : 0;
 
   const apiKeyOptions = [
     { label: t("All routing keys"), value: "" },
@@ -206,16 +176,6 @@ export function UsageStatsView({
     { icon: ChartArea, id: "area", label: t("Area chart") },
     { icon: ChartColumn, id: "bar", label: t("Bar chart") }
   ];
-  // 20261106:排行维度 tab(模型 / 客户端),样式与左侧 Token/请求 tab 一致。
-  // 客户端 tab 挂一句口径说明(归一规则),模型 tab 无需说明。
-  const rankingDimensionTabs: Array<{ id: RankingDimension; label: string; title?: string }> = [
-    { id: "models", label: t("Models") },
-    {
-      id: "clients",
-      label: t("Clients"),
-      title: t("Clients are identified by the User-Agent product name, so different versions of the same client are merged into one entry.")
-    }
-  ];
 
   return (
     <div className="usage-stats-view relative space-y-6 pb-5">
@@ -224,7 +184,7 @@ export function UsageStatsView({
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72"
         style={{ background: "radial-gradient(60% 46% at 50% 0%, color-mix(in oklab, var(--primary) 11%, transparent), transparent 72%)" }}
       />
-      <div className="overview-toolbar flex flex-wrap items-center justify-between gap-3">
+      <div className="overview-toolbar sticky top-0 z-30 -mx-1 flex flex-wrap items-center justify-between gap-3 bg-background px-1 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <UsageStatsRangeSelector range={range} setRange={setRange} />
           <Select
@@ -261,11 +221,15 @@ export function UsageStatsView({
         </div>
       </div>
 
-      {/* 2026-09-11:成本节省收缩为左半宽;右半宽新增「健康度」区(逐模型健康条,
-          仅显示 range 内有调用的模型,按健康度降序)。 */}
+      {/* 数据总览 + 排行榜:排行榜承接原健康度卡,并按指标/维度切换。 */}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <DataOverviewSection range={range} savings={savings} stats={stats} />
-        <UsageStatsHealthSection range={range} stats={stats} />
+        <UsageStatsRankingSection
+          clientRows={clientUsageRows}
+          dimension={rankingDimension}
+          onDimensionChange={setRankingDimension}
+          stats={stats}
+        />
       </div>
 
 {/* 活跃度热力图:独立卡片——边框 + 卡片底色。 */}
@@ -284,9 +248,8 @@ export function UsageStatsView({
         <UsageStatsActivityCalendar modelSeries={activityModelSeries} series={activitySeries} />
       </section>
 
-{/* 用量趋势 + 排行列(替代原「Token 消耗分布」「模型调用
-          分布」两张卡):指标 tab(Token/请求)切换图表内容,面积/柱状图标 tab 切换
-          图型;右侧排行列由卡头的「模型/客户端」维度 tab 切换数据源。 */}
+      {/* 用量趋势:指标 tab(Token/请求)切换图表内容,面积/柱状图标 tab 切换
+          图型;原右侧排行已并入顶部「排行榜」卡,图表占满整行。 */}
       <section
         aria-label={t("Usage trend")}
         className="rounded-xl border border-border bg-card shadow-card flex min-h-0 min-w-0 flex-col gap-3 px-4 py-3"
@@ -336,33 +299,6 @@ export function UsageStatsView({
               </div>
             </div>
           )}
-          controls={(
-            // 20261106:原「模型 Token/调用 排行」标题换成**排行维度 tab**
-            // (模型 / 客户端)。控件区保持与排行榜列同宽(280,内部 pl-4),
-            // tab 左缘即排行行文字左缘 → 视觉上「这个 tab 管这一列」。
-            <div className="lg:w-[280px] lg:shrink-0 lg:pl-4">
-              <div className="overview-segmented flex" role="group">
-                {rankingDimensionTabs.map((tab) => (
-                  <Button
-                    aria-pressed={rankingDimension === tab.id}
-                    className={cn(
-                      "overview-segmented-item h-7 px-2.5 text-caption font-medium text-muted-foreground hover:text-foreground",
-                      rankingDimension === tab.id && "text-foreground"
-                    )}
-                    data-active={rankingDimension === tab.id}
-                    data-module={`ranking-dimension-${tab.id}`}
-                    key={tab.id}
-                    onClick={() => setRankingDimension(tab.id)}
-                    title={tab.title}
-                    type="button"
-                    unstyled
-                  >
-                    {tab.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
           icon={ChartNoAxesCombined}
           title={t("Usage trend")}
           tone="purple"
@@ -370,25 +306,15 @@ export function UsageStatsView({
         {totals.totalTokens <= 0 && totals.requestCount <= 0 ? (
           <ChartEmptyState className="py-16" label={t("No usage data available.")} />
         ) : (
-          <div className="flex min-h-0 flex-col gap-4 lg:flex-row">
-            <div className="relative h-[340px] min-h-0 w-full lg:flex-1">
-              <Suspense fallback={<ChartTabFallback />}>
-                <UsageStatsTrendTab
-                  kind={chartKind}
-                  metric={activeMetric}
-                  models={activeTrend.models}
-                  rows={activeTrend.rows}
-                />
-              </Suspense>
-            </div>
-            <UsageStatsRanking
-              clientRows={clientLeaderboardRows}
-              colors={modelColors}
-              dimension={rankingDimension}
-              maxValue={rankingDimension === "models" ? modelLeaderboardMax : clientLeaderboardMax}
-              metric={activeMetric}
-              modelRows={modelLeaderboardRows}
-            />
+          <div className="relative h-[340px] min-h-0 w-full">
+            <Suspense fallback={<ChartTabFallback />}>
+              <UsageStatsTrendTab
+                kind={chartKind}
+                metric={activeMetric}
+                models={activeTrend.models}
+                rows={activeTrend.rows}
+              />
+            </Suspense>
           </div>
         )}
       </section>
