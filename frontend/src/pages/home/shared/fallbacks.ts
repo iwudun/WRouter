@@ -19,7 +19,7 @@ export const fallbackInfo: AppInfo = {
   platform: navigator.platform,
   requestLogsDbFile: "Browser preview",
   usageDbFile: "Browser preview",
-  version: "0.2.5"
+  version: "0.2.6"
 };
 
 export const fallbackUpdateStatus: AppUpdateStatus = {
