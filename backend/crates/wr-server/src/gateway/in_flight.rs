@@ -178,6 +178,7 @@ fn snapshot_row(request_id: &str, entry: &InFlightRequest) -> Value {
     for key in [
         "requestedModel",
         "provider",
+        "providerName",
         "proxy",
         "conversionChain",
         "apiKeyId",

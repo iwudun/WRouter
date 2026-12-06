@@ -12,7 +12,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import type { ApplyGatewayAddressRequest, RuntimeControl } from "@/contracts/app";
 import {
   AppConfig, AppCopy, AppInfo, AppLanguagePreference, Field, formatAppError,  formatSystemOption,
-       languageDisplayName,
+       languageDisplayName, NumberUnitPreference,
    ResolvedLanguage, ResolvedTheme, SelectControl,
   SettingsPageId, themeDisplayName,
 } from "../../shared/index";
@@ -32,12 +32,14 @@ export function SettingsView({
   config,
   copy,
   languagePreference,
+  numberUnitPreference,
   launchAtLogin,
   notify,
   onChangeLaunchAtLogin,
   onChangeObservability,
   onChangeProxy,
   onChangeLanguage,
+  onChangeNumberUnit,
   onChangeTheme,
   onServiceStopping,
   observability,
@@ -51,6 +53,8 @@ export function SettingsView({
   config: AppConfig;
   copy: AppCopy;
   languagePreference: AppLanguagePreference;
+  numberUnitPreference: NumberUnitPreference;
+  onChangeNumberUnit: (value: string) => void;
   launchAtLogin: boolean;
   /** 20261102_01 P6:toast 提示(服务控制等分区共用)。 */
   notify?: (message: string) => void;
@@ -112,7 +116,9 @@ export function SettingsView({
             config={config}
             copy={copy}
             languagePreference={languagePreference}
+            numberUnitPreference={numberUnitPreference}
             onChangeLanguage={onChangeLanguage}
+            onChangeNumberUnit={onChangeNumberUnit}
             onChangeTheme={onChangeTheme}
             systemLanguage={systemLanguage}
             systemTheme={systemTheme}
@@ -135,7 +141,9 @@ function InterfaceSettingsPage({
   config,
   copy,
   languagePreference,
+  numberUnitPreference,
   onChangeLanguage,
+  onChangeNumberUnit,
   onChangeTheme,
   systemLanguage,
   systemTheme,
@@ -145,6 +153,8 @@ function InterfaceSettingsPage({
   config: AppConfig;
   copy: AppCopy;
   languagePreference: AppLanguagePreference;
+  numberUnitPreference: NumberUnitPreference;
+  onChangeNumberUnit: (value: string) => void;
   onChangeLanguage: (value: string) => void;
   onChangeTheme: (value: string) => void;
   systemLanguage: ResolvedLanguage;
@@ -162,6 +172,11 @@ function InterfaceSettingsPage({
     { label: copy.settings.languageChinese, value: "zh" },
     { label: copy.settings.languageEnglish, value: "en" }
   ];
+  const numberUnitOptions = [
+    { label: copy.settings.numberUnitsSystem, value: "system" },
+    { label: copy.settings.numberUnitsZh, value: "zh" },
+    { label: copy.settings.numberUnitsEn, value: "en" }
+  ];
 
   return (
     <div className={cn(settingsPageContentWidthClassName, "grid grid-cols-1 gap-5")}>
@@ -172,6 +187,10 @@ function InterfaceSettingsPage({
       <section className="grid grid-cols-1 gap-3">
         <h4 className="text-body-lg font-semibold text-foreground">{copy.settings.language}</h4>
         <SelectControl onChange={onChangeLanguage} options={languageOptions} value={languagePreference} />
+      </section>
+      <section className="grid grid-cols-1 gap-3">
+        <h4 className="text-body-lg font-semibold text-foreground">{copy.settings.numberUnits}</h4>
+        <SelectControl onChange={onChangeNumberUnit} options={numberUnitOptions} value={numberUnitPreference} />
       </section>
       <CostSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
     </div>

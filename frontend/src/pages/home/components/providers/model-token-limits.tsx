@@ -1,5 +1,5 @@
 import { ArrowRight, Gauge, SquareArrowOutUpRight } from "lucide-react";
-import { formatContextWindow, useAppText } from "../../shared/index";
+import { formatContextWindow, useAppText, useTokenNumberLocale } from "../../shared/index";
 
 export function ModelTokenLimits({
   contextWindow,
@@ -9,11 +9,12 @@ export function ModelTokenLimits({
   maxOutputTokens?: number;
 }) {
   const t = useAppText();
+  const tokenNumberLocale = useTokenNumberLocale();
   const context = Number.isFinite(contextWindow) && (contextWindow ?? 0) > 0
-    ? formatContextWindow(contextWindow!)
+    ? formatContextWindow(contextWindow!, tokenNumberLocale)
     : "";
   const maxOutput = Number.isFinite(maxOutputTokens) && (maxOutputTokens ?? 0) > 0
-    ? formatContextWindow(maxOutputTokens!)
+    ? formatContextWindow(maxOutputTokens!, tokenNumberLocale)
     : "";
 
   if (!context && !maxOutput) {

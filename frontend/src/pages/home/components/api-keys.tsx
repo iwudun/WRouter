@@ -19,7 +19,8 @@ import {
   FieldLabelHint, formatCompactTokenCount, formatQuotaWindowDuration, quotaWindowOptions,
   QuotaWindowChoice, SegmentedControl, SelectControl, translateOptions,
   useAppNumberLocale,
-  useAppText
+  useAppText,
+  useTokenNumberLocale
 } from "../shared/index";
 import type { ApiKeyCostCurrency } from "../shared/types";
 import { useCostFormatter } from "../shared/cost-display";
@@ -498,6 +499,7 @@ function QuotaCell({
   usage: ApiKeyQuotaUsageEntry | undefined;
 }) {
   const t = useAppText();
+  const tokenNumberLocale = useTokenNumberLocale();
   const meter = apiKeyQuotaMeter(limits, usage, metric, rate);
   const totals = usage?.totals;
   if (!meter) {
@@ -506,7 +508,7 @@ function QuotaCell({
       <div className={cn("truncate text-data tabular-nums", value === undefined ? "text-muted-foreground/50" : "text-foreground")}>
         {value === undefined
           ? "—"
-          : metric === "tokens" ? formatCompactTokenCount(value) : formatCost(value, displayCurrency, rate, locale)}
+          : metric === "tokens" ? formatCompactTokenCount(value, tokenNumberLocale) : formatCost(value, displayCurrency, rate, locale)}
       </div>
     );
   }
@@ -515,7 +517,7 @@ function QuotaCell({
   const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 7.2;
   // 已用与限额走同一格式化(按录入币种对照),小数位对齐。已用侧入账恒为
   // USD / 实际 Token 数,只有金额限额需要先按录入币种折成 USD。
-  const format = (usd: number) => metric === "tokens" ? formatCompactTokenCount(usd) : formatCost(usd, currency, safeRate, locale);
+  const format = (usd: number) => metric === "tokens" ? formatCompactTokenCount(usd, tokenNumberLocale) : formatCost(usd, currency, safeRate, locale);
   const limitUsd = metric === "tokens" || currency === "USD" ? meter.limit : meter.limit / safeRate;
   return (
     <div

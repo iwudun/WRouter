@@ -141,7 +141,7 @@ describe("QuickstartView", () => {
     expect(card.className).toContain("min-h-[76px]");
     expect(card.parentElement?.className).toContain("@min-[520px]:grid-cols-2");
     expect(screen.getByRole("img", { name: "输入: 文本, 图片; 输出: 文本" })).toBeTruthy();
-    expect(screen.getByRole("img", { name: "上下文窗口: 512K; 最大输出 Token: 65.5K" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "上下文窗口: 51.2万; 最大输出 Token: 6.6万" })).toBeTruthy();
     expect(screen.getByText("¥1 / ¥2")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /编辑模型/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /移除/ })).toBeNull();

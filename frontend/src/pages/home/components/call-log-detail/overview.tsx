@@ -44,7 +44,7 @@ export function OverviewCard({ item }: { item: CallLogEntry }) {
       </CardHeader>
       <CardContent className="flex flex-wrap items-stretch gap-x-5 gap-y-3">
         <OverviewStat label={t("请求模型")} maxW="max-w-[200px]" mono value={item.modelLabel} />
-        <OverviewStat label={t("供应商")} maxW="max-w-[160px]" mono value={item.provider || t("未路由")} />
+        <OverviewStat label={t("供应商")} maxW="max-w-[160px]" mono value={item.providerName || item.provider || t("未路由")} />
         <OverviewStat label={t("密钥")} maxW="max-w-[140px]" value={item.apiKeyName || "-"} />
         <OverviewStat label={t("请求端点")} maxW="max-w-[200px]" mono value={item.endpointPath || item.path} />
         <OverviewDivider />
@@ -95,12 +95,12 @@ export function OverviewCard({ item }: { item: CallLogEntry }) {
         <OverviewStat
           label={t("解码速度")}
           title={t("可见 Token ÷ 解码窗口实测时长；隐藏思考行剔除思考 Token 并用答案流时长。仅成功流式行；批量投递与短样本（<100ms 或 <1s 且长等待）作废。")}
-          value={decodeTps != null ? `${Math.round(decodeTps)}tok/s` : "-"}
+          value={decodeTps != null ? `${Math.round(decodeTps)} tok/s` : "-"}
         />
         <OverviewStat
           label={t("输出速度")}
           title={t("全部上报输出 Token ÷ 请求总耗时；含首字、思考等待、排队与代理。仅成功行。")}
-          value={outputTps != null ? `${Math.round(outputTps)}tok/s` : "-"}
+          value={outputTps != null ? `${Math.round(outputTps)} tok/s` : "-"}
         />
         <OverviewDivider />
         <OverviewStat

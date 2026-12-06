@@ -17,6 +17,7 @@ import type {
   ProviderEndpointProtocol,
 } from "@/contracts/app";
 import { providerUrlWithDefaultScheme } from "@/lib/url";
+import { formatCompactNumber } from "@/lib/format";
 import { providerProtocolOptions } from "./options";
 import { PROVIDER_ENDPOINT_DESCRIPTORS, isGatewayChatProtocol, providerEndpointDescriptor } from "./provider-endpoints";
 
@@ -516,20 +517,12 @@ export function providerModelPrice(
   return isValidModelPriceEntry(price) ? price : undefined;
 }
 
-// Formats a token count as a compact context label: 128000 -> "128K", 1M -> "1M".
-export function formatContextWindow(tokens: number): string {
+// Formats a token count as a compact context label using the selected unit locale.
+export function formatContextWindow(tokens: number, locale?: Intl.LocalesArgument): string {
   if (!Number.isFinite(tokens) || tokens <= 0) {
     return "";
   }
-  if (tokens >= 1_000_000) {
-    const m = tokens / 1_000_000;
-    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1)}M`;
-  }
-  if (tokens >= 1000) {
-    const k = tokens / 1000;
-    return Number.isInteger(k) ? `${k}K` : `${k.toFixed(1)}K`;
-  }
-  return String(tokens);
+  return formatCompactNumber(tokens, locale);
 }
 
 export function providerModelDisplayName(provider: GatewayProviderConfig, model: string): string {

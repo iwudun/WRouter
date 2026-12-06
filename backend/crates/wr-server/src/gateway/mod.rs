@@ -355,13 +355,20 @@ impl GatewayDeps {
         // 配置现算。否则用户改供应商 type 后,历史行链路全部跟着漂移
         // (2026-10-14)。
         if let Some(provider_id) = event.provider.as_deref()
-            && !extra.extra.contains_key("provider_protocol")
             && let Some(provider) = snapshot.providers.iter().find(|item| item.id == provider_id)
         {
-            extra.extra.insert(
-                "provider_protocol".to_owned(),
-                json!(provider.effective_wire_protocol()),
-            );
+            if !extra.extra.contains_key("provider_protocol") {
+                extra.extra.insert(
+                    "provider_protocol".to_owned(),
+                    json!(provider.effective_wire_protocol()),
+                );
+            }
+            // 供应商显示名与线格式一样冻结在请求时刻,避免后续改名让历史日志漂移。
+            if !provider.name.trim().is_empty() && !extra.extra.contains_key("providerName") {
+                extra
+                    .extra
+                    .insert("providerName".to_owned(), json!(provider.name.trim()));
+            }
         }
         emit_request_log(event);
         self.log_recorder

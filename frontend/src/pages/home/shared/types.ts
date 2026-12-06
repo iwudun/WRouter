@@ -25,6 +25,11 @@ import {
 // 20261101_03:「快速开始」接入指引页 —— 应用默认第一页。
 export type ViewId = "quickstart" | "usage-stats" | "api-keys" | "call-logs" | "call-log-detail" | "providers" | "model-fingerprints" | "settings";
 export type NavigationId = ViewId;
+export type ProviderPricingTarget = {
+  providerId?: string;
+  providerName?: string;
+  model: string;
+};
 // R8: AppLanguagePreference / ResolvedLanguage live in @/lib/language;
 // re-export here so the home barrel stays intact.
 export type { AppLanguagePreference, ResolvedLanguage } from "@/lib/language";

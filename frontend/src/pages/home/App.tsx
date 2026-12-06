@@ -11,10 +11,15 @@ import {
   GatewayStatus,
   isMacPlatform, isWindowsPlatform,
   NavigationId,
+  NumberUnitPreference,
+  ProviderPricingTarget,
+  readNumberUnitPreference,
+  resolveNumberUnitLocale,
    readLanguagePreference,   ResolvedLanguage,
   ResolvedTheme,
   translateAppErrorMessage, translateText,
    SettingsPageId,
+   TokenNumberLocaleContext,
    ViewId,
 } from "./shared/index";
 import { availableGatewayModelIds } from "@/contracts/app";
@@ -57,13 +62,16 @@ function AppCore() {
   const [activeView, setActiveView] = useState<ViewId>("quickstart");
   const lastHomeViewRef = useRef<ViewId>("quickstart");
   const [selectedCallLog, setSelectedCallLog] = useState<import("@/contracts/app").CallLogEntry>();
+  const [providerPricingTarget, setProviderPricingTarget] = useState<ProviderPricingTarget>();
   const [actionError, setActionError] = useState("");
   const [compactLayout, setCompactLayout] = useState(() => window.matchMedia("(max-width: 720px)").matches);
   const [toast, setToast] = useState<AppToast>();
   const [languagePreference, setLanguagePreference] = useState<AppLanguagePreference>(() => readLanguagePreference());
+  const [numberUnitPreference, setNumberUnitPreference] = useState<NumberUnitPreference>(() => readNumberUnitPreference());
   const [systemLanguage, setSystemLanguage] = useState<ResolvedLanguage>(() => detectSystemLanguage());
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => detectSystemTheme());
   const resolvedLanguage = languagePreference === "system" ? systemLanguage : languagePreference;
+  const tokenNumberLocale = resolveNumberUnitLocale(numberUnitPreference, resolvedLanguage);
   const copy = appCopy[resolvedLanguage];
   const t = useMemo(() => (value: string) => translateText(copy, value), [copy]);
   const formatError = useMemo(() => (error: unknown) => formatAppError(copy, error), [copy]);
@@ -196,9 +204,10 @@ function AppCore() {
     changeObservabilityConfig,
     changeProxyConfig,
     openSettingsPage,
-    changeLanguagePreference
+    changeLanguagePreference,
+    changeNumberUnitPreference
   } = useSettingsPrefsState({
-    draftConfig, updateConfig, setLanguagePreference, setSystemLanguage, setSystemTheme
+    draftConfig, updateConfig, setLanguagePreference, setNumberUnitPreference, setSystemLanguage, setSystemTheme
   });
   const {
     providerDeleteIndex,
@@ -359,6 +368,7 @@ function AppCore() {
 
   return (
     <AppI18nContext.Provider value={copy}>
+      <TokenNumberLocaleContext.Provider value={tokenNumberLocale}>
       {/* 20261126_01 §7.5:全局费用展示上下文(设置页 cost 块投影;
           设置页改动即全站预览,自动保存后持久化)。 */}
       <CostDisplayProvider cost={draftConfig.cost}>
@@ -409,6 +419,10 @@ function AppCore() {
                     onOpenDetail: (item) => {
                       setSelectedCallLog(item);
                       setActiveView("call-log-detail");
+                    },
+                    onOpenPricing: (target) => {
+                      setProviderPricingTarget(target);
+                      setActiveView("providers");
                     },
                     page: callLogPage,
                     refreshLogs: refreshCallLogs,
@@ -462,6 +476,8 @@ function AppCore() {
                     checkProviderConnectivity,
                     notify: showToast,
                     providerCreatedIndex,
+                    pricingTarget: providerPricingTarget,
+                    onPricingTargetConsumed: () => setProviderPricingTarget(undefined),
                     providers,
                     removeModel,
                     removeProvider: setProviderDeleteIndex,
@@ -509,11 +525,13 @@ function AppCore() {
                     config: draftConfig,
                     copy,
                     languagePreference,
+                    numberUnitPreference,
                     launchAtLogin: Boolean(draftConfig.launchAtLogin),
                     // 20261102_01 P6:服务控制分区需要 toast 提示与落地页回调。
                     notify: showToast,
                     onChangeLaunchAtLogin: changeLaunchAtLogin,
                     onChangeLanguage: changeLanguagePreference,
+                    onChangeNumberUnit: changeNumberUnitPreference,
                     onChangeObservability: changeObservabilityConfig,
                     onChangeProxy: changeProxyConfig,
                     onChangeTheme: changeThemePreference,
@@ -583,6 +601,7 @@ function AppCore() {
         </div>
       </LayoutGroup>
       </CostDisplayProvider>
+      </TokenNumberLocaleContext.Provider>
     </AppI18nContext.Provider>
   );
 }

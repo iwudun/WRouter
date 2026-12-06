@@ -6,6 +6,7 @@ import type {
 } from "@/contracts/app";
 
 import { isPlainRecord, stringValue, uniqueStrings } from "./common";
+import { formatCompactNumber } from "@/lib/format";
 import type { AddApiKeyDraft, ApiKeyListItem, QuotaWindowPreset } from "./types";
 
 /** 后端 `pricing::DEFAULT_USD_CNY_RATE`:汇率非法时的回退值(额度换算同口径)。 */
@@ -377,20 +378,8 @@ export function limitWindowLabel(quotaWindowMs: number | undefined): string {
   return custom ? `per ${custom}` : "per day";
 }
 
-export function formatCompactTokenCount(value: number): string {
-  // 十亿级是长跑密钥的常态(参考页写作 2.94B),不能再缩成 2940M。
-  if (value >= 1_000_000_000) {
-    const billions = value / 1_000_000_000;
-    return `${billions >= 10 ? Math.round(billions) : Math.round(billions * 100) / 100}B`;
-  }
-  if (value >= 1_000_000) {
-    const millions = value / 1_000_000;
-    return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
-  }
-  if (value >= 1_000) {
-    return `${Math.round(value / 1_000)}K`;
-  }
-  return String(value);
+export function formatCompactTokenCount(value: number, locale?: Intl.LocalesArgument): string {
+  return formatCompactNumber(value, locale);
 }
 
 export type RelativeTimeUnit = "day" | "hour" | "minute" | "month" | "year";

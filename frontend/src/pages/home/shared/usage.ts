@@ -162,8 +162,8 @@ export function emptyUsageTotals(): UsageTotals {
 export { formatCompactNumber, formatExactNumber, formatUsdCost, formatPercent } from "@/lib/format";
 import { formatCompactNumber } from "@/lib/format";
 
-export function formatAxisNumber(value: number): string {
-  return formatCompactNumber(value);
+export function formatAxisNumber(value: number, locale?: Intl.LocalesArgument): string {
+  return formatCompactNumber(value, locale);
 }
 
 export function logSelectOptions(label: string, values: string[], selected: string | undefined): Array<{ label: string; value: string }> {

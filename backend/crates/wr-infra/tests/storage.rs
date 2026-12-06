@@ -277,6 +277,8 @@ async fn call_log_query_merges_in_flight_and_derives_status() {
         json!({
             "protocol": "openai",
             "model": "m1",
+            "provider": "p1",
+            "providerName": "Provider One",
             "status": status,
             "stream": false,
             "duration_ms": 12.0,
@@ -326,8 +328,9 @@ async fn call_log_query_merges_in_flight_and_derives_status() {
     assert_eq!(items[2]["status"], json!("canceled"));
     assert_eq!(items[3]["status"], json!("failed"));
     assert_eq!(items[4]["status"], json!("completed"));
-    // 投影携带思考强度。
+    // 投影携带思考强度与请求时刻冻结的供应商显示名。
     assert_eq!(items[4]["reasoningEffort"], json!("high"));
+    assert_eq!(items[4]["providerName"], json!("Provider One"));
     let counts = &page["statusCounts"];
     assert_eq!(counts["all"], json!(5));
     assert_eq!(counts["pending"], json!(1));

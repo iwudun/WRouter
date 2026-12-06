@@ -7,7 +7,9 @@ import type { UsageStatsSnapshot } from "@/contracts/app";
 import {
   formatCompactNumber,
   formatDuration,
+  useAppNumberLocale,
   useAppText,
+  useTokenNumberLocale,
 } from "../../../shared/index";
 import { useCostFormatter } from "../../../shared/cost-display";
 import { UsageStatsCardHeader } from "./overview";
@@ -41,8 +43,8 @@ function formatSuccessRate(value: number): string {
   return `${Math.round(Math.max(0, Math.min(1, value)) * 1000) / 10}%`;
 }
 
-function formatDecodeTps(value: number): string {
-  return `${formatCompactNumber(value)} tok/s`;
+function formatDecodeTps(value: number, locale: Intl.LocalesArgument): string {
+  return `${formatCompactNumber(value, locale)} tok/s`;
 }
 
 export function UsageStatsRankingSection({
@@ -57,6 +59,8 @@ export function UsageStatsRankingSection({
   stats: UsageStatsSnapshot;
 }) {
   const t = useAppText();
+  const numberLocale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
   const { format } = useCostFormatter();
   const [metric, setMetric] = useState<RankingMetric>("tokens");
   const clientMode = dimension === "clients";
@@ -179,45 +183,45 @@ export function UsageStatsRankingSection({
   const primaryValue = (row: RankingRow) => {
     switch (metric) {
       case "tokens":
-        return formatCompactNumber(row.totalTokens);
+        return formatCompactNumber(row.totalTokens, tokenNumberLocale);
       case "requests":
-        return formatCompactNumber(row.requestCount);
+        return formatCompactNumber(row.requestCount, numberLocale);
       case "cost":
         return `${row.unpricedRequests > 0 ? "≥" : ""}${format(row.costUsd)}`;
       case "firstByte":
         return formatDuration(row.p50FirstByteMs);
       case "decode":
-        return formatDecodeTps(row.avgDecodeTps);
+        return formatDecodeTps(row.avgDecodeTps, tokenNumberLocale);
       case "cache":
         return formatSuccessRate(row.cacheRatio);
       case "failures":
-        return formatCompactNumber(row.errorCount);
+        return formatCompactNumber(row.errorCount, numberLocale);
     }
   };
 
   const secondaryValue = (row: RankingRow) => {
     switch (metric) {
       case "tokens":
-        return `${formatCompactNumber(row.requestCount)} ${t("Requests")} · ${t("Cache hit rate")} ${formatSuccessRate(row.cacheRatio)}`;
+        return `${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")} · ${t("Cache hit rate")} ${formatSuccessRate(row.cacheRatio)}`;
       case "requests":
-        return `${formatCompactNumber(row.errorCount)} ${t("Failed")} · ${t("Success rate")} ${formatSuccessRate(row.successRate)}`;
+        return `${formatCompactNumber(row.errorCount, numberLocale)} ${t("Failed")} · ${t("Success rate")} ${formatSuccessRate(row.successRate)}`;
       case "cost":
         return row.unpricedRequests > 0
-          ? `${t("Unpriced")} ${formatCompactNumber(row.unpricedRequests)} · ${formatCompactNumber(row.requestCount)} ${t("Requests")}`
-          : `${formatCompactNumber(row.requestCount)} ${t("Requests")}`;
+          ? `${t("Unpriced")} ${formatCompactNumber(row.unpricedRequests, numberLocale)} · ${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")}`
+          : `${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")}`;
       case "firstByte":
         return row.p95FirstByteMs && row.p95FirstByteMs > 0
-          ? `P95 ${formatDuration(row.p95FirstByteMs)} · ${formatCompactNumber(row.requestCount)} ${t("Requests")}`
-          : `${formatCompactNumber(row.requestCount)} ${t("Requests")}`;
+          ? `P95 ${formatDuration(row.p95FirstByteMs)} · ${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")}`
+          : `${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")}`;
       case "decode":
         return [
-          row.p50DecodeTps && row.p50DecodeTps > 0 ? `P50 ${formatDecodeTps(row.p50DecodeTps)}` : "",
-          row.p95DecodeTps && row.p95DecodeTps > 0 ? `P95 ${formatDecodeTps(row.p95DecodeTps)}` : ""
-        ].filter(Boolean).join(" · ") || `${formatCompactNumber(row.requestCount)} ${t("Requests")}`;
+          row.p50DecodeTps && row.p50DecodeTps > 0 ? `P50 ${formatDecodeTps(row.p50DecodeTps, tokenNumberLocale)}` : "",
+          row.p95DecodeTps && row.p95DecodeTps > 0 ? `P95 ${formatDecodeTps(row.p95DecodeTps, tokenNumberLocale)}` : ""
+        ].filter(Boolean).join(" · ") || `${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")}`;
       case "cache":
-        return `${t("Input")} ${formatCompactNumber(row.inputTokens)} · ${t("Cache")} ${formatCompactNumber(row.cacheTokens)}`;
+        return `${t("Input")} ${formatCompactNumber(row.inputTokens, tokenNumberLocale)} · ${t("Cache")} ${formatCompactNumber(row.cacheTokens, tokenNumberLocale)}`;
       case "failures":
-        return `${t("Success rate")} ${formatSuccessRate(row.successRate)} · ${formatCompactNumber(row.requestCount)} ${t("Requests")}`;
+        return `${t("Success rate")} ${formatSuccessRate(row.successRate)} · ${formatCompactNumber(row.requestCount, numberLocale)} ${t("Requests")}`;
     }
   };
 

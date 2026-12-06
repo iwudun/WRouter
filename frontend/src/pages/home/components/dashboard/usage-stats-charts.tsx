@@ -11,7 +11,7 @@ import {
   Area, Bar, BarChart, CartesianGrid, ComposedChart, Tooltip, XAxis, YAxis
 } from "recharts";
 import {
-  formatAxisNumber, formatCompactNumber, useAppText
+  formatAxisNumber, formatCompactNumber, useAppNumberLocale, useAppText, useTokenNumberLocale
 } from "../../shared/index";
 import { ChartFrame } from "./list-charts";
 import type { TrendChartKind, TrendMetric, TrendModel, TrendRow } from "./usage-stats";
@@ -33,6 +33,10 @@ export function UsageStatsTrendTab({
   rows: TrendRow[];
 }) {
   const chartMargin = { bottom: 4, left: 0, right: 8, top: 8 };
+  const numberLocale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
+  const valueLocale = metric === "tokens" ? tokenNumberLocale : numberLocale;
+  const formatAxis = (value: number) => formatAxisNumber(value, valueLocale);
 
   return (
     <div className="h-full min-h-0 min-w-0">
@@ -42,7 +46,7 @@ export function UsageStatsTrendTab({
             <BarChart data={rows} height={height} margin={chartMargin} width={width}>
               <CartesianGrid stroke="var(--usage-stats-chart-grid)" strokeDasharray="2 5" vertical={false} />
               <XAxis axisLine={false} dataKey="label" minTickGap={28} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} tickLine={false} />
-              <YAxis axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxisNumber} tickLine={false} />
+              <YAxis axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxis} tickLine={false} />
               <Tooltip content={<TrendTooltip metric={metric} />} cursor={{ fill: "rgba(120,120,128,0.08)" }} />
               {models.map((model, index) => (
                 <Bar
@@ -63,7 +67,7 @@ export function UsageStatsTrendTab({
             <ComposedChart data={rows} height={height} margin={chartMargin} width={width}>
               <CartesianGrid stroke="var(--usage-stats-chart-grid)" strokeDasharray="2 5" vertical={false} />
               <XAxis axisLine={false} dataKey="label" minTickGap={28} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} tickLine={false} />
-              <YAxis axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxisNumber} tickLine={false} />
+              <YAxis axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} tickFormatter={formatAxis} tickLine={false} />
               <Tooltip content={<TrendTooltip metric={metric} />} />
               {models.map((model) => (
                 <Area
@@ -98,6 +102,9 @@ function TrendTooltip({
   payload?: Array<{ color?: string; name?: string; value?: number | string }>;
 }) {
   const t = useAppText();
+  const numberLocale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
+  const valueLocale = metric === "tokens" ? tokenNumberLocale : numberLocale;
   const valueLabel = metric === "tokens" ? t("Tokens") : t("Requests");
   if (!active || !payload?.length) {
     return null;
@@ -124,14 +131,14 @@ function TrendTooltip({
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#e8874a" }} />
               <span className="truncate">{item.name}</span>
             </span>
-            <span className="shrink-0 font-medium tabular-nums">{formatCompactNumber(Number(item.value) || 0)}</span>
+            <span className="shrink-0 font-medium tabular-nums">{formatCompactNumber(Number(item.value) || 0, valueLocale)}</span>
           </div>
         ))}
       </div>
       {payload.length > 1 ? (
         <div className="mt-1 flex min-w-[150px] items-center justify-between gap-4 border-t border-border/60 pt-1">
           <span className="text-muted-foreground">{t("Total")} {valueLabel}</span>
-          <span className="font-medium">{formatCompactNumber(total)}</span>
+          <span className="font-medium">{formatCompactNumber(total, valueLocale)}</span>
         </div>
       ) : null}
     </div>

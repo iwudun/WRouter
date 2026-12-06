@@ -18,12 +18,14 @@ function mount(page: SettingsPageId, config: AppConfig = fallbackConfig) {
         config={config}
         copy={appCopy.zh}
         languagePreference="system"
+        numberUnitPreference="system"
         launchAtLogin={false}
         notify={vi.fn()}
         onChangeLaunchAtLogin={vi.fn()}
         onChangeObservability={vi.fn()}
         onChangeProxy={vi.fn()}
         onChangeLanguage={vi.fn()}
+        onChangeNumberUnit={vi.fn()}
         onChangeTheme={vi.fn()}
         observability={config.observability}
         page={page}
@@ -69,10 +71,11 @@ describe("SettingsView 六类信息架构", () => {
     expect(screen.getByText("导出数据")).toBeTruthy();
   });
 
-  it("界面页承载主题、语言和费用显示", () => {
+  it("界面页承载主题、语言、Token 单位和费用显示", () => {
     mount("interface");
     expect(screen.getByText("主题")).toBeTruthy();
     expect(screen.getByText("语言")).toBeTruthy();
+    expect(screen.getByText("Token 单位")).toBeTruthy();
     expect(screen.getByText("费用展示")).toBeTruthy();
   });
 

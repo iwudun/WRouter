@@ -256,7 +256,7 @@ describe("ApiKeysView 用量与额度列", () => {
       lastUsed: { k1: "2026-12-05T11:30:00.000Z" },
       usage: { k1: { totals: { costUsd: 1.7083, requestCount: 2768, totalTokens: 5_200_000 } } }
     });
-    expect(await screen.findByText("2,768")).toBeTruthy();
+    expect(await screen.findByText("2.8K")).toBeTruthy();
     expect(screen.getByText("5.2M")).toBeTruthy();
     expect(screen.getByText("¥12.30")).toBeTruthy();
     // 累计列之外不画进度条,也不显示窗口标签

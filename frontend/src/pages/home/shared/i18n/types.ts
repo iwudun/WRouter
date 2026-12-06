@@ -21,6 +21,10 @@ export type AppCopy = {
     languageChinese: string;
     languageEnglish: string;
     languageSystem: string;
+    numberUnits: string;
+    numberUnitsEn: string;
+    numberUnitsSystem: string;
+    numberUnitsZh: string;
     launchAtLogin: string;
     launchAtLoginDescription: string;
     "logs-data": string;

@@ -11,7 +11,7 @@ import {
   GatewayProviderProtocol, ModelGroupConfig,
   ProviderConnectivityCheckReport, ProviderCredentialConfig, ProviderKeyMode,
   ProviderClientFingerprintOverride, ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
-  ProxyUpstreamConfig, globalProxySummary,
+  ProxyUpstreamConfig, globalProxySummary, type ProviderPricingTarget,
   providerMatchesQuery, providerModelInputTypes, providerProxyOverride, providerProxySummary,
   configuredProviderChatWires, decisionWireOrder, isConfiguredProviderEndpoint, resolvedProxyIconMode, useAppText,
 } from "../../../shared/index";
@@ -36,6 +36,7 @@ type ProvidersTab = "providers" | "groups";
 export function ProvidersView({
   addModel, addModels, addModelGroup, addProvider, checkProviderConnectivity, notify,
   providers, providerCreatedIndex, setProviderCreatedIndex,
+  pricingTarget, onPricingTargetConsumed,
   removeModel, removeProvider, onReorderProviders, onReorderModelGroups,
   setProviderBaseUrl,
   setProviderCredentialMode,
@@ -64,6 +65,8 @@ export function ProvidersView({
   notify: (message: string) => void;
   providers: Array<{ provider: GatewayProviderConfig; index: number }>;
   providerCreatedIndex?: number;
+  pricingTarget?: ProviderPricingTarget;
+  onPricingTargetConsumed?: () => void;
   removeModel: (providerIndex: number, model: string) => void;
   removeProvider: (index: number) => void;
   /** 侧栏供应商拖拽排序(2026-09-13):拖完一次性提交整序。 */
@@ -280,6 +283,30 @@ export function ProvidersView({
       providerIndex
     });
   }
+
+  // 从调用日志「去定价」跳入:选中对应供应商并直接打开模型价格弹窗。
+  useEffect(() => {
+    if (!pricingTarget) {
+      return;
+    }
+    const providerIndex = providers.findIndex(({ provider }) =>
+      (pricingTarget.providerId ? provider.id === pricingTarget.providerId : false) ||
+      (pricingTarget.providerName ? provider.name === pricingTarget.providerName : false)
+    );
+    if (providerIndex >= 0) {
+      const provider = providers[providerIndex].provider;
+      const model = provider.models.find((name) =>
+        name === pricingTarget.model || name.endsWith(`/${pricingTarget.model}`)
+      );
+      setSelectedProvider(providerIndex);
+      setActiveTab("providers");
+      setQuery("");
+      if (model) {
+        openEditModel(provider, providerIndex, model);
+      }
+    }
+    onPricingTargetConsumed?.();
+  }, [pricingTarget, providers, onPricingTargetConsumed]);
 
   function closeEditModel() {
     setEditTarget(undefined);

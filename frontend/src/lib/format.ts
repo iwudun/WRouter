@@ -11,9 +11,10 @@
 export type CostDisplayCurrency = "CNY" | "USD";
 
 export function formatCompactNumber(value: number, locale?: Intl.LocalesArgument): string {
+  const english = locale === "en-US" || (Array.isArray(locale) && locale[0] === "en-US");
   return new Intl.NumberFormat(locale, {
     maximumFractionDigits: value >= 1000 ? 1 : 0,
-    notation: value >= 10000 ? "compact" : "standard"
+    notation: value >= (english ? 1000 : 10000) ? "compact" : "standard"
   }).format(value);
 }
 

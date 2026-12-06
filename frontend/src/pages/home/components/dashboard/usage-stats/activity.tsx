@@ -11,7 +11,7 @@ import { activityDateKey, buildTokenActivity, type TokenActivityCell } from "@/l
 
 import {
   formatCompactNumber, formatDuration, formatPercent,
-  useAppNumberLocale, useAppText
+  useAppNumberLocale, useAppText, useTokenNumberLocale
 } from "../../../shared/index";
 import { useCostFormatter } from "../../../shared/cost-display";
 import { ChartEmptyState, MODEL_PALETTE } from "../list-charts";
@@ -80,6 +80,7 @@ export function UsageStatsActivityCalendar({ modelSeries, series }: { modelSerie
 function UsageStatsActivityGrid({ activity, onSelect }: { activity: ReturnType<typeof buildTokenActivity>; onSelect: (cell: TokenActivityCell) => void }) {
   const t = useAppText();
   const locale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
   // 始终展示星期 / 月份标签：使用统计页是全宽卡片，有足够空间。
   // 网格按周一对齐（dayIndex 0=周一 … 6=周日），七行全部标注星期。
   const dayLabels = [t("M"), t("Tu"), t("W"), t("Th"), t("F"), t("Sa"), t("Su")];
@@ -166,7 +167,7 @@ function UsageStatsActivityGrid({ activity, onSelect }: { activity: ReturnType<t
           ))}
           {activity.cells.map((cell) => (
             <span
-              aria-label={`${cell.dateKey}: ${formatActivityCount(cell.totalTokens)} ${t("Tokens")}, ${formatActivityCount(cell.point?.requestCount ?? 0)} ${t("Requests")}`}
+              aria-label={`${cell.dateKey}: ${formatActivityCount(cell.totalTokens, tokenNumberLocale)} ${t("Tokens")}, ${formatActivityCount(cell.point?.requestCount ?? 0, locale)} ${t("Requests")}`}
               className={cn(
                 "overview-activity-cell group relative aspect-square w-full rounded-[4px]",
                 cell.point && "cursor-pointer hover:ring-1 hover:ring-ring/50"
@@ -202,11 +203,11 @@ function UsageStatsActivityGrid({ activity, onSelect }: { activity: ReturnType<t
               <span className="block font-semibold">{formatActivityFullDate(hovered.cell.date, locale)} {formatActivityWeekday(hovered.cell.date, locale)}</span>
               <span className="mt-1 flex justify-between gap-3">
                 <span className="text-muted-foreground">{t("Tokens")}</span>
-                <span className="font-medium">{formatActivityCount(hovered.cell.totalTokens)}</span>
+                <span className="font-medium">{formatActivityCount(hovered.cell.totalTokens, tokenNumberLocale)}</span>
               </span>
               <span className="flex justify-between gap-3">
                 <span className="text-muted-foreground">{t("Requests")}</span>
-                <span className="font-medium">{formatActivityCount(hovered.cell.point?.requestCount ?? 0)}</span>
+                <span className="font-medium">{formatActivityCount(hovered.cell.point?.requestCount ?? 0, locale)}</span>
               </span>
             </span>,
             document.body
@@ -235,6 +236,7 @@ function UsageStatsDayDialog({
 }) {
   const t = useAppText();
   const locale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
   const { format } = useCostFormatter();
   const point = cell.point;
   if (!point) {
@@ -246,14 +248,14 @@ function UsageStatsDayDialog({
     .slice(0, 8);
 
   const metrics: Array<{ label: string; value: string }> = [
-    { label: t("Requests"), value: formatActivityCount(point.requestCount) },
-    { label: t("Successful requests"), value: formatActivityCount(successful) },
-    { label: t("Failed requests"), value: formatActivityCount(point.errorCount) },
+    { label: t("Requests"), value: formatActivityCount(point.requestCount, locale) },
+    { label: t("Successful requests"), value: formatActivityCount(successful, locale) },
+    { label: t("Failed requests"), value: formatActivityCount(point.errorCount, locale) },
     { label: t("Success rate"), value: formatPercent(point.successRate) },
-    { label: t("Total tokens"), value: formatActivityCount(point.totalTokens) },
-    { label: t("Input tokens"), value: formatActivityCount(point.inputTokens) },
-    { label: t("Output tokens"), value: formatActivityCount(point.outputTokens) },
-    { label: t("Cached tokens"), value: formatActivityCount(point.cacheTokens) },
+    { label: t("Total tokens"), value: formatActivityCount(point.totalTokens, tokenNumberLocale) },
+    { label: t("Input tokens"), value: formatActivityCount(point.inputTokens, tokenNumberLocale) },
+    { label: t("Output tokens"), value: formatActivityCount(point.outputTokens, tokenNumberLocale) },
+    { label: t("Cached tokens"), value: formatActivityCount(point.cacheTokens, tokenNumberLocale) },
     { label: t("Cache hit rate"), value: formatPercent(point.cacheRatio) },
     { label: t("Cost"), value: format(point.costUsd ?? 0) },
     { label: t("Duration"), value: formatDuration(point.avgDurationMs ?? 0) },
@@ -286,8 +288,8 @@ function UsageStatsDayDialog({
                   <div className="flex min-w-0 items-center gap-2" key={row.label}>
                     <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: MODEL_PALETTE[index % MODEL_PALETTE.length] }} />
                     <span className="min-w-0 flex-1 truncate text-body" title={row.label}>{row.label}</span>
-                    <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{formatActivityCount(row.requestCount)} {t("Requests")}</span>
-                    <span className="shrink-0 w-16 text-right text-caption font-medium tabular-nums">{formatCompactNumber(row.totalTokens)}</span>
+                    <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{formatActivityCount(row.requestCount, locale)} {t("Requests")}</span>
+                    <span className="shrink-0 w-16 text-right text-caption font-medium tabular-nums">{formatCompactNumber(row.totalTokens, tokenNumberLocale)}</span>
                   </div>
                 ))}
               </div>
@@ -319,7 +321,7 @@ function activityColor(intensity: TokenActivityCell["intensity"], inRange: boole
   return "rgba(0,122,255,.94)";
 }
 
-function formatActivityCount(value: number): string {
+function formatActivityCount(value: number, locale?: Intl.LocalesArgument): string {
   // 与数据总览统一：大数字走 compact（万/亿），小数字保持整数。
-  return formatCompactNumber(Math.max(0, value));
+  return formatCompactNumber(Math.max(0, value), locale);
 }

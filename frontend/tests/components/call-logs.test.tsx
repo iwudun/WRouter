@@ -5,7 +5,7 @@ import { waitFor } from "@testing-library/react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CallLogsView } from "@/pages/home/components/call-logs";
-import { AppI18nContext, appCopy } from "@/pages/home/shared/i18n";
+import { AppI18nContext, appCopy, TokenNumberLocaleContext } from "@/pages/home/shared/i18n";
 import { mockWindowWr } from "../helpers/mockWindowWr";
 import type { CallLogEntry, CallLogListFilter, CallLogPage } from "@/contracts/app";
 
@@ -16,6 +16,8 @@ const okEntry: CallLogEntry = {
   cacheReadTokens: 1205,
   cacheWriteTokens: 5,
   conversionChain: "OpenAI Compatible → OpenAI Responses",
+  costSource: "model",
+  costUsd: 0.001,
   createdAt: "2026-08-15T15:42:23Z",
   durationMs: 1200,
   endReason: "completed",
@@ -31,6 +33,7 @@ const okEntry: CallLogEntry = {
   path: "/v1/chat/completions",
   protocol: "openai",
   provider: "p1",
+  providerName: "Provider One",
   providerAttempts: ["p1"],
   reasoningTokens: 120,
   reasoningEffort: "high",
@@ -111,28 +114,35 @@ function mountView({
   filter = { page: 1, pageSize: 25, status: "all" } as CallLogListFilter,
   refreshLogs = () => {},
   updateFilter = () => {},
-  onOpenDetail = () => {}
+  onOpenDetail = () => {},
+  onOpenPricing = () => {},
+  tokenNumberLocale
 }: {
   page?: CallLogPage;
   filter?: CallLogListFilter;
   refreshLogs?: () => void | Promise<void>;
   updateFilter?: (patch: CallLogListFilter, resetPage?: boolean) => void;
   onOpenDetail?: (item: CallLogEntry) => void;
+  onOpenPricing?: (target: { providerId?: string; providerName?: string; model: string }) => void;
+  tokenNumberLocale?: Intl.LocalesArgument;
 } = {}) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   root.render(
     <AppI18nContext.Provider value={appCopy.zh}>
+      <TokenNumberLocaleContext.Provider value={tokenNumberLocale}>
       <CallLogsView
         error=""
         filter={filter}
         loading={false}
         onOpenDetail={onOpenDetail}
+        onOpenPricing={onOpenPricing}
         page={page}
         refreshLogs={refreshLogs}
         updateFilter={updateFilter}
       />
+      </TokenNumberLocaleContext.Provider>
     </AppI18nContext.Provider>
   );
   return container;
@@ -161,12 +171,16 @@ describe("CallLogsView", () => {
     vi.restoreAllMocks();
   });
 
-  it("列名按约定显示:缓存读/写、首字/总耗时、解码/输出速度单位小写", async () => {
+  it("列名按约定显示:用量合并、费用位于首字/总耗时左侧、速度单位小写", async () => {
     const container = await waitForRender(mountView());
     const text = container.textContent ?? "";
-    expect(text).toContain("缓存读/写");
+    expect(text).toContain("用量");
+    expect(text).toContain("缓存率");
+    expect(text).toContain("费用");
     expect(text).toContain("首字/总耗时");
-    expect(text).not.toContain("缓存读/缓存写");
+    expect(text).not.toContain("用量/缓存");
+    expect(text).not.toContain("缓存读/写");
+    expect(text).not.toContain("请求方式");
     expect(text).not.toContain("首字耗时/总耗时");
     // 2026-10-14:单位简写 tok/s 固定在表头,数据格只放数值。
     expect(text).toContain("(tok/s)");
@@ -179,7 +193,7 @@ describe("CallLogsView", () => {
     expect(text).not.toContain("TOKENS/S");
   });
 
-  it("渲染行数据：新列（请求方式/思考强度/合并输入输出/推理/命中率/首字总耗时）", async () => {
+  it("渲染行数据：模型列包含请求方式/思考强度，用量与费用列按约定显示", async () => {
     const container = await waitForRender(mountView());
     const text = container.textContent ?? "";
 
@@ -189,24 +203,100 @@ describe("CallLogsView", () => {
     expect(text).toContain("已完成");
     expect(text).toContain("失败");
     expect(text).not.toContain("401");
-    // 请求方式列:流式 pill / 非流式文本。
+    // 请求方式与思考强度徽章移到模型名下方。
     expect(text).toContain("流式");
     expect(text).toContain("非流式");
     // 思考强度徽章(high → 高)替代原模型列「流式」徽章。
     expect(text).toContain("高");
-    // 输入/输出合并列 + 推理列(>0 才显示)。
-    expect(text).toContain("4,816 / 2,661");
-    expect(text).toContain("120");
-    // 输入/输出(推理)合并列:推理 > 0 时带括号后缀。
-    expect(text).toContain("4,816 / 2,661 (120)");
-    // 缓存读/写列 + 缓存命中率列(非 Anthropic 只显示结果,两位小数)。
-    expect(text).toContain("1,205 / 5");
+    // 用量列第一行:输入与缓存读。
+    expect(text).toContain("输入 4,816");
+    expect(text).toContain("缓存读 1,205");
+    // 用量列第二行:输出、思考与缓存写。
+    expect(text).toContain("输出 2,661");
+    expect(text).toContain("思考 120");
+    expect(text).toContain("缓存写 5");
+    // 缓存率独立成列。
     expect(text).toContain("25.02%");
+    // 费用列位于首字/总耗时左侧。
+    expect(text).toContain("¥0.007200");
     // 首字/总耗时:137ms / 1.2s。
     expect(text).toContain("137ms / 1.2s");
     // Rejected rows are part of the audit trail.
     expect(text).toContain("m9");
     expect(text).toContain("req_bcf07fe7");
+  });
+
+  it("Token 单位可独立于中文界面切换为英文 K/M", async () => {
+    const container = await waitForRender(mountView({ tokenNumberLocale: "en-US" }));
+    const text = container.textContent ?? "";
+    expect(text).toContain("4.8K");
+    expect(text).toContain("1.2K");
+    expect(text).toContain("2.7K");
+    expect(text).not.toContain("4,816");
+  });
+
+  it("模型名称旁提供复制按钮，复制时不触发行展开", async () => {
+    const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const container = await waitForRender(mountView());
+    const row = findRowByText("req_e7a7cdce", container);
+    const copyButton = container.querySelector<HTMLButtonElement>('button[aria-label="复制模型名称"]');
+
+    expect(copyButton).toBeTruthy();
+    copyButton!.click();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("Provider One/m1"));
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+
+    if (clipboardDescriptor) Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("费用列区分有效金额、0 元、未定价和无数据", async () => {
+    const entries: CallLogEntry[] = [
+      { ...okEntry, id: 11, requestId: "req_priced", costSource: "model", costUsd: 0.001 },
+      { ...okEntry, id: 12, requestId: "req_free", costSource: "model", costUsd: 0 },
+      { ...okEntry, id: 13, requestId: "req_unpriced", costSource: "none", costUsd: undefined, costUnpriced: true },
+      { ...okEntry, id: 14, requestId: "req_missing", costSource: undefined, costUsd: undefined, costUnpriced: undefined }
+    ];
+    const container = await waitForRender(mountView({
+      page: { ...fullPage, items: entries }
+    }));
+    const costText = (requestId: string) => findRowByText(requestId, container).children[8]?.textContent?.trim();
+
+    expect(costText("req_priced")).toBe("¥0.007200");
+    expect(costText("req_free")).toBe("¥0.00");
+    expect(costText("req_unpriced")).toBe("未定价");
+    expect(costText("req_missing")).toBe("-");
+  });
+
+  it("未配置模型价格显示去定价入口，并携带供应商与模型", async () => {
+    const onOpenPricing = vi.fn();
+    const entry: CallLogEntry = {
+      ...okEntry,
+      id: 15,
+      requestId: "req_unpriced_detail",
+      costSource: "none",
+      costUsd: undefined,
+      costUnpriced: true
+    };
+    const container = await waitForRender(mountView({
+      page: { ...fullPage, items: [entry] },
+      onOpenPricing
+    }));
+    findRowByText("req_unpriced_detail", container).click();
+    await waitFor(() => {
+      expect(container.querySelector(".network-detail")?.textContent).toContain("未配置模型价格");
+    });
+    const button = Array.from(container.querySelectorAll<HTMLButtonElement>(".network-detail button"))
+      .find((element) => element.textContent?.includes("去定价"));
+    expect(button).toBeTruthy();
+    button!.click();
+    expect(onOpenPricing).toHaveBeenCalledWith({
+      providerId: "p1",
+      providerName: "Provider One",
+      model: "m1"
+    });
   });
 
   it("Anthropic 行缓存命中率展示计算式(缓存读 ÷ 三段和),其余协议只显示结果", async () => {
@@ -233,11 +323,14 @@ describe("CallLogsView", () => {
     expect(text).not.toContain("÷");
     const rateCell = Array.from(container.querySelectorAll(".network-log-row div"))
       .find((el) => (el.getAttribute("title") ?? "").includes("缓存命中率"));
-    expect(rateCell?.getAttribute("title")).toBe("缓存命中率 = 32,000 ÷ (21,000 + 32,000 + 8,192) = 52.29%");
-    // 缓存读/写列。
-    expect(text).toContain("3.2万 / 8,192");
-    // 输入/输出(推理)列。
-    expect(text).toContain("2.1万 / 4,400 (2,600)");
+    expect(rateCell?.getAttribute("title")).toContain("缓存命中率 = 32,000 ÷ (21,000 + 32,000 + 8,192) = 52.29%");
+    // 用量列第一行:输入与缓存读。
+    expect(text).toContain("输入 2.1万");
+    expect(text).toContain("缓存读 3.2万");
+    // 用量列第二行:输出、思考与缓存写。
+    expect(text).toContain("输出 4,400");
+    expect(text).toContain("思考 2,600");
+    expect(text).toContain("缓存写 8,192");
   });
 
   it("耗时 ≥1min 显示「分+秒」形式,详情面板 Token 用量显示精确数", async () => {
@@ -268,7 +361,9 @@ describe("CallLogsView", () => {
     // 详情面板 Token 用量为精确数(千分位分组);条目行仍是约数(12.3万)。
     expect(text).toContain("输入123,456");
     expect(text).toContain("总计132,580");
-    expect(text).toContain("12.3万 / 7,890");
+    expect(text).toContain("输入 12.3万");
+    expect(text).toContain("输出 7,890");
+    expect(text).toContain("思考 1,234");
     expect(container.querySelector(".network-detail > .grid")?.className).toContain("2xl:grid-cols-4");
     expect(container.querySelectorAll(".network-detail > .grid > section")).toHaveLength(4);
   });
@@ -319,6 +414,10 @@ describe("CallLogsView", () => {
     await waitFor(() => {
       expect(container.textContent ?? "").toContain("处理中");
     });
+    // 缓存读为 0 显示占位；缓存写为 0 时整段省略。
+    expect(container.textContent ?? "").toContain("缓存读 -");
+    expect(container.textContent ?? "").not.toContain("缓存写 -");
+    expect(container.textContent ?? "").not.toContain("缓存 0 / -");
     const row = findRowByText("req_e7a7cdce");
     row.click();
     // 2026-10-17:尝试表常驻 —— 在途行渲染 #1 活动行(处理中,无详情按钮);
@@ -351,7 +450,7 @@ describe("CallLogsView", () => {
     const durationText = () => {
       const row = Array.from(container.querySelectorAll(".network-log-row"))
         .find((element) => element.textContent?.includes("req_e7a7cdce"));
-      return row?.children[10]?.textContent ?? "";
+      return row?.children[9]?.textContent ?? "";
     };
     const before = durationText();
     expect(before).toMatch(/^800ms \/ 4\.\ds$/);
@@ -380,7 +479,7 @@ describe("CallLogsView", () => {
     const durationText = () => {
       const row = Array.from(container.querySelectorAll(".network-log-row"))
         .find((element) => element.textContent?.includes("req_e7a7cdce"));
-      return row?.children[10]?.textContent ?? "";
+      return row?.children[9]?.textContent ?? "";
     };
     expect(durationText()).toMatch(/^800ms \/ 3\.0s$/);
     await new Promise((resolve) => setTimeout(resolve, 1_300));
@@ -434,10 +533,15 @@ describe("CallLogsView", () => {
       expect(text).toContain("结束原因");
       expect(text).toContain("completed");
       expect(text).toContain("p1/m1");
+      expect(text).toContain("Provider One");
       expect(text).toContain("7,487");
       // Migrated cost/thinking/retry displays (method/path bar removed).
       expect(text).toContain("成本");
       expect(text).toContain("思考");
+      expect(text).not.toContain("Thinking");
+      const detail = container.querySelector(".network-detail");
+      expect(detail?.querySelector('button[aria-label="复制请求 ID"]')).toBeTruthy();
+      expect(detail?.querySelector('button[aria-label="复制模型名称"]')).toBeTruthy();
       // 2026-09-26:请求信息补充思考强度(原始枚举词)。
       expect(text).toContain("思考强度");
       expect(text).toContain("high");

@@ -19,6 +19,7 @@ export const appCopy: Record<ResolvedLanguage, AppCopy> = {
 };
 
 export const AppI18nContext = createContext<AppCopy>(appCopy.en);
+export const TokenNumberLocaleContext = createContext<Intl.LocalesArgument | undefined>(undefined);
 
 export function useAppText() {
   const copy = useContext(AppI18nContext);
@@ -28,6 +29,12 @@ export function useAppText() {
 export function useAppNumberLocale(): Intl.LocalesArgument {
   const copy = useContext(AppI18nContext);
   return copy === appCopy.zh ? "zh-CN" : "en-US";
+}
+
+export function useTokenNumberLocale(): Intl.LocalesArgument {
+  const override = useContext(TokenNumberLocaleContext);
+  const copy = useContext(AppI18nContext);
+  return override ?? (copy === appCopy.zh ? "zh-CN" : "en-US");
 }
 
 export function useAppErrorText() {

@@ -1851,6 +1851,7 @@ fn call_log_entry(
         ("baseModel", Value::String(base_model)),
         ("requestedModel", opt_text("requested_model")),
         ("provider", opt_text("provider")),
+        ("providerName", opt_text("providerName")),
         // 20260906_01 §4.7:本次请求实际走的出口(direct / system /
         // preset:<name>@<host:port>);凭据已在写入侧掩掉,历史行为 null。
         ("proxy", opt_text("proxy")),

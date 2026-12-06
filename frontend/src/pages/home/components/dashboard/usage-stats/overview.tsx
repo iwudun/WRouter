@@ -5,7 +5,7 @@ import { LayoutDashboard } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
   formatCompactNumber, formatPercent,
-  UsageStatsRange, UsageStatsSnapshot, useAppText
+  UsageStatsRange, UsageStatsSnapshot, useAppNumberLocale, useAppText, useTokenNumberLocale
 } from "../../../shared/index";
 import { useCostFormatter } from "../../../shared/cost-display";
 import { USAGE_PANEL_HEIGHT_PX } from "./ranking-card";
@@ -79,6 +79,8 @@ export function DataOverviewSection({
   stats: UsageStatsSnapshot;
 }) {
   const t = useAppText();
+  const numberLocale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
   const { format } = useCostFormatter();
   const totals = stats.totals;
   const cachePercent = Math.min(100, Math.max(0, totals.cacheRatio * 100));
@@ -103,25 +105,25 @@ export function DataOverviewSection({
       <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2">
         <OverviewStatBlock
           label={t("Tokens")}
-          sub={`${t("Input")} ${formatCompactNumber(totals.inputTokens)} · ${t("Output")} ${formatCompactNumber(totals.outputTokens)} · ${t("缓存读")} ${formatCompactNumber(totals.cacheTokens)} · ${t("缓存写")} ${formatCompactNumber(totals.cacheWriteTokens)}`}
-          value={formatCompactNumber(totals.totalTokens)}
+          sub={`${t("Input")} ${formatCompactNumber(totals.inputTokens, tokenNumberLocale)} · ${t("Output")} ${formatCompactNumber(totals.outputTokens, tokenNumberLocale)} · ${t("缓存读")} ${formatCompactNumber(totals.cacheTokens, tokenNumberLocale)} · ${t("缓存写")} ${formatCompactNumber(totals.cacheWriteTokens, tokenNumberLocale)}`}
+          value={formatCompactNumber(totals.totalTokens, tokenNumberLocale)}
         />
         <OverviewStatBlock
           label={t("Requests")}
           sub={(
             <>
               <span className={totals.errorCount > 0 ? "text-destructive" : undefined}>
-                {formatCompactNumber(totals.errorCount)} {t("Failed")}
+                {formatCompactNumber(totals.errorCount, numberLocale)} {t("Failed")}
               </span>
               {" · "}
               {t("Success rate")} {formatPercent(totals.successRate)}
             </>
           )}
-          value={formatCompactNumber(totals.requestCount)}
+          value={formatCompactNumber(totals.requestCount, numberLocale)}
         />
         <OverviewStatBlock
           label={t("Cost metric")}
-          sub={`${t("Priced")} ${formatCompactNumber(pricedRequests)} · ${t("Unpriced")} ${formatCompactNumber(unpricedRequests)}`}
+          sub={`${t("Priced")} ${formatCompactNumber(pricedRequests, numberLocale)} · ${t("Unpriced")} ${formatCompactNumber(unpricedRequests, numberLocale)}`}
           title={t("Total cost")}
           value={format(totals.costUsd)}
         />

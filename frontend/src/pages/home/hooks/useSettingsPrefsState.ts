@@ -3,20 +3,21 @@
 import { type Dispatch, type SetStateAction, useState } from "react";
 import {
   AppConfig, AppLanguagePreference, normalizeLanguagePreference, normalizeObservabilityConfig,
-  normalizeProxyConfig, normalizeThemePreference,
-  persistLanguagePreference, ResolvedLanguage, ResolvedTheme, SettingsPageId,
+  normalizeProxyConfig, normalizeThemePreference, normalizeNumberUnitPreference, NumberUnitPreference,
+  persistLanguagePreference, persistNumberUnitPreference, ResolvedLanguage, ResolvedTheme, SettingsPageId,
 } from "../shared/index";
 
 export type SettingsPrefsStateOptions = {
   draftConfig: AppConfig;
   updateConfig: (mutator: (config: AppConfig) => AppConfig) => void;
   setLanguagePreference: Dispatch<SetStateAction<AppLanguagePreference>>;
+  setNumberUnitPreference: Dispatch<SetStateAction<NumberUnitPreference>>;
   setSystemLanguage: Dispatch<SetStateAction<ResolvedLanguage>>;
   setSystemTheme: Dispatch<SetStateAction<ResolvedTheme>>;
 };
 
 export function useSettingsPrefsState({
-  draftConfig, updateConfig, setLanguagePreference, setSystemLanguage, setSystemTheme
+  draftConfig, updateConfig, setLanguagePreference, setNumberUnitPreference, setSystemLanguage, setSystemTheme
 }: SettingsPrefsStateOptions) {
   // 2026-09-10:设置视图化后不再有弹窗开关,只保留「初始分区」——深链
   // (供应商页「去设置代理」/启动错误横幅)先设分区,再由 App 切到 settings 视图。
@@ -76,6 +77,12 @@ export function useSettingsPrefsState({
     persistLanguagePreference(language);
   }
 
+  function changeNumberUnitPreference(value: string) {
+    const preference = normalizeNumberUnitPreference(value);
+    setNumberUnitPreference(preference);
+    persistNumberUnitPreference(preference);
+  }
+
   return {
     settingsInitialPage,
     changeThemePreference,
@@ -83,6 +90,7 @@ export function useSettingsPrefsState({
     changeObservabilityConfig,
     changeProxyConfig,
     openSettingsPage,
-    changeLanguagePreference
+    changeLanguagePreference,
+    changeNumberUnitPreference
   };
 }

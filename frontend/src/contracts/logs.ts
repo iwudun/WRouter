@@ -276,6 +276,8 @@ export type CallLogEntry = {
   path: string;
   protocol: string;
   provider?: string;
+  /** 请求时刻冻结的供应商显示名;旧行可能缺失,回退 provider id。 */
+  providerName?: string;
   /** 20260906_01 §4.7:本次请求实际走的出口(`direct` / `system` /
    *  `preset:<名称>@<host:port>`;凭据已在写入侧掩掉)。历史行无此键。 */
   proxy?: string;

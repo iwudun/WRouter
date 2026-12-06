@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ArrowUp, ChevronDown, ChevronsDownUp, ChevronsUpDown, FileText, ListTree, Search, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { copyTextToClipboard, formatCompactNumber, useAppNumberLocale, useAppText } from "../../shared";
+import { copyTextToClipboard, formatCompactNumber, useAppNumberLocale, useAppText, useTokenNumberLocale } from "../../shared";
 import type { ConversationMessage, ParsedToolCall, PreviewParams, PreviewTool, RequestBodyPreview } from "../../shared/request-body-preview";
 
 /** 会话查看器的筛选/开关设置(2026-10-17 从组件内 state 提升为受控):
@@ -41,6 +41,7 @@ export function ConversationViewer({ onSettingsChange, preview, settings }: {
 }) {
   const t = useAppText();
   const numberLocale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
   const messages = preview.messages ?? [];
   const tools = preview.tools ?? [];
   const [rawOpenIndex, setRawOpenIndex] = useState<number | null>(null);
@@ -140,11 +141,11 @@ export function ConversationViewer({ onSettingsChange, preview, settings }: {
         <Stat label={t("消息")} value={formatCompactNumber(messages.length, numberLocale)} />
         <Stat jumpId="conv-tools" label={t("工具声明")} onJump={jumpToId(jumpTo)} value={formatCompactNumber(tools.length, numberLocale)} />
         <Stat label={t("工具调用")} value={formatCompactNumber(totalToolCalls, numberLocale)} />
-        <Stat label="max_tokens" value={params.maxTokens != null ? formatCompactNumber(params.maxTokens, numberLocale) : "—"} />
+        <Stat label="max_tokens" value={params.maxTokens != null ? formatCompactNumber(params.maxTokens, tokenNumberLocale) : "—"} />
         <Stat label="stream" value={params.stream != null ? String(params.stream) : "—"} />
         <Stat label="tool_choice" value={params.toolChoice === undefined ? "—" : typeof params.toolChoice === "string" ? params.toolChoice : JSON.stringify(params.toolChoice)} />
         <Stat label={t("字符数")} value={formatCompactNumber(totalChars, numberLocale)} />
-        <Stat label="≈Tokens" value={formatCompactNumber(Math.round(totalChars / 3.5), numberLocale)} />
+        <Stat label="≈Tokens" value={formatCompactNumber(Math.round(totalChars / 3.5), tokenNumberLocale)} />
         <Stat label={t("角色分布")} value={<span className="flex flex-wrap gap-1">{roleCounts.map(([role, count]) => <span className={cnRolePill(role)} key={role}>{role} {count}</span>)}</span>} />
       </div>
 

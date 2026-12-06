@@ -27,17 +27,13 @@ import { cn } from "@/lib/utils";
 import {
   callLogPageSizeOptions, callLogStatusChips, copyTextToClipboard,
   credentialSelectOptions, formatCompactNumber, formatDuration, formatExactNumber, formatLogDateTime,
-  logSelectOptions, RefreshButton, translateOptions, useAppNumberLocale, useAppText
+  logSelectOptions, RefreshButton, translateOptions, useAppNumberLocale, useAppText, useTokenNumberLocale, type ProviderPricingTarget
 } from "../shared/index";
 import { CostBreakdownRows, useCostFormatter } from "../shared/cost-display";
 
-// 调用日志列按内容设置最小宽度；小视口下由列表容器横向滚动承载全部字段。
-// (请求方式 / 密钥 / 状态 / 输入输出推理 / 缓存读写 / 命中率 / 耗时)。
-// 表头/单元格宽度按「字数 × ~13px + 16 padding」反推 min,避免截断。
-// 调用日志列按内容设置最小宽度；小视口下由列表容器横向滚动承载全部字段。
-// (请求方式+思考 / 密钥 / 状态 / 输入输出思考 / 缓存读写 / 命中率 / 耗时)。
-// 列 min 由 DOM cell.scrollWidth 实测反推,避免内容截断。
-const CALL_LOG_GRID = "grid-cols-[24px_minmax(166px,1fr)_minmax(92px,0.6fr)_minmax(126px,0.5fr)_minmax(164px,1.1fr)_minmax(84px,0.55fr)_minmax(80px,0.5fr)_minmax(176px,0.9fr)_minmax(116px,0.7fr)_minmax(84px,0.5fr)_minmax(122px,0.7fr)_minmax(112px,0.65fr)]";
+// 调用日志列按内容设置最小宽度；用量与缓存率分列展示，用量列内部分两行，
+// 模型与请求方式合并为一列，费用放在首字/总耗时左侧。小视口下由列表容器横向滚动承载全部字段。
+const CALL_LOG_GRID = "grid-cols-[24px_minmax(166px,1fr)_minmax(92px,0.6fr)_minmax(230px,1.4fr)_minmax(84px,0.55fr)_minmax(80px,0.5fr)_minmax(220px,1.2fr)_minmax(84px,0.5fr)_minmax(96px,0.55fr)_minmax(122px,0.7fr)_minmax(112px,0.65fr)]";
 
 // 展开区「请求尝试」表的列模板(行/头共用,改列必须只改这里)。
 // 2026-10-17:错误信息移到倒数第二;短值列(序号/类型/结果/耗时/等待)
@@ -45,7 +41,7 @@ const CALL_LOG_GRID = "grid-cols-[24px_minmax(166px,1fr)_minmax(92px,0.6fr)_minm
 // 6 字表头需 ≥100px 才不折行。
 const ATTEMPT_GRID_COLS =
   "grid-cols-[56px_88px_minmax(96px,0.7fr)_92px_92px_104px_minmax(220px,2.4fr)_132px]";
-const CALL_LOG_MIN_WIDTH = 1347;
+const CALL_LOG_MIN_WIDTH = 1310;
 const SEARCH_DEBOUNCE_MS = 300;
 
 // 思考强度徽章的已知归一枚举词(直接作为 i18n key:low→低 等);
@@ -120,6 +116,7 @@ export function CallLogsView({
   filter,
   loading,
   onOpenDetail,
+  onOpenPricing,
   page,
   refreshLogs,
   updateFilter
@@ -128,11 +125,13 @@ export function CallLogsView({
   filter: CallLogListFilter;
   loading: boolean;
   onOpenDetail: (item: CallLogEntry) => void;
+  onOpenPricing: (target: ProviderPricingTarget) => void;
   page: CallLogPage;
   refreshLogs: () => void | Promise<void>;
   updateFilter: (patch: CallLogListFilter, resetPage?: boolean) => void;
 }) {
   const t = useAppText();
+  const numberLocale = useAppNumberLocale();
   const [expandedId, setExpandedId] = useState<number>();
   const [searchText, setSearchText] = useState(filter.query ?? "");
   const firstItem = page.total === 0 ? 0 : (page.page - 1) * page.pageSize + 1;
@@ -198,7 +197,7 @@ export function CallLogsView({
                 >
                   {t(chip.label)}
                   <span className="network-count rounded-full px-1.5 py-px text-micro font-bold">
-                    {formatCompactNumber(page.statusCounts[chip.value] ?? 0)}
+                    {formatCompactNumber(page.statusCounts[chip.value] ?? 0, numberLocale)}
                   </span>
                 </Button>
               );
@@ -236,13 +235,12 @@ export function CallLogsView({
                     <CallLogHeaderCell label="" />
                     <CallLogHeaderCell label={t("时间")} />
                     <CallLogHeaderCell label={t("请求 ID")} />
-                    <CallLogHeaderCell label={t("请求方式")} />
                     <CallLogHeaderCell label={t("模型")} />
                     <CallLogHeaderCell label={t("密钥")} />
                     <CallLogHeaderCell label={t("状态")} />
-                    <CallLogHeaderCell label={t("输入/输出(思考)")} />
-                    <CallLogHeaderCell label={t("缓存读/写")} />
-                    <CallLogHeaderCell label={t("缓存命中率")} />
+                    <CallLogHeaderCell label={t("用量")} />
+                    <CallLogHeaderCell label={t("缓存率")} />
+                    <CallLogHeaderCell label={t("Cost metric")} />
                     <CallLogHeaderCell label={t("首字/总耗时")} />
                     <CallLogHeaderCell label={t("解码/输出速度")} unit="tok/s" />
                   </div>
@@ -261,6 +259,7 @@ export function CallLogsView({
                         item={item}
                         key={item.id}
                         onOpenDetail={onOpenDetail}
+                        onOpenPricing={onOpenPricing}
                         onToggle={toggleExpanded}
                       />
                     ))}
@@ -335,15 +334,19 @@ const CallLogRow = memo(function CallLogRow({
   expanded,
   item,
   onOpenDetail,
+  onOpenPricing,
   onToggle
 }: {
   expanded: boolean;
   item: CallLogEntry;
   onOpenDetail: (item: CallLogEntry) => void;
+  onOpenPricing: (target: ProviderPricingTarget) => void;
   onToggle: (id: number) => void;
 }) {
   const t = useAppText();
   const numberLocale = useAppNumberLocale();
+  const tokenNumberLocale = useTokenNumberLocale();
+  const { format } = useCostFormatter();
   const createdAt = useMemo(() => formatLogDateTime(item.createdAt), [item.createdAt]);
   const hitRate = cacheHitRate(item);
   // 单元格只显示百分比(两位小数);计算过程(Anthropic 为三段式)放 tooltip,
@@ -354,6 +357,10 @@ const CallLogRow = memo(function CallLogRow({
       ? `${t("缓存命中率")} = ${formatExactNumber(hitRate.numerator, numberLocale)} ÷ (${formatExactNumber(item.inputTokens, numberLocale)} + ${formatExactNumber(hitRate.numerator, numberLocale)} + ${formatExactNumber(item.cacheWriteTokens, numberLocale)}) = ${hitRate.percent.toFixed(2)}%`
       : `${t("缓存命中率")} = ${formatExactNumber(hitRate.numerator, numberLocale)} ÷ ${formatExactNumber(hitRate.denominator, numberLocale)} = ${hitRate.percent.toFixed(2)}%`
     : undefined;
+  const cacheReadText = item.cacheReadTokens > 0 ? formatCompactNumber(item.cacheReadTokens, tokenNumberLocale) : "-";
+  const cacheWriteText = item.cacheWriteTokens > 0 ? formatCompactNumber(item.cacheWriteTokens, tokenNumberLocale) : "-";
+  const usageFirstTitle = `${t("输入")}: ${formatCompactNumber(item.inputTokens, tokenNumberLocale)} · ${t("缓存读")}: ${formatCompactNumber(item.cacheReadTokens, tokenNumberLocale)}`;
+  const usageSecondTitle = `${t("输出")}: ${formatCompactNumber(item.outputTokens, tokenNumberLocale)}${item.reasoningTokens > 0 ? ` · ${t("Thinking")}: ${formatCompactNumber(item.reasoningTokens, tokenNumberLocale)}` : ""} · ${t("缓存写")}: ${formatCompactNumber(item.cacheWriteTokens, tokenNumberLocale)}`;
   const inFlight = item.status === "pending" || item.status === "processing";
   // 在途行总耗时的本地插值:查询快照冻结在取数瞬间,前端按登记时刻续走;
   // 20261108_01 §4.1:观察到答案完成(answerEndMs)即冻结,不再等落库。
@@ -371,7 +378,7 @@ const CallLogRow = memo(function CallLogRow({
       <button
         aria-expanded={expanded}
         className={cn(
-          "network-log-row grid h-[42px] w-full items-center border-0 px-0 text-left outline-none transition-colors hover:bg-muted/35",
+          "network-log-row grid h-[56px] w-full items-center border-0 px-0 text-left outline-none transition-colors hover:bg-muted/35",
           CALL_LOG_GRID,
           expanded && "network-row-selected"
         )}
@@ -388,39 +395,42 @@ const CallLogRow = memo(function CallLogRow({
           <span className="network-row-secondary truncate font-mono text-data font-medium" title={item.requestId}>
             {item.requestId}
           </span>
-          <RequestIdCopyButton requestId={item.requestId} />
+          <CallLogCopyButton label={t("Copy request ID")} value={item.requestId} />
         </div>
-        <div className="flex min-w-0 items-center justify-center gap-1.5 px-2">
-          {item.isStream ? (
-            <span
-              className="network-state-pill-active-soft shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-semibold"
-              title={t("Streaming")}
-            >
-              {t("Streaming")}
-            </span>
-          ) : (
-            <span
-              className="network-service-muted shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-semibold"
-              title={t("Non-streaming")}
-            >
-              {t("Non-streaming")}
-            </span>
-          )}
-          {/* 思考强度徽章(与流式/非流式同列;品牌琥珀色区分蓝/灰方式徽章)。 */}
-          {item.reasoningEffort ? (
-            <span
-              className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-primary/10 px-1.5 py-0.5 text-caption font-bold text-primary"
-              title={`${t("Reasoning effort")}: ${item.reasoningEffort}`}
-            >
-              <Brain aria-hidden className="h-3 w-3" />
-              {REASONING_EFFORT_LEVELS.has(item.reasoningEffort)
-                ? t(item.reasoningEffort)
-                : item.reasoningEffort}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex min-w-0 items-center justify-center px-2">
-          <span className="truncate text-data font-semibold" title={item.modelLabel}>{item.modelLabel}</span>
+        <div className="flex min-w-0 flex-col items-center justify-center gap-1 px-2">
+          <div className="flex w-full min-w-0 items-center justify-center gap-1">
+            <span className="truncate text-body font-normal" title={item.modelLabel}>{item.modelLabel}</span>
+            <CallLogCopyButton label={t("Copy model name")} value={item.modelLabel} />
+          </div>
+          <div className="flex min-w-0 items-center justify-center gap-1.5">
+            {item.isStream ? (
+              <span
+                className="network-state-pill-active-soft shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-semibold"
+                title={t("Streaming")}
+              >
+                {t("Streaming")}
+              </span>
+            ) : (
+              <span
+                className="network-service-muted shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-semibold"
+                title={t("Non-streaming")}
+              >
+                {t("Non-streaming")}
+              </span>
+            )}
+            {/* 思考强度徽章与流式/非流式徽章一起放在模型名下方。 */}
+            {item.reasoningEffort ? (
+              <span
+                className="flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-primary/10 px-1.5 py-0.5 text-caption font-bold text-primary"
+                title={`${t("Reasoning effort")}: ${item.reasoningEffort}`}
+              >
+                <Brain aria-hidden className="h-3 w-3" />
+                {REASONING_EFFORT_LEVELS.has(item.reasoningEffort)
+                  ? t(item.reasoningEffort)
+                  : item.reasoningEffort}
+              </span>
+            ) : null}
+          </div>
         </div>
         <div className="network-row-secondary truncate px-2 text-center text-data font-medium" title={item.apiKeyName ?? undefined}>
           {item.apiKeyName || "-"}
@@ -428,24 +438,43 @@ const CallLogRow = memo(function CallLogRow({
         <div className="flex min-w-0 items-center justify-center px-2">
           <CallLogStatusPill inFlight={inFlight} item={item} />
         </div>
-        <div
-          className="network-row-secondary truncate px-2 text-center font-mono text-data font-medium tabular-nums"
-          title={`${t("输入")}: ${formatCompactNumber(item.inputTokens, numberLocale)} · ${t("输出")}: ${formatCompactNumber(item.outputTokens, numberLocale)}${item.reasoningTokens > 0 ? ` · ${t("Thinking")}: ${formatCompactNumber(item.reasoningTokens, numberLocale)}` : ""}`}
-        >
-          {formatCompactNumber(item.inputTokens, numberLocale)} / {formatCompactNumber(item.outputTokens, numberLocale)}
-          {item.reasoningTokens > 0 ? ` (${formatCompactNumber(item.reasoningTokens, numberLocale)})` : ""}
-        </div>
-        <div
-          className="network-row-secondary truncate px-2 text-center font-mono text-data font-medium tabular-nums"
-          title={`${t("缓存读")}: ${formatCompactNumber(item.cacheReadTokens, numberLocale)} · ${t("缓存写")}: ${formatCompactNumber(item.cacheWriteTokens, numberLocale)}`}
-        >
-          {formatCompactNumber(item.cacheReadTokens, numberLocale)} / {item.cacheWriteTokens > 0 ? formatCompactNumber(item.cacheWriteTokens, numberLocale) : "-"}
+        <div className="network-row-secondary flex min-w-0 flex-col items-center justify-center gap-1 px-2 text-center font-mono text-body font-medium tabular-nums">
+          <div className="w-full truncate whitespace-nowrap" title={usageFirstTitle}>
+            <span className="font-sans text-muted-foreground">{t("输入")}</span> {formatCompactNumber(item.inputTokens, tokenNumberLocale)}
+            <span className="px-1.5 text-muted-foreground/40">·</span>
+            <span className="font-sans text-muted-foreground">{t("缓存读")}</span> {cacheReadText}
+          </div>
+          <div className="w-full truncate whitespace-nowrap" title={usageSecondTitle}>
+            <span className="font-sans text-muted-foreground">{t("输出")}</span> {formatCompactNumber(item.outputTokens, tokenNumberLocale)}
+            {item.reasoningTokens > 0 ? (
+              <>
+                <span className="px-1.5 text-muted-foreground/40">·</span>
+                <span className="font-sans text-muted-foreground">{t("思考")}</span> {formatCompactNumber(item.reasoningTokens, tokenNumberLocale)}
+              </>
+            ) : null}
+            {item.cacheWriteTokens > 0 ? (
+              <>
+                <span className="px-1.5 text-muted-foreground/40">·</span>
+                <span className="font-sans text-muted-foreground">{t("缓存写")}</span> {cacheWriteText}
+              </>
+            ) : null}
+          </div>
         </div>
         <div
           className="network-row-secondary truncate px-2 text-center font-mono text-data font-medium tabular-nums"
           title={hitRateTitle}
         >
           {hitRateCell}
+        </div>
+        <div
+          className="network-row-secondary truncate px-2 text-center font-mono text-data font-medium tabular-nums"
+          title={t("Cost metric")}
+        >
+          {item.costUnpriced
+            ? t("Unpriced")
+            : item.costUsd != null
+              ? format(item.costUsd)
+              : "-"}
         </div>
         <div
           className="network-row-secondary truncate px-2 text-center font-mono text-data font-medium tabular-nums"
@@ -464,7 +493,7 @@ const CallLogRow = memo(function CallLogRow({
           {outputTps != null ? Math.round(outputTps) : "-"}
         </div>
       </button>
-      {expanded ? <CallLogExpandedDetails item={item} onOpenDetail={onOpenDetail} /> : null}
+      {expanded ? <CallLogExpandedDetails item={item} onOpenDetail={onOpenDetail} onOpenPricing={onOpenPricing} /> : null}
     </div>
   );
 });
@@ -498,33 +527,32 @@ function CallLogStatusPill({ inFlight, item }: { inFlight: boolean; item: CallLo
     ? `HTTP ${item.statusCode}${item.endReason ? ` · ${item.endReason}` : ""}`
     : (item.endReason ?? undefined);
   return (
-    <span className={cn("shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-data font-semibold", tone)} title={title}>
+    <span className={cn("shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-data font-normal", tone)} title={title}>
       {t(STATUS_LABEL_KEYS[status])}
     </span>
   );
 }
 
-function RequestIdCopyButton({ requestId }: { requestId: string }) {
-  const t = useAppText();
+function CallLogCopyButton({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = useCallback(() => {
-    void copyTextToClipboard(requestId).then(() => {
+    void copyTextToClipboard(value).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1300);
     });
-  }, [requestId]);
+  }, [value]);
 
   return (
     <Button
-      aria-label={t("Copy request ID")}
+      aria-label={label}
       className="h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground"
       onClick={(event) => {
         event.stopPropagation();
         copy();
       }}
       size="iconSm"
-      title={t("Copy request ID")}
+      title={label}
       type="button"
       variant="ghost"
     >
@@ -533,7 +561,7 @@ function RequestIdCopyButton({ requestId }: { requestId: string }) {
   );
 }
 
-function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; onOpenDetail: (item: CallLogEntry) => void }) {
+function CallLogExpandedDetails({ item, onOpenDetail, onOpenPricing }: { item: CallLogEntry; onOpenDetail: (item: CallLogEntry) => void; onOpenPricing: (target: ProviderPricingTarget) => void }) {
   // 20261126_01 §7.3:金额一律经展示币种格式化(设置页 cost 块投影)。
   const { format } = useCostFormatter();
   const t = useAppText();
@@ -584,11 +612,11 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
         <section className="min-w-0">
           <CallLogSectionTitle icon={Info} label={t("请求与路由")} />
           <dl className="mt-2 divide-y divide-border/50">
-            <CallLogTokenRow label={t("请求 ID")} mono value={item.requestId} />
+            <CallLogTokenRow copyLabel={t("Copy request ID")} copyValue={item.requestId} label={t("请求 ID")} mono value={item.requestId} />
             <CallLogTokenRow label={t("请求端点")} mono value={item.endpointPath || item.path || "-"} />
-            <CallLogTokenRow label={t("请求模型")} mono value={modelChain} />
+            <CallLogTokenRow copyLabel={t("Copy model name")} copyValue={modelChain} label={t("请求模型")} mono value={modelChain} />
             <CallLogTokenRow label={t("转换链路")} mono value={item.conversionChain || "-"} />
-            <CallLogTokenRow label={t("供应商")} value={item.provider || t("未路由")} />
+            <CallLogTokenRow label={t("供应商")} title={item.provider} value={item.providerName || item.provider || t("未路由")} />
             <CallLogTokenRow label={t("密钥")} value={item.apiKeyName || "-"} />
             {item.proxy ? <CallLogTokenRow label={t("代理出口")} mono value={item.proxy} /> : null}
           </dl>
@@ -598,8 +626,8 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
           <dl className="mt-2 divide-y divide-border/50">
             <CallLogTokenRow label={t("请求耗时")} value={formatDuration(item.durationMs)} />
             <CallLogTokenRow label={t("首字时间")} value={item.firstByteMs != null ? formatDuration(item.firstByteMs) : "-"} />
-            <CallLogTokenRow label={t("解码速度")} title={t("可见 Token ÷ 解码窗口实测时长；隐藏思考行剔除思考 Token 并用答案流时长。仅成功流式行；批量投递与短样本（<100ms 或 <1s 且长等待）作废。")} value={decodeTps != null ? `${Math.round(decodeTps)}tok/s` : "-"} />
-            <CallLogTokenRow label={t("输出速度")} title={t("全部上报输出 Token ÷ 请求总耗时；含首字、思考等待、排队与代理。仅成功行。")} value={outputTps != null ? `${Math.round(outputTps)}tok/s` : "-"} />
+            <CallLogTokenRow label={t("解码速度")} title={t("可见 Token ÷ 解码窗口实测时长；隐藏思考行剔除思考 Token 并用答案流时长。仅成功流式行；批量投递与短样本（<100ms 或 <1s 且长等待）作废。")} value={decodeTps != null ? `${Math.round(decodeTps)} tok/s` : "-"} />
+            <CallLogTokenRow label={t("输出速度")} title={t("全部上报输出 Token ÷ 请求总耗时；含首字、思考等待、排队与代理。仅成功行。")} value={outputTps != null ? `${Math.round(outputTps)} tok/s` : "-"} />
           </dl>
         </section>
         <section className="min-w-0 border-t border-border/60 pt-4 2xl:border-l 2xl:border-t-0 2xl:pl-5 2xl:pt-0">
@@ -607,27 +635,42 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
           {/* 详情面板用精确数(千分位分组);条目行仍为约数,避免单元格放不下。 */}
           <dl className="mt-2 divide-y divide-border/50">
             <CallLogTokenRow label={t("输入")} value={formatExactNumber(item.inputTokens, numberLocale)} />
-            <CallLogTokenRow label={t("缓存读")} value={formatExactNumber(item.cacheReadTokens, numberLocale)} />
-            <CallLogTokenRow label={t("缓存写")} value={formatExactNumber(item.cacheWriteTokens, numberLocale)} />
+            <CallLogTokenRow indent label={t("缓存读")} value={formatExactNumber(item.cacheReadTokens, numberLocale)} />
+            <CallLogTokenRow indent label={t("缓存写")} value={formatExactNumber(item.cacheWriteTokens, numberLocale)} />
             <CallLogTokenRow label={t("输出")} value={formatExactNumber(item.outputTokens, numberLocale)} />
-            <CallLogTokenRow label={t("Thinking")} value={formatExactNumber(item.reasoningTokens, numberLocale)} />
+            <CallLogTokenRow indent label={t("思考")} value={formatExactNumber(item.reasoningTokens, numberLocale)} />
             <CallLogTokenRow emphasized label={t("总计")} value={formatExactNumber(item.totalTokens, numberLocale)} />
           </dl>
         </section>
         <section className="min-w-0 border-t border-border/60 pt-4 2xl:border-l 2xl:border-t-0 2xl:pl-5 2xl:pt-0">
           <CallLogSectionTitle icon={Info} label={t("费用与结果")} />
           <dl className="mt-2 divide-y divide-border/50">
-            {/* 20261126_01 §7.3 三档:未定价 / 金额 / -(无用量、旧行)。 */}
-            <CallLogTokenRow
-              label={t("成本")}
-              value={
-                item.costUnpriced
-                  ? t("Unpriced")
-                  : item.costUsd != null
-                    ? format(item.costUsd)
-                    : "-"
-              }
-            />
+            {/* 20261126_01 §7.3 三档:未配置模型价格 / 金额 / -(无用量、旧行)。 */}
+            <div className="flex min-w-0 items-baseline justify-between gap-3 py-1.5">
+              <dt className="network-muted shrink-0 text-caption">{t("成本")}</dt>
+              <dd className="flex min-w-0 items-center justify-end gap-2 text-body font-medium">
+                <span className="min-w-0 break-all text-right tabular-nums">
+                  {item.costUnpriced
+                    ? t("未配置模型价格")
+                    : item.costUsd != null
+                      ? format(item.costUsd)
+                      : "-"}
+                </span>
+                {item.costUnpriced ? (
+                  <button
+                    className="shrink-0 whitespace-nowrap text-caption font-semibold text-primary hover:underline"
+                    onClick={() => onOpenPricing({
+                      providerId: item.provider,
+                      providerName: item.providerName,
+                      model: item.baseModel || item.modelLabel
+                    })}
+                    type="button"
+                  >
+                    {t("去定价")}
+                  </button>
+                ) : null}
+              </dd>
+            </div>
             {item.costBreakdown ? <CostBreakdownRows breakdown={item.costBreakdown} t={t} /> : null}
             <CallLogTokenRow label={t("流式请求")} value={item.isStream ? t("Yes") : t("No")} />
             {item.reasoningEffort ? <CallLogTokenRow label={t("Reasoning effort")} value={item.reasoningEffort} /> : null}
@@ -821,27 +864,36 @@ function CallLogSectionTitle({ className, icon: Icon, label }: { className?: str
 }
 
 function CallLogTokenRow({
+  copyLabel,
+  copyValue,
   emphasized = false,
+  indent = false,
   label,
   mono = false,
   title,
   value
 }: {
+  copyLabel?: string;
+  copyValue?: string;
   emphasized?: boolean;
+  indent?: boolean;
   label: string;
   mono?: boolean;
   title?: string;
   value: string;
 }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 py-1.5" title={title}>
+    <div className={cn("flex min-w-0 items-baseline justify-between gap-3 py-1.5", indent && "pl-4")} title={title}>
       <dt className="network-muted shrink-0 text-caption">{label}</dt>
-      <dd className={cn(
-        "min-w-0 break-all text-right tabular-nums",
-        mono && "font-mono",
-        emphasized ? "text-body-lg font-semibold" : "text-body font-medium"
-      )}>
-        {value}
+      <dd className="flex min-w-0 items-center justify-end gap-1">
+        <span className={cn(
+          "min-w-0 break-all text-right tabular-nums",
+          mono && "font-mono",
+          emphasized ? "text-body-lg font-semibold" : "text-body font-medium"
+        )}>
+          {value}
+        </span>
+        {copyValue ? <CallLogCopyButton label={copyLabel ?? ""} value={copyValue} /> : null}
       </dd>
     </div>
   );
