@@ -44,7 +44,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("ServerSettingsSection 路由地址", () => {
+describe("ServerSettingsSection 监听地址", () => {
   it("输入只改本地草稿，不触发 saveConfig", async () => {
     vi.useFakeTimers();
     const { spies } = mount();
@@ -66,12 +66,22 @@ describe("ServerSettingsSection 路由地址", () => {
       state: "running" as const
     }));
     const { notify } = mount({ applyGatewayAddress });
-    await screen.findByText("http://127.0.0.1:3460");
+    await screen.findByDisplayValue("127.0.0.1");
     fireEvent.change(screen.getByLabelText("主机"), { target: { value: "127.0.0.1" } });
     fireEvent.change(screen.getByLabelText("端口"), { target: { value: "3461" } });
     fireEvent.click(screen.getByRole("button", { name: "应用地址" }));
     await waitFor(() => expect(applyGatewayAddress).toHaveBeenCalledWith({ host: "127.0.0.1", port: 3461 }));
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("路由地址已更新"));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("监听地址已应用"));
+  });
+
+  it("放弃修改只恢复本地草稿，不调用应用或保存", async () => {
+    const { spies } = mount();
+    await screen.findByDisplayValue("127.0.0.1");
+    fireEvent.change(screen.getByLabelText("端口"), { target: { value: "3461" } });
+    fireEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect((screen.getByLabelText("端口") as HTMLInputElement).value).toBe("3460");
+    expect(spies.applyGatewayAddress).not.toHaveBeenCalled();
+    expect(spies.saveConfig).not.toHaveBeenCalled();
   });
 
   it("环境变量固定地址时禁用编辑与应用", async () => {
@@ -85,7 +95,7 @@ describe("ServerSettingsSection 路由地址", () => {
   it("应用失败保留输入并显示错误", async () => {
     const applyGatewayAddress = vi.fn(async () => { throw new Error("port in use"); });
     mount({ applyGatewayAddress });
-    await screen.findByText("http://127.0.0.1:3460");
+    await screen.findByDisplayValue("127.0.0.1");
     fireEvent.change(screen.getByLabelText("端口"), { target: { value: "3461" } });
     fireEvent.click(screen.getByRole("button", { name: "应用地址" }));
     expect(await screen.findByRole("alert")).toBeTruthy();

@@ -5,7 +5,7 @@ export type AppCopy = {
   settings: {
     about: string;
     aboutDescription: string;
-    appearance: string;
+    "cache-fallback": string;
     bodyRetention: string;
     bodyRetentionDescription: string;
     callLogs: string;
@@ -15,14 +15,16 @@ export type AppCopy = {
     close: string;
     data: string;
     done: string;
-    general: string;
+    gateway: string;
+    interface: string;
     language: string;
     languageChinese: string;
     languageEnglish: string;
     languageSystem: string;
     launchAtLogin: string;
     launchAtLoginDescription: string;
-    observability: string;
+    "logs-data": string;
+    network: string;
     proxy: string;
     theme: string;
     themeDark: string;

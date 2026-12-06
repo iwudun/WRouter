@@ -20,8 +20,9 @@ export function useSettingsPrefsState({
 }: SettingsPrefsStateOptions) {
   // 2026-09-10:设置视图化后不再有弹窗开关,只保留「初始分区」——深链
   // (供应商页「去设置代理」/启动错误横幅)先设分区,再由 App 切到 settings 视图。
-  // 2026-09-13:通用页签上移到第一位,设置页默认落在通用。
-  const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsPageId>("general");
+  // 2026-12-06:设置按网关/网络/缓存与回退/日志与数据/界面/关于分区,
+  // 默认落在网关;供应商代理深链直接打开网络页。
+  const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsPageId>("gateway");
 
   function changeThemePreference(value: string) {
     const theme = normalizeThemePreference(value);

@@ -44,7 +44,7 @@ export function CacheSettingsSection({
   return (
     <section className={settingsSavingsContentWidthClassName + " grid grid-cols-1 gap-3"}>
       <div>
-        <h4 className="text-body-lg font-semibold text-foreground">{t("Cache effects")}</h4>
+        <h4 className="text-body-lg font-semibold text-foreground">{t("Cache affinity")}</h4>
         <p className="mt-0.5 text-caption leading-4 text-muted-foreground">
           {t("Keep sessions and prefixes on the same upstream to improve prompt cache hits. All actions default to off.")}
         </p>
@@ -90,6 +90,10 @@ export function CacheSettingsSection({
             prefixPin: { enabled }
           })}
         />
+      </div>
+
+      <div>
+        <h4 className="text-body-lg font-semibold text-foreground">{t("Failure fallback")}</h4>
       </div>
 
       <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-card p-3">

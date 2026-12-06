@@ -302,7 +302,7 @@ function AppCore() {
       return;
     }
 
-    const unsubscribeOpenSettings = window.wr.onOpenSettingsRequest(() => openSettingsView("general"));
+    const unsubscribeOpenSettings = window.wr.onOpenSettingsRequest(() => openSettingsView("gateway"));
     const unsubscribeOpenUpdate = window.wr.onOpenUpdateRequest(openUpdateDialog);
     return () => {
       unsubscribeOpenSettings();
@@ -385,7 +385,7 @@ function AppCore() {
               isWindows={isWindows}
               onDismissActionError={() => setActionError("")}
               onExitSettings={exitSettings}
-              onOpenServerSettings={() => openSettingsView("general")}
+              onOpenServerSettings={() => openSettingsView("gateway")}
               onSelectNavigationItem={selectNavigationItem}
               onSelectSettingsPage={openSettingsPage}
               settingsPage={settingsInitialPage}
@@ -431,7 +431,7 @@ function AppCore() {
                     onOpenApiKeys: () => setActiveView("api-keys"),
                     onOpenCallLogs: () => setActiveView("call-logs"),
                     onOpenProviders: () => setActiveView("providers"),
-                    onOpenSettings: () => openSettingsView("general"),
+                    onOpenSettings: () => openSettingsView("gateway"),
                     providers: draftConfig.Providers,
                     running: gatewayStatus.state === "running"
                   },
@@ -483,8 +483,8 @@ function AppCore() {
                     setProviderAccounts,
                     updateModel,
                     // 供应商级网络代理(20260906_01 F3):预设在设置页集中管理,
-                    // 供应商页只做选择;预设列表为空时跳设置页 general 分区。
-                    onOpenProxySettings: () => openSettingsView("general"),
+                    // 供应商页只做选择;预设列表为空时直接打开设置页网络分区。
+                    onOpenProxySettings: () => openSettingsView("network"),
                     proxyPresets: draftConfig.proxy.presets ?? [],
                     proxyUpstream: draftConfig.proxy.upstream,
                     // 全局费用(20261126_01):展示币种与汇率(模型弹窗币种切换换算)。

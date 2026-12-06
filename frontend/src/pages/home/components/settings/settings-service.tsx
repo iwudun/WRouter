@@ -164,6 +164,18 @@ export function ServiceControlSection({
           </div>
         </div>
         <div className="grid gap-1 rounded-md bg-muted/20 px-2 py-2 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
+          <div className="text-caption font-medium text-muted-foreground">{t("Address source")}</div>
+          <div className="min-w-0 break-all text-caption text-foreground">
+            {control?.gatewayAddressSource === "env"
+              ? t("Environment variable")
+              : control?.gatewayAddressSource === "config"
+                ? t("Saved configuration")
+                : control?.gatewayAddressSource === "default"
+                  ? t("Default")
+                  : "-"}
+          </div>
+        </div>
+        <div className="grid gap-1 rounded-md bg-muted/20 px-2 py-2 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
           <div className="text-caption font-medium text-muted-foreground">{t("Gateway address")}</div>
           <div className="min-w-0 break-all font-mono text-caption text-foreground">
             {control?.gatewayEndpoint || "-"}
@@ -194,15 +206,12 @@ export function ServiceControlSection({
             </Button>
           ) : null}
           {showExit ? (
-            <Button disabled={busy !== ""} onClick={() => setConfirmOpen(true)} size="sm" type="button" variant="destructive">
+            <Button className="ml-auto" disabled={busy !== ""} onClick={() => setConfirmOpen(true)} size="sm" type="button" variant="destructive">
               {busy === "exit" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}
               {exitMode === "exitApp" ? t("Exit app") : t("Stop service")}
             </Button>
           ) : null}
         </div>
-        <p className="text-caption leading-4 text-muted-foreground">
-          {t("Clients cannot call the gateway while paused")}
-        </p>
       </div>
 
       <Dialog onOpenChange={(open) => !open && setConfirmOpen(false)} open={confirmOpen}>

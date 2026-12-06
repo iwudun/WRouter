@@ -74,22 +74,42 @@ export function SettingsView({
     // 与其它视图一样占满 main 区域(滚动由本视图自管,见 viewUsesInternalScroll)。
     <section className="h-full min-h-0 overflow-y-auto py-5 max-[720px]:py-3">
       <div className={settingsPageContentWidthClassName}>
-        {page === "general" ? (
-          <GeneralSettingsPage
-            appInfo={appInfo}
+        {page === "gateway" ? (
+          <GatewaySettingsPage
             config={config}
             copy={copy}
             launchAtLogin={launchAtLogin}
             launchAtLoginSupported={appInfo.launchAtLoginSupported}
             notify={notify}
             onChangeLaunchAtLogin={onChangeLaunchAtLogin}
-            onChangeProxy={onChangeProxy}
             onServiceStopping={onServiceStopping}
+          />
+        ) : null}
+        {page === "network" ? (
+          <NetworkSettingsPage
+            config={config}
+            copy={copy}
+            onChangeProxy={onChangeProxy}
+          />
+        ) : null}
+        {page === "cache-fallback" ? (
+          <CacheFallbackSettingsPage
+            config={config}
+            copy={copy}
             updateConfig={updateConfig}
           />
         ) : null}
-        {page === "appearance" ? (
-          <AppearanceSettingsPage
+        {page === "logs-data" ? (
+          <LogsDataSettingsPage
+            appInfo={appInfo}
+            copy={copy}
+            observability={observability}
+            onChange={onChangeObservability}
+          />
+        ) : null}
+        {page === "interface" ? (
+          <InterfaceSettingsPage
+            config={config}
             copy={copy}
             languagePreference={languagePreference}
             onChangeLanguage={onChangeLanguage}
@@ -97,13 +117,7 @@ export function SettingsView({
             systemLanguage={systemLanguage}
             systemTheme={systemTheme}
             themePreference={themePreference}
-          />
-        ) : null}
-        {page === "observability" ? (
-          <ObservabilitySettingsPage
-            copy={copy}
-            observability={observability}
-            onChange={onChangeObservability}
+            updateConfig={updateConfig}
           />
         ) : null}
         {page === "about" ? (
@@ -117,15 +131,18 @@ export function SettingsView({
   );
 }
 
-function AppearanceSettingsPage({
+function InterfaceSettingsPage({
+  config,
   copy,
   languagePreference,
   onChangeLanguage,
   onChangeTheme,
   systemLanguage,
   systemTheme,
-  themePreference
+  themePreference,
+  updateConfig
 }: {
+  config: AppConfig;
   copy: AppCopy;
   languagePreference: AppLanguagePreference;
   onChangeLanguage: (value: string) => void;
@@ -133,6 +150,7 @@ function AppearanceSettingsPage({
   systemLanguage: ResolvedLanguage;
   systemTheme: ResolvedTheme;
   themePreference: AppConfig["theme"];
+  updateConfig: (mutator: (config: AppConfig) => AppConfig) => void;
 }) {
   const themeOptions = [
     { label: formatSystemOption(copy.settings.themeSystem, themeDisplayName(systemTheme, copy)), value: "system" },
@@ -155,35 +173,35 @@ function AppearanceSettingsPage({
         <h4 className="text-body-lg font-semibold text-foreground">{copy.settings.language}</h4>
         <SelectControl onChange={onChangeLanguage} options={languageOptions} value={languagePreference} />
       </section>
+      <CostSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
     </div>
   );
 }
 
-function GeneralSettingsPage({
-  appInfo,
+function GatewaySettingsPage({
   config,
   copy,
   launchAtLogin,
   launchAtLoginSupported,
   notify,
   onChangeLaunchAtLogin,
-  onChangeProxy,
-  onServiceStopping,
-  updateConfig
+  onServiceStopping
 }: {
-  appInfo: AppInfo;
   config: AppConfig;
   copy: AppCopy;
   launchAtLogin: boolean;
   launchAtLoginSupported: boolean;
   notify?: (message: string) => void;
   onChangeLaunchAtLogin: (checked: boolean) => void;
-  onChangeProxy: (patch: Partial<AppConfig["proxy"]>) => void;
   onServiceStopping?: (restartHint: string) => void;
-  updateConfig: (mutator: (config: AppConfig) => AppConfig) => void;
 }) {
   return (
     <div className={cn(settingsPageContentWidthClassName, "grid grid-cols-1 gap-5")}>
+      <ServiceControlSection
+        notify={notify}
+        onServiceStopping={onServiceStopping}
+        t={(value) => copy.text[value] ?? value}
+      />
       <ServerSettingsSection config={config} copy={copy} notify={notify} />
       {launchAtLoginSupported ? (
         <SettingsSwitchRow
@@ -194,16 +212,60 @@ function GeneralSettingsPage({
           onChange={onChangeLaunchAtLogin}
         />
       ) : null}
-      {/* 20261102_01 P6:服务控制(暂停 / 恢复 / 退出服务)——通用能力,所有运行时通用。 */}
-      <ServiceControlSection
-        notify={notify}
-        onServiceStopping={onServiceStopping}
-        t={(value) => copy.text[value] ?? value}
-      />
+    </div>
+  );
+}
+
+function NetworkSettingsPage({
+  config,
+  copy,
+  onChangeProxy
+}: {
+  config: AppConfig;
+  copy: AppCopy;
+  onChangeProxy: (patch: Partial<AppConfig["proxy"]>) => void;
+}) {
+  return (
+    <div className={settingsPageContentWidthClassName}>
       <ProxySettingsSection config={config} copy={copy} onChange={onChangeProxy} />
+    </div>
+  );
+}
+
+function CacheFallbackSettingsPage({
+  config,
+  copy,
+  updateConfig
+}: {
+  config: AppConfig;
+  copy: AppCopy;
+  updateConfig: (mutator: (config: AppConfig) => AppConfig) => void;
+}) {
+  return (
+    <div className={settingsPageContentWidthClassName}>
       <CacheSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
-      {/* 20261126_01 §7.5:全局费用展示(节省分区之后、数据分区之前)。 */}
-      <CostSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
+    </div>
+  );
+}
+
+function LogsDataSettingsPage({
+  appInfo,
+  copy,
+  observability,
+  onChange
+}: {
+  appInfo: AppInfo;
+  copy: AppCopy;
+  observability: AppConfig["observability"];
+  onChange: (patch: Partial<AppConfig["observability"]>) => void;
+}) {
+  return (
+    <div className={cn(settingsPageContentWidthClassName, "grid grid-cols-1 gap-5")}>
+      <ObservabilitySettingsPage
+        copy={copy}
+        observability={observability}
+        onChange={onChange}
+      />
       <DataSettingsSection appInfo={appInfo} copy={copy} />
     </div>
   );
@@ -252,20 +314,6 @@ export function ServerSettingsSection({
   const paused = control ? !control.gatewayEnabled : false;
   const applying = control?.gatewayState === "applying";
   const applyDisabled = busy || !control || envLocked || paused || applying || !validHost || !validPort || unchanged;
-  const sourceLabel = control?.gatewayAddressSource === "env"
-    ? t("Environment variable")
-    : control?.gatewayAddressSource === "config"
-      ? t("Saved configuration")
-      : t("Default");
-  const stateLabel = control?.gatewayState === "applying"
-    ? t("Gateway address switching")
-    : control?.gatewayState === "starting"
-      ? t("Gateway starting")
-      : control?.gatewayState === "error"
-        ? t("Gateway error")
-        : control?.gatewayState === "stopped"
-          ? t("Paused")
-          : t("Running");
   const nonLoopback = Boolean(normalizedHost)
     && normalizedHost !== "localhost"
     && normalizedHost !== "127.0.0.1"
@@ -287,7 +335,7 @@ export function ServerSettingsSection({
         queryClient.invalidateQueries({ queryKey: queryKeys.runtimeControl }),
         queryClient.invalidateQueries({ queryKey: queryKeys.gatewayStatus })
       ]);
-      notify?.(t("Router address applied"));
+      notify?.(t("Listen address applied"));
     } catch (applyError) {
       setError(formatAppError(copy, applyError));
     } finally {
@@ -297,20 +345,8 @@ export function ServerSettingsSection({
 
   return (
     <section className="grid grid-cols-1 gap-3">
-      <h4 className="text-body-lg font-semibold text-foreground">{t("Router address")}</h4>
+      <h4 className="text-body-lg font-semibold text-foreground">{t("Listen address")}</h4>
       <div className="grid grid-cols-1 gap-3 rounded-md border border-border/70 bg-card/70 p-3">
-        <div className="grid gap-1 rounded-md bg-muted/20 px-2 py-2 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
-          <div className="text-caption font-medium text-muted-foreground">{t("Current gateway address")}</div>
-          <div className="min-w-0 break-all font-mono text-caption text-foreground">
-            {control?.gatewayEndpoint || "-"}
-          </div>
-        </div>
-        <div className="grid gap-1 rounded-md bg-muted/20 px-2 py-2 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
-          <div className="text-caption font-medium text-muted-foreground">{t("Address source")}</div>
-          <div className="min-w-0 text-caption text-foreground">
-            {control ? `${sourceLabel} · ${stateLabel}` : "-"}
-          </div>
-        </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <Field label={t("Host")}>
             <Input
@@ -367,7 +403,7 @@ export function ServerSettingsSection({
             type="button"
             variant="outline"
           >
-            {t("Reset")}
+            {t("Discard changes")}
           </Button>
           <Button disabled={applyDisabled} onClick={() => void applyAddress()} size="sm" type="button">
             {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
@@ -401,26 +437,29 @@ function ObservabilitySettingsPage({
         <SettingsSwitchRow
           checked={observability.captureBodies}
           description={copy.settings.captureBodiesDescription}
+          disabled={!observability.callLogs}
           icon={FileText}
           label={copy.settings.captureBodies}
           onChange={(captureBodies) => onChange({ captureBodies })}
         />
-        <div className="rounded-md border border-border bg-muted/20 px-3 py-3">
-          <Field label={copy.settings.bodyRetention}>
-            <Input
-              min={0}
-              onChange={(event) => {
-                const days = Number(event.target.value);
-                if (Number.isFinite(days) && days >= 0) {
-                  onChange({ bodyRetentionDays: Math.floor(days) });
-                }
-              }}
-              type="number"
-              value={String(observability.bodyRetentionDays)}
-            />
-          </Field>
-          <p className="mt-1.5 text-caption leading-4 text-muted-foreground">{copy.settings.bodyRetentionDescription}</p>
-        </div>
+        {observability.callLogs && observability.captureBodies ? (
+          <div className="rounded-md border border-border bg-muted/20 px-3 py-3">
+            <Field label={copy.settings.bodyRetention}>
+              <Input
+                min={0}
+                onChange={(event) => {
+                  const days = Number(event.target.value);
+                  if (Number.isFinite(days) && days >= 0) {
+                    onChange({ bodyRetentionDays: Math.floor(days) });
+                  }
+                }}
+                type="number"
+                value={String(observability.bodyRetentionDays)}
+              />
+            </Field>
+            <p className="mt-1.5 text-caption leading-4 text-muted-foreground">{copy.settings.bodyRetentionDescription}</p>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -430,18 +469,23 @@ function ObservabilitySettingsPage({
 export function SettingsSwitchRow({
   checked,
   description,
+  disabled = false,
   icon: Icon,
   label,
   onChange
 }: {
   checked: boolean;
   description: string;
+  disabled?: boolean;
   icon: typeof Activity;
   label: string;
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-md border border-border bg-muted/20 px-3 py-3">
+    <div className={cn(
+      "flex min-w-0 items-center gap-3 rounded-md border border-border bg-muted/20 px-3 py-3",
+      disabled && "opacity-60"
+    )}>
       <span className={cn(
         "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
         checked ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
@@ -452,7 +496,7 @@ export function SettingsSwitchRow({
         <div className="text-body-lg font-semibold text-foreground">{label}</div>
         <div className="mt-0.5 text-caption leading-4 text-muted-foreground">{description}</div>
       </div>
-      <Switch checked={checked} onCheckedChange={onChange} />
+      <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
   );
 }

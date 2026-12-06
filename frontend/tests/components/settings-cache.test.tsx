@@ -20,9 +20,10 @@ function mount() {
 describe("CacheSettingsSection", () => {
   it("只展示缓存亲和与全局回退，不展示已退役的压缩和响应缓存", () => {
     mount();
-    expect(screen.getByText("缓存效果")).toBeTruthy();
+    expect(screen.getByText("缓存亲和")).toBeTruthy();
     expect(screen.getByText("会话粘性")).toBeTruthy();
     expect(screen.getByText("前缀钉扎")).toBeTruthy();
+    expect(screen.getByText("失败回退")).toBeTruthy();
     expect(screen.getByText("全局失败回退")).toBeTruthy();
     expect(screen.queryByText("Token 压缩")).toBeNull();
     expect(screen.queryByText("响应缓存")).toBeNull();

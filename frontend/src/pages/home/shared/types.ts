@@ -29,7 +29,7 @@ export type NavigationId = ViewId;
 // re-export here so the home barrel stays intact.
 export type { AppLanguagePreference, ResolvedLanguage } from "@/lib/language";
 export type ResolvedTheme = "light" | "dark";
-export type SettingsPageId = "general" | "appearance" | "observability" | "about";
+export type SettingsPageId = "gateway" | "network" | "cache-fallback" | "logs-data" | "interface" | "about";
 
 export const fallbackUsageStats = createEmptyUsageStats("7d");
 

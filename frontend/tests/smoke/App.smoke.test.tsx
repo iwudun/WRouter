@@ -1,4 +1,4 @@
-import { waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import React, { StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -114,6 +114,20 @@ describe("App 启动冒烟", () => {
     // 20261101_03:默认第一页是 quickstart(接入指引),启动期不拉用量 ——
     // 用量查询由 usage-stats 视图激活时触发(懒加载 + KeepAlive)。
     expect(spies.getUsageStats).not.toHaveBeenCalled();
+  });
+
+  it("设置模式展示六个分类，且不再重复显示底部设置入口", async () => {
+    const container = mountApp();
+    await waitForMounted(container);
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const navigation = await screen.findByRole("navigation", { name: "Settings" });
+    expect(navigation.textContent).toContain("Gateway");
+    expect(navigation.textContent).toContain("Network");
+    expect(navigation.textContent).toContain("Cache & fallback");
+    expect(navigation.textContent).toContain("Logs & data");
+    expect(navigation.textContent).toContain("Interface");
+    expect(navigation.textContent).toContain("About");
+    expect(screen.queryAllByRole("button", { name: "Settings" })).toHaveLength(0);
   });
 
   it("默认启动即进入 quickstart 视图（MainLayout 侧边栏渲染）", async () => {

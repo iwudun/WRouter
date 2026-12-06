@@ -1,7 +1,7 @@
 import { Fragment, type ComponentProps, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Activity, ArrowLeft, CircleAlert, Info, LoaderCircle, Palette, Settings, X, type LucideIcon
+  ArrowLeft, CircleAlert, Database, Info, LoaderCircle, Network, Palette, RefreshCw, Server, Settings, X, type LucideIcon
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -20,9 +20,11 @@ import {
 // 20261101_03:设置分区菜单上移到主侧栏 —— 设置模式下覆盖首页菜单
 // (「返回应用」置顶,分区按钮与首页导航同一视觉语言)。
 const settingsNavPages: Array<{ icon: LucideIcon; id: SettingsPageId }> = [
-  { icon: Settings, id: "general" },
-  { icon: Palette, id: "appearance" },
-  { icon: Activity, id: "observability" },
+  { icon: Server, id: "gateway" },
+  { icon: Network, id: "network" },
+  { icon: RefreshCw, id: "cache-fallback" },
+  { icon: Database, id: "logs-data" },
+  { icon: Palette, id: "interface" },
   { icon: Info, id: "about" }
 ];
 
@@ -231,15 +233,17 @@ border-top)——把设置区与上方导航分区隔开;紧凑布局下
               className="flex shrink-0 flex-col gap-1 border-t border-border/60 px-2 pt-2 pb-3 max-[720px]:flex-row max-[720px]:items-center max-[720px]:gap-2 max-[720px]:border-t-0 max-[720px]:px-1 max-[720px]:pt-0 max-[720px]:pb-2"
               data-module="sidebar-settings"
             >
-              <div className="min-w-0 max-[720px]:flex-1">
-                <SidebarNavButton
-                  active={settingsMode}
-                  icon={Settings}
-                  label={copy.navigation.settings}
-                  onClick={() => onSelectNavigationItem("settings")}
-                  shouldReduceMotion={shouldReduceMotion}
-                />
-              </div>
+              {!settingsMode ? (
+                <div className="min-w-0 max-[720px]:flex-1">
+                  <SidebarNavButton
+                    active={settingsMode}
+                    icon={Settings}
+                    label={copy.navigation.settings}
+                    onClick={() => onSelectNavigationItem("settings")}
+                    shouldReduceMotion={shouldReduceMotion}
+                  />
+                </div>
+              ) : null}
               {gatewayEventsStatus ? (
                 <SidebarGatewayRow address={gatewayAddress} status={gatewayEventsStatus} t={t} />
               ) : null}
