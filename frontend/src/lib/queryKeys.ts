@@ -15,7 +15,6 @@ export const queryKeys = {
   providerCredentialStats: (providerId: string) => ["providers", "credential-stats", providerId] as const,
   callLogs: (filter: CallLogListFilter) => ["callLogs", filter] as const,
   usageStats: (range: UsageStatsRange, filter: UsageStatsFilter) => ["usage", range, filter] as const,
-  savingsStats: (range: UsageStatsRange) => ["savings", range] as const,
   /** Activity calendar always reads the fixed last-30-days window (independent of range). */
   usageActivity: (filter: UsageStatsFilter) => ["usage", "activity-30d", filter] as const,
   requestLogDetail: (requestId: string) => ["requestLogDetail", requestId] as const,

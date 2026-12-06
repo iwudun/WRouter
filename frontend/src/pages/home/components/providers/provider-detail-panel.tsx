@@ -21,7 +21,7 @@ import {
   providerDecisionScope,
   clientFingerprintOverrideFromSelection, clientFingerprintSelectionFromOverride,
   normalizeProviderProxy, probeProxyPayload, proxyOverrideFromSelection, proxySelectionFromOverride,
-  SelectControl, toProviderProtocol, translateProbeProtocolMessage, translateProbeWarning, useAppText,
+  SelectControl, translateProbeProtocolMessage, translateProbeWarning, useAppText,
 } from "../../shared/index";
 import { ProviderPresetIcon } from "./providers-deep-link";
 import { ProviderClientFingerprintField } from "./provider-client-fingerprint-field";
@@ -128,7 +128,6 @@ export function ProviderDetailPanel({
   const baseUrl = providerBaseUrl(provider);
   const decisionServesAllModels = providerDecisionScope(provider, "").all;
   const apiKey = providerApiKey(provider);
-  const protocol = toProviderProtocol(provider.type) ?? toProviderProtocol(provider.provider) ?? "openai_chat_completions";
   const accounts = providerCredentialAccounts(provider);
   const keyMode = providerKeyMode(provider.credentialStrategy);
   // 检测可用性判据:任一启用且已设密钥(2026-09-06 第五轮起面板只渲染密钥

@@ -45,13 +45,6 @@ export const copyEn: AppCopy = {
     primaryNavigation: "Primary navigation"
   },
       text: {
-    // 20260905_03 成本节省:调用日志中文键 → 英文。
-    "响应缓存": "Response cache",
-    "命中": "Hit",
-    "节省": "Saved",
-    "压缩节省": "Compression savings",
-    "估算": "Estimated",
-    "估算节省的请求 token（压缩前 - 压缩后，按字符/4 折算）": "Estimated request tokens saved (before - after compression, chars/4)",
 
     // 20261102_01 P6:服务控制(暂停 / 恢复 / 退出服务)——中文键 → 英文。
     "服务控制": "Service control",

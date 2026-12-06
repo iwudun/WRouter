@@ -296,12 +296,10 @@ fn proxy_null_is_error_but_observability_null_is_default() {
     assert!(cfg.observability.is_empty());
 }
 
-// ---- 20260905_03:savings 全局配置 --------------------------------------
+// ---- savings 缓存亲和配置(历史键名保留) ------------------------------
 
 #[test]
-fn savings_defaults_are_off_and_disabled() {
-    // 缺失 / 非 dict → 全默认:压缩 off(必须显式开启)、响应缓存关、
-    // 粘性仅 TTL(全局无开关)。
+fn savings_defaults_are_disabled() {
     for raw in [
         json!({}),
         json!({"savings": "bogus"}),
@@ -311,17 +309,9 @@ fn savings_defaults_are_off_and_disabled() {
         assert_eq!(cfg.savings, super::SavingsConfig::default());
     }
     let cfg = AppConfig::from_json(&json!({})).unwrap();
-    assert_eq!(cfg.savings.compression.mode, "off");
-    assert_eq!(cfg.savings.compression.threshold_tokens, 32_000);
-    assert!(!cfg.savings.response_cache.enabled);
-    assert_eq!(cfg.savings.response_cache.memory_max_entries, 64);
-    assert_eq!(cfg.savings.response_cache.memory_max_bytes, 5 * 1024 * 1024);
-    assert_eq!(cfg.savings.response_cache.memory_ttl_secs, 1800);
-    assert_eq!(cfg.savings.response_cache.disk_max_entries, 1000);
-    assert_eq!(cfg.savings.response_cache.disk_ttl_secs, 3600);
-    // 20261101_02 T3-B:粘性/钉扎全局开关默认关(规则域下线后的新契约)。
     assert!(!cfg.savings.sticky.enabled);
     assert_eq!(cfg.savings.sticky.ttl_secs, 900);
+    assert_eq!(cfg.savings.sticky.cache_cold_secs, 300);
     assert!(!cfg.savings.prefix_pin.enabled);
 }
 
@@ -329,61 +319,47 @@ fn savings_defaults_are_off_and_disabled() {
 fn savings_parses_authoritative_keys_and_falls_back_leniently() {
     let cfg = AppConfig::from_json(&json!({
         "savings": {
-            "compression": {"mode": "auto", "thresholdTokens": "1000"},
-            "responseCache": {
-                "enabled": true,
-                "memoryMaxEntries": 8,
-                "memoryMaxBytes": 1024,
-                "memoryTtlSecs": -5,
-                "diskMaxEntries": 0,
-            },
-            "sticky": {"ttlSecs": 60},
+            "sticky": {"enabled": true, "ttlSecs": 60, "cacheColdSecs": 0},
+            "prefixPin": {"enabled": true},
         }
     }))
     .unwrap();
-    assert_eq!(cfg.savings.compression.mode, "auto");
-    assert_eq!(cfg.savings.compression.threshold_tokens, 1000);
-    assert!(cfg.savings.response_cache.enabled);
-    assert_eq!(cfg.savings.response_cache.memory_max_entries, 8);
-    assert_eq!(cfg.savings.response_cache.memory_max_bytes, 1024);
-    assert_eq!(cfg.savings.response_cache.memory_ttl_secs, 0, "负值钳到 0");
-    // 未覆盖的键保持默认。
-    assert_eq!(cfg.savings.response_cache.disk_ttl_secs, 3600);
+    assert!(cfg.savings.sticky.enabled);
     assert_eq!(cfg.savings.sticky.ttl_secs, 60);
-    // 坏值宽松回退:mode 未知 → off;非 int 数字 → 默认。
+    assert_eq!(cfg.savings.sticky.cache_cold_secs, 0);
+    assert!(cfg.savings.prefix_pin.enabled);
+
     let cfg = AppConfig::from_json(&json!({
         "savings": {
-            "compression": {"mode": "bogus", "thresholdTokens": "abc"},
-            "sticky": {"ttlSecs": null},
+            "sticky": {"enabled": true, "ttlSecs": null},
+            "prefixPin": {"enabled": null},
         }
     }))
     .unwrap();
-    assert_eq!(cfg.savings.compression.mode, "off");
-    assert_eq!(cfg.savings.compression.threshold_tokens, 32_000);
+    assert!(cfg.savings.sticky.enabled);
     assert_eq!(cfg.savings.sticky.ttl_secs, 900);
+    assert!(!cfg.savings.prefix_pin.enabled);
+
     // 旧 snake_case 子键不再读取。
     let cfg = AppConfig::from_json(&json!({
         "savings": {
-            "compression": {"threshold_tokens": 1},
-            "responseCache": {"memoryMaxBytes": 1024, "memory_max_entries": 8},
-            "sticky": {"ttl_secs": 60}
+            "sticky": {"ttl_secs": 60},
+            "prefix_pin": {"enabled": true},
         }
     }))
     .unwrap();
-    assert_eq!(cfg.savings.compression.threshold_tokens, 32_000);
-    assert_eq!(cfg.savings.response_cache.memory_max_entries, 64);
     assert_eq!(cfg.savings.sticky.ttl_secs, 900);
+    assert!(!cfg.savings.prefix_pin.enabled);
 }
 
 #[test]
 fn savings_to_dict_key_order_and_roundtrip() {
     let cfg = AppConfig::from_json(&json!({
-        "savings": {"compression": {"mode": "full"}, "sticky": {"ttlSecs": 30}}
+        "savings": {"sticky": {"ttlSecs": 30}, "prefixPin": {"enabled": true}}
     }))
     .unwrap();
     let dict = cfg.to_dict(true);
     let keys: Vec<&String> = dict.as_object().unwrap().keys().collect();
-    // savings 插在 reliability 之后、theme 之前。
     let rel = keys.iter().position(|k| *k == "reliability").unwrap();
     let sav = keys.iter().position(|k| *k == "savings").unwrap();
     let theme = keys.iter().position(|k| *k == "theme").unwrap();
@@ -391,14 +367,10 @@ fn savings_to_dict_key_order_and_roundtrip() {
         rel < sav && sav < theme,
         "键序应为 reliability < savings < theme"
     );
-    assert_eq!(dict["savings"]["compression"]["mode"], json!("full"));
-    assert_eq!(
-        dict["savings"]["compression"]["thresholdTokens"],
-        json!(32_000)
-    );
     assert_eq!(dict["savings"]["sticky"]["ttlSecs"], json!(30));
-    assert_eq!(dict["savings"]["responseCache"]["enabled"], json!(false));
-    // to_dict → from_json 往返。
+    assert_eq!(dict["savings"]["prefixPin"]["enabled"], json!(true));
+    assert!(dict["savings"].get("compression").is_none());
+    assert!(dict["savings"].get("responseCache").is_none());
     let parsed = AppConfig::from_json(&dict).unwrap();
     assert_eq!(parsed.savings, cfg.savings);
 }

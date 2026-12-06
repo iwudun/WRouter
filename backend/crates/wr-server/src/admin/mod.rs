@@ -21,7 +21,6 @@ pub mod credential_stats;
 pub mod model_fingerprint;
 pub mod model_fingerprint_probe;
 pub mod model_fingerprint_transfer;
-pub mod savings;
 pub mod service_control;
 pub mod speedtest;
 pub mod static_assets;

@@ -4,7 +4,6 @@ import {
 import type {
   CallLogStatusFilter,
   GatewayProviderProtocol,
-  RouterCompressionTier,
   RouterFallbackMode,
   UsageStatsRange
 } from "@/contracts/app";
@@ -51,14 +50,6 @@ export const quotaWindowOptions: Array<{ label: string; value: QuotaWindowPreset
   { label: "per day", value: "day" },
   { label: "per week", value: "week" },
   { label: "per month", value: "month" }
-];
-
-// 成本节省选项(20261101_02 T3-B):压缩档位改为全局 savings 配置,
-// 规则级 cacheControl/运算符/改写/条件源选项随规则域删除。
-export const routerCompressionTierOptions: Array<{ label: string; value: RouterCompressionTier }> = [
-  { label: "Off", value: "off" },
-  { label: "Auto", value: "auto" },
-  { label: "Full", value: "full" }
 ];
 
 export const routerFallbackModeOptions: Array<{ label: string; value: RouterFallbackMode }> = [

@@ -368,7 +368,7 @@ async fn usage_counts_only_requests_that_reached_a_provider() {
                 "protocol": "openai", "model": "m1", "provider": "p1", "status": 200,
                 "stream": true, "duration_ms": 20.0,
                 "input_tokens": 100, "output_tokens": 40, "total_tokens": 140,
-                "cache_read_tokens": 20, "cache_write_tokens": 0, "cost_usd": 0.002,
+                "cache_read_tokens": 20, "cache_write_tokens": 5, "cost_usd": 0.002,
                 "api_key_id": "k1",
             }),
             None,
@@ -405,6 +405,7 @@ async fn usage_counts_only_requests_that_reached_a_provider() {
         json!(20),
         "cacheTokens 只累计 cache_read"
     );
+    assert_eq!(totals["cacheWriteTokens"], json!(5));
     assert_eq!(totals["successRate"], json!(0.5));
     assert_eq!(totals["cacheRatio"], json!(0.1905));
     assert_eq!(summary["recentRequests"].as_array().unwrap().len(), 2);

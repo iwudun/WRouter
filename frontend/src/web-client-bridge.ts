@@ -186,7 +186,6 @@ const businessBridge: Partial<WrApi> = {
   clearCredentialCooldown: (request) => rpc("clearCredentialCooldown", [request]) as ReturnType<WrApi["clearCredentialCooldown"]>,
   getRequestLogDetail: (request) => rpc("getRequestLogDetail", [request]) as ReturnType<WrApi["getRequestLogDetail"]>,
   getRequestLogTrace: (request) => rpc("getRequestLogTrace", [request]) as ReturnType<WrApi["getRequestLogTrace"]>,
-  getSavingsStats: (range) => rpc("getSavingsStats", [range]) as ReturnType<WrApi["getSavingsStats"]>,
   getUsageStats: (range, filter) => rpc("getUsageStats", [range, filter]) as ReturnType<WrApi["getUsageStats"]>,
   probeProviderCandidates: (request) => rpc("probeProviderCandidates", [request]) as ReturnType<WrApi["probeProviderCandidates"]>,
   // 20261017_01:添加模型弹窗「获取模型」；headers/clientFingerprint 随请求透传。

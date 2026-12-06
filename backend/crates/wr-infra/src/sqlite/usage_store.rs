@@ -360,7 +360,8 @@ fn load_rollup_rows(
             "SELECT bucket_epoch, model, upstream_model, requested_model, provider, client, \
              api_key_id, api_key_name, request_count, error_count, input_tokens, output_tokens, \
              total_tokens, cache_tokens, cost_usd, duration_ms_sum, first_byte_ms_sum, \
-             first_byte_count, decode_ms_sum, decode_tokens, decode_source, unpriced_count \
+             first_byte_count, decode_ms_sum, decode_tokens, decode_source, unpriced_count, \
+             cache_write_tokens, cache_hit_denominator_tokens \
              FROM usage_rollup WHERE bucket_epoch >= ?1 AND bucket_epoch < ?2 \
              ORDER BY bucket_epoch DESC, rowid DESC",
         )
@@ -406,6 +407,8 @@ fn load_rollup_rows(
                         .as_deref()
                         .and_then(DecodeSource::parse),
                     unpriced_count: row.get(21)?,
+                    cache_write_tokens: row.get(22)?,
+                    cache_hit_denominator_tokens: row.get(23)?,
                 },
             })
         })
@@ -621,6 +624,8 @@ pub(crate) struct UsageSums {
     pub(crate) output_tokens: i64,
     pub(crate) total_tokens: i64,
     pub(crate) cache_tokens: i64,
+    pub(crate) cache_write_tokens: i64,
+    pub(crate) cache_hit_denominator_tokens: i64,
     pub(crate) cost_usd: f64,
     pub(crate) duration_ms_sum: f64,
     pub(crate) first_byte_ms_sum: f64,
@@ -641,6 +646,8 @@ impl UsageSums {
         self.output_tokens = -self.output_tokens;
         self.total_tokens = -self.total_tokens;
         self.cache_tokens = -self.cache_tokens;
+        self.cache_write_tokens = -self.cache_write_tokens;
+        self.cache_hit_denominator_tokens = -self.cache_hit_denominator_tokens;
         self.cost_usd = -self.cost_usd;
         self.duration_ms_sum = -self.duration_ms_sum;
         self.first_byte_ms_sum = -self.first_byte_ms_sum;
@@ -870,6 +877,44 @@ pub(crate) fn output_tps_sample(item: &Map<String, Value>, is_error: bool) -> Op
     Some(output as f64 / (duration / 1000.0))
 }
 
+/// 历史响应缓存命中行不属于上游 Prompt Cache 统计。
+fn is_legacy_response_cache_hit(item: &Map<String, Value>) -> bool {
+    item.get("cacheSource").and_then(Value::as_str) == Some("hit")
+        || item.get("stream_end_reason").and_then(Value::as_str) == Some("cache_hit")
+}
+
+/// 协议感知的缓存命中率分母。
+///
+/// `costBreakdown.cacheInInput` 是写入时冻结的事实；旧行缺该键时按
+/// `provider_protocol` / `protocol` 推断，完全未知时按 exclusive 处理，
+/// 避免把命中率算高。
+fn cache_hit_denominator(item: &Map<String, Value>, input: i64, read: i64, write: i64) -> i64 {
+    let breakdown = item.get("costBreakdown").and_then(Value::as_object);
+    if let Some(billable_input) = breakdown
+        .and_then(|value| value.get("billableInputTokens"))
+        .and_then(Value::as_i64)
+    {
+        return billable_input.saturating_add(read).saturating_add(write);
+    }
+    let cache_in_input = breakdown
+        .and_then(|value| value.get("cacheInInput"))
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| {
+            let protocol = item
+                .get("provider_protocol")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("protocol").and_then(Value::as_str))
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            !protocol.contains("anthropic")
+        });
+    if cache_in_input {
+        input
+    } else {
+        input.saturating_add(read).saturating_add(write)
+    }
+}
+
 /// 从 payload 字段抽单行用量计数(与原 `Accumulator::add` 逐位同口径:
 /// cacheTokens 只计 cache_read;首字仅 >0 且**成功**计入;吞吐样本仅流式
 /// + 解码窗口有效 + 非缓冲突发)。
@@ -891,13 +936,25 @@ pub(crate) fn usage_sums_from_item(item: &Map<String, Value>, is_error: bool) ->
         Some(sample) => (sample.tokens, sample.ms),
         None => (0, 0.0),
     };
+    let input_tokens = int_or(item.get("input_tokens"), 0);
+    let (cache_read, cache_write, cache_hit_denominator_tokens) =
+        if is_legacy_response_cache_hit(item) {
+            (0, 0, 0)
+        } else {
+            let read = int_or(item.get("cache_read_tokens"), 0);
+            let write = int_or(item.get("cache_write_tokens"), 0);
+            let denominator = cache_hit_denominator(item, input_tokens, read, write);
+            (read, write, denominator)
+        };
     UsageSums {
         error_count: i64::from(is_error),
-        input_tokens: int_or(item.get("input_tokens"), 0),
+        input_tokens,
         output_tokens: output,
         total_tokens: int_or(item.get("total_tokens"), 0),
-        // cacheTokens 只累计 cache_read_tokens(Python 语义)。
-        cache_tokens: int_or(item.get("cache_read_tokens"), 0),
+        // cacheTokens 继续表示缓存读；缓存写与协议感知分母单独累计。
+        cache_tokens: cache_read,
+        cache_write_tokens: cache_write,
+        cache_hit_denominator_tokens,
         cost_usd: float_or(item.get("cost_usd"), 0.0),
         duration_ms_sum: float_or(item.get("duration_ms"), 0.0),
         first_byte_ms_sum: if first_byte_counted { first_byte } else { 0.0 },
@@ -967,6 +1024,8 @@ struct Accumulator {
     output_tokens: i64,
     total_tokens: i64,
     cache_tokens: i64,
+    cache_write_tokens: i64,
+    cache_hit_denominator_tokens: i64,
     cost_usd: f64,
     duration_sum: f64,
     // 2026-09-11 健康度浮层:首字延迟(first_byte_ms)与生成吞吐(output_tokens/生成秒)。
@@ -990,6 +1049,8 @@ impl Accumulator {
         self.output_tokens += sums.output_tokens;
         self.total_tokens += sums.total_tokens;
         self.cache_tokens += sums.cache_tokens;
+        self.cache_write_tokens += sums.cache_write_tokens;
+        self.cache_hit_denominator_tokens += sums.cache_hit_denominator_tokens;
         self.cost_usd += sums.cost_usd;
         self.duration_sum += sums.duration_ms_sum;
         self.first_byte_sum += sums.first_byte_ms_sum;
@@ -1033,8 +1094,11 @@ impl Accumulator {
     }
 
     fn cache_ratio(&self) -> f64 {
-        if self.input_tokens > 0 {
-            round_even(self.cache_tokens as f64 / self.input_tokens as f64, 4)
+        if self.cache_hit_denominator_tokens > 0 {
+            round_even(
+                self.cache_tokens as f64 / self.cache_hit_denominator_tokens as f64,
+                4,
+            )
         } else {
             0.0
         }
@@ -1318,6 +1382,10 @@ impl GroupRow {
         map.insert("avgDurationMs".to_owned(), number(total.avg_duration()));
         map.insert("cacheRatio".to_owned(), number(total.cache_ratio()));
         map.insert("cacheTokens".to_owned(), Value::from(total.cache_tokens));
+        map.insert(
+            "cacheWriteTokens".to_owned(),
+            Value::from(total.cache_write_tokens),
+        );
         map.insert("successRate".to_owned(), number(total.success_rate()));
         map.insert(
             "avgFirstByteMs".to_owned(),
@@ -1403,15 +1471,13 @@ impl SeriesRow {
             ("avgDurationMs", number(self.total.avg_duration())),
             ("cacheRatio", number(self.total.cache_ratio())),
             ("cacheTokens", Value::from(self.total.cache_tokens)),
+            (
+                "cacheWriteTokens",
+                Value::from(self.total.cache_write_tokens),
+            ),
             ("successRate", number(self.total.success_rate())),
-            (
-                "avgFirstByteMs",
-                number(self.total.avg_first_byte_ms()),
-            ),
-            (
-                "avgDecodeTps",
-                number(self.total.avg_decode_tps()),
-            ),
+            ("avgFirstByteMs", number(self.total.avg_first_byte_ms())),
+            ("avgDecodeTps", number(self.total.avg_decode_tps())),
         ])
     }
 }
@@ -1697,6 +1763,7 @@ fn recent_row(item: &Map<String, Value>, catalog: &ProviderCatalog) -> Value {
         ),
         ("cacheRatio", Value::from(0)),
         ("cacheTokens", Value::from(0)),
+        ("cacheWriteTokens", Value::from(0)),
         ("successRate", number(if status >= 400 { 0.0 } else { 1.0 })),
         ("key", string(key)),
         ("label", string(label)),
@@ -1971,7 +2038,13 @@ impl UsageStore for SqliteStore {
                 .read(move |connection| {
                     // 旧派生表(升级重建失败被保留)不做卷积读取 —— 列名
                     // 已变,查询必然失败;退回原始行聚合保证数值正确。
-                    let rollup_current = table_has_column(connection, "usage_rollup", "decode_tokens")?;
+                    let rollup_current = table_has_column(connection, "usage_rollup", "decode_tokens")?
+                        && table_has_column(connection, "usage_rollup", "cache_write_tokens")?
+                        && table_has_column(
+                            connection,
+                            "usage_rollup",
+                            "cache_hit_denominator_tokens",
+                        )?;
                     let rollup_floor: Option<i64> = if rollup_current {
                         connection
                             .query_row(
@@ -2105,6 +2178,7 @@ impl UsageStore for SqliteStore {
                     ("avgDurationMs", number(totals.avg_duration())),
                     ("cacheRatio", number(totals.cache_ratio())),
                     ("cacheTokens", Value::from(totals.cache_tokens)),
+                    ("cacheWriteTokens", Value::from(totals.cache_write_tokens)),
                     ("costUsd", number(round_even(totals.cost_usd, 10))),
                     ("errorCount", Value::from(totals.error_count)),
                     ("unpricedRequests", Value::from(totals.unpriced_count)),

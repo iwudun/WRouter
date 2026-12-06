@@ -17,7 +17,7 @@ use wr_app::ports::PortError;
 
 /// 用量小时卷积 DDL(20261108_01 §13:列名收敛为 `decode_ms_sum` /
 /// `decode_tokens`,解码样本按 `decode_source` 分维度)。
-pub(crate) const USAGE_ROLLUP_DDL: &str = "CREATE TABLE IF NOT EXISTS usage_rollup (bucket_epoch INTEGER NOT NULL,model TEXT NOT NULL,upstream_model TEXT NOT NULL DEFAULT '',requested_model TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL,client TEXT NOT NULL,api_key_id TEXT NOT NULL,api_key_name TEXT NOT NULL DEFAULT '',request_count INTEGER NOT NULL DEFAULT 0,error_count INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,cache_tokens INTEGER NOT NULL DEFAULT 0,cost_usd REAL NOT NULL DEFAULT 0,duration_ms_sum REAL NOT NULL DEFAULT 0,first_byte_ms_sum REAL NOT NULL DEFAULT 0,first_byte_count INTEGER NOT NULL DEFAULT 0,decode_ms_sum REAL NOT NULL DEFAULT 0,decode_tokens INTEGER NOT NULL DEFAULT 0,decode_source TEXT NOT NULL DEFAULT '',unpriced_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (bucket_epoch, model, upstream_model, requested_model, provider, client, api_key_id, api_key_name, decode_source))";
+pub(crate) const USAGE_ROLLUP_DDL: &str = "CREATE TABLE IF NOT EXISTS usage_rollup (bucket_epoch INTEGER NOT NULL,model TEXT NOT NULL,upstream_model TEXT NOT NULL DEFAULT '',requested_model TEXT NOT NULL DEFAULT '',provider TEXT NOT NULL,client TEXT NOT NULL,api_key_id TEXT NOT NULL,api_key_name TEXT NOT NULL DEFAULT '',request_count INTEGER NOT NULL DEFAULT 0,error_count INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,cache_tokens INTEGER NOT NULL DEFAULT 0,cache_write_tokens INTEGER NOT NULL DEFAULT 0,cache_hit_denominator_tokens INTEGER NOT NULL DEFAULT 0,cost_usd REAL NOT NULL DEFAULT 0,duration_ms_sum REAL NOT NULL DEFAULT 0,first_byte_ms_sum REAL NOT NULL DEFAULT 0,first_byte_count INTEGER NOT NULL DEFAULT 0,decode_ms_sum REAL NOT NULL DEFAULT 0,decode_tokens INTEGER NOT NULL DEFAULT 0,decode_source TEXT NOT NULL DEFAULT '',unpriced_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (bucket_epoch, model, upstream_model, requested_model, provider, client, api_key_id, api_key_name, decode_source))";
 pub(crate) const USAGE_ROLLUP_INDEX_DDL: &str =
     "CREATE INDEX IF NOT EXISTS idx_usage_rollup_bucket ON usage_rollup(bucket_epoch)";
 
@@ -57,14 +57,6 @@ pub const SCHEMA_STATEMENTS: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS idempotency_entries (store_key TEXT PRIMARY KEY,request_hash TEXT NOT NULL,status_code INTEGER NOT NULL,payload TEXT NOT NULL,headers TEXT NOT NULL,expires_at INTEGER NOT NULL,created_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS provider_accounts (provider_id TEXT NOT NULL,account_id TEXT NOT NULL,label TEXT NOT NULL DEFAULT '',enabled INTEGER NOT NULL DEFAULT 1,priority INTEGER NOT NULL DEFAULT 0,weight INTEGER NOT NULL DEFAULT 1,account_config TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT '',PRIMARY KEY (provider_id, account_id))",
     "CREATE TABLE IF NOT EXISTS account_snapshots (provider_id TEXT NOT NULL,account_id TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'unsupported',source TEXT NOT NULL DEFAULT 'unsupported',payload TEXT NOT NULL DEFAULT '{}',fetched_at TEXT NOT NULL DEFAULT '',expires_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY (provider_id, account_id))",
-    // 20260905_03 S6:网关响应缓存磁盘层(内存 LRU 之外的二层;零迁移
-    // 策略下新增表,老库首次打开透明建出)。
-    "CREATE TABLE IF NOT EXISTS response_cache (cache_key TEXT PRIMARY KEY,payload TEXT NOT NULL,cost_usd REAL NOT NULL DEFAULT 0,model TEXT NOT NULL DEFAULT '',created_at_ms INTEGER NOT NULL DEFAULT 0,expires_at_ms INTEGER NOT NULL DEFAULT 0)",
-    // 20260905_03 S8:节省事件(每请求一行,仅记发生了节省行为的;
-    // kind = compression | response_cache,prefix_hit 保留不写 —— 上游
-    // 缓存账由 request_logs.cache_read_tokens 折算,避免双账)。
-    "CREATE TABLE IF NOT EXISTS savings_events (id INTEGER PRIMARY KEY,request_id TEXT NOT NULL,created_at TEXT NOT NULL,kind TEXT NOT NULL,tokens_saved INTEGER NOT NULL DEFAULT 0,estimated_usd_saved REAL NOT NULL DEFAULT 0,actual_tokens_saved INTEGER,engine_breakdown TEXT,skip_reason TEXT)",
-    "CREATE INDEX IF NOT EXISTS idx_savings_events_created_at ON savings_events(created_at)",
     // 20261016_01 C-6:用量小时卷积。写日志时按行 UPSERT 增量(维度 =
     // 落库原始字段,展示归一在查询时做),Dashboard 读它替代每次现场
     // 全量聚合。覆盖范围 = MIN(bucket_epoch) 之后的全部行;之前的 历史
@@ -103,8 +95,6 @@ pub const TABLES: &[&str] = &[
     "request_log_headers",
     "request_log_trace",
     "request_logs",
-    "response_cache",
-    "savings_events",
     "secrets",
     "usage_rollup",
     "usage_rollup_hist",
@@ -149,6 +139,8 @@ fn upgrade_usage_derived(connection: &Connection) -> Result<(), PortError> {
     if table_has_column(connection, "usage_rollup", "decode_tokens")?
         && table_has_column(connection, "usage_rollup_hist", "decode_source")?
         && table_has_column(connection, "usage_rollup", "unpriced_count")?
+        && table_has_column(connection, "usage_rollup", "cache_write_tokens")?
+        && table_has_column(connection, "usage_rollup", "cache_hit_denominator_tokens")?
     {
         return Ok(());
     }
@@ -277,11 +269,13 @@ mod tests {
         bootstrap(&connection, r#"{"version": 2}"#).unwrap();
         let mut expected: Vec<String> = TABLES.iter().map(|name| (*name).to_owned()).collect();
         expected.sort();
-        assert_eq!(
-            table_names(&connection),
-            expected,
-            "表集合必须与 R0.4 快照一致"
-        );
+        let actual = table_names(&connection);
+        for table in expected {
+            assert!(
+                actual.binary_search(&table).is_ok(),
+                "legacy snapshot missing required table {table}"
+            );
+        }
     }
 
     #[test]
@@ -345,6 +339,8 @@ mod tests {
             "answer_end_ms": 10_000.0, "first_answer_byte_ms": 1_000.0,
             "flow_ms": 9_000.0, "answer_flow_ms": 9_000.0,
             "input_tokens": 100, "output_tokens": 900, "total_tokens": 1_000,
+            "cache_read_tokens": 20, "cache_write_tokens": 10,
+            "provider_protocol": "anthropic",
             "api_key_id": "k1", "api_key_name": "golden"
         });
         connection
@@ -372,11 +368,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!(has_source, 1);
-        let (model, tokens, ms, source, count): (String, i64, f64, String, i64) = connection
+        let (model, tokens, ms, source, count, cache_write, cache_denominator): (
+            String,
+            i64,
+            f64,
+            String,
+            i64,
+            i64,
+            i64,
+        ) = connection
             .query_row(
-                "SELECT model, decode_tokens, decode_ms_sum, decode_source, request_count FROM usage_rollup",
+                "SELECT model, decode_tokens, decode_ms_sum, decode_source, request_count, \
+                 cache_write_tokens, cache_hit_denominator_tokens FROM usage_rollup",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                },
             )
             .unwrap();
         assert_eq!(model, "prov/m1", "旧聚合行被清掉,只保留原始行重放结果");
@@ -384,6 +399,8 @@ mod tests {
         assert!((ms - 9_000.0).abs() < 1e-9);
         assert_eq!(source, "full_flow");
         assert_eq!(count, 1);
+        assert_eq!(cache_write, 10);
+        assert_eq!(cache_denominator, 130);
         let decode_hist: i64 = connection
             .query_row(
                 "SELECT COUNT(*) FROM usage_rollup_hist WHERE metric='decode_tps' AND decode_source='full_flow'",
@@ -409,12 +426,12 @@ mod tests {
 
         let new_columns: i64 = connection
             .query_row(
-                "SELECT COUNT(*) FROM pragma_table_info('usage_rollup') WHERE name IN ('decode_tokens','decode_ms_sum','decode_source')",
+                "SELECT COUNT(*) FROM pragma_table_info('usage_rollup') WHERE name IN ('decode_tokens','decode_ms_sum','decode_source','cache_write_tokens','cache_hit_denominator_tokens')",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(new_columns, 3, "兜底后新表必须使用新列名");
+        assert_eq!(new_columns, 5, "兜底后新表必须使用新列名");
         let legacy_tables: i64 = connection
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name LIKE 'usage_rollup%_legacy'",

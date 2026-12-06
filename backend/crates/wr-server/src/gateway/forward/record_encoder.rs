@@ -4,7 +4,6 @@ use super::delivery::{EmissionBatch, SourceSpan};
 use super::*;
 use wr_domain::semantic::client_stream::ClientStream;
 use wr_domain::semantic::source::{SourceFacts, SourceObserver};
-use wr_domain::semantic::stream::StreamAggregator;
 use wr_domain::wire::record::RawRecord;
 
 /// 把一条无损记录解释成源事实并编码为待提交帧。
@@ -22,9 +21,6 @@ pub(super) struct RecordEncoder<'a> {
     pub(super) observed_bytes: &'a mut usize,
     pub(super) response_chunks: &'a mut Vec<String>,
     pub(super) trace_items: &'a mut Vec<Value>,
-    /// 缓存装配:仅缓存启用时累积语义事件/快照,结束时编码成客户端
-    /// 完整响应再入缓存(绝不能把原始 SSE 当 JSON 存储)。
-    pub(super) cache_aggregator: Option<&'a mut StreamAggregator>,
 }
 
 impl RecordEncoder<'_> {
@@ -57,16 +53,8 @@ impl RecordEncoder<'_> {
         }
         // Received 始终记录;生命周期门在接受侧拒绝的尾随事件也会留下
         // 违规计数,但不进入已提交投影。确切重放帧只计 Received,不再
-        // 喂给转换泵或缓存聚合器(原生 Raw 仍按原字节输出)。
+        // 喂给转换泵(原生 Raw 仍按原字节输出)。
         let accepted = self.observer.observe(&facts);
-        if accepted && let Some(aggregator) = self.cache_aggregator.as_deref_mut() {
-            for event in facts.events.iter().cloned() {
-                let _ = aggregator.push(event);
-            }
-            if let Some(snapshot) = &facts.snapshot {
-                aggregator.merge_snapshot(snapshot.format, &snapshot.value);
-            }
-        }
         if observation_only {
             return Ok(None);
         }

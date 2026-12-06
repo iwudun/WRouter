@@ -8,12 +8,10 @@ use super::*;
 use wr_domain::protocol::contract::{BodyMode, ResponseExecutor};
 use wr_domain::semantic::client_stream::{ClientStream, build_client_stream};
 use wr_domain::semantic::source::SourceObserver;
-use wr_domain::semantic::stream::StreamAggregator;
 use wr_domain::wire::error::WireLimits;
 use wr_domain::wire::record::{RawRecord, RecordSource, RecordView};
 use wr_domain::wire::{RecordFramer, ndjson::NdjsonFramer, sse::SseFramer};
 
-use super::cache_replay::replay_cached_response;
 use super::record_encoder::RecordEncoder;
 use super::stream_control::{continuation_gate, record_stream_client_gone};
 
@@ -395,19 +393,11 @@ pub(super) async fn run_stream_pipeline(
     let aggregate_name = effective_aggregate.as_ref().map(|group| group.name.clone());
     // 聚合组借用(sticky 成功回写消费;单模型为 None)。
     let group_ref = effective_aggregate.as_ref();
-    // 20260905_03:全局节省动作解析(20261101_02 T3-B:规则层已删)。
+    // 缓存亲和动作解析(历史模块名 savings;仅粘性/前缀钉扎)。
     let resolved_savings = resolve_savings(&snapshot.config.savings);
-    // S4/S5:token 压缩管线(与非流式同构;auto 档按估算 token 阈值触发,
-    // full 恒进;off → None)。
-    let compression_report = wr_domain::compression::compress_request_body(
-        payload,
-        resolved_savings.compression_tier,
-        snapshot.config.savings.compression.threshold_tokens,
-    );
-    let savings_extra = compression_extra_map(&compression_report);
 
     // S7:上下文预检(与非流式同构;全部装不下 → SSE 明确错误)。
-    let estimated_tokens = wr_domain::compression::estimate_tokens(payload);
+    let estimated_tokens = wr_domain::gateway::estimate_request_tokens(payload);
     let plan = context_prefilter_plan(&snapshot, plan, estimated_tokens);
     if plan.attempts.is_empty() {
         let message = format!(
@@ -596,57 +586,6 @@ pub(super) async fn run_stream_pipeline(
         );
         let body = access_policy::policy_denied_body(&decision);
         let _ = delivery.error(protocol, 403, &body).await;
-        return Ok(());
-    }
-
-    // --- S6:响应缓存精确键命中(20260905_03 §4.4;流式合成 SSE 重放)---
-    // 门控与非流式同构;命中帧经 synthesis 逐帧下发,计费 $0。
-    let cache_bypass = headers.iter().any(|(key, value)| {
-        key.eq_ignore_ascii_case("x-wr-no-cache") && value.trim().eq_ignore_ascii_case("true")
-    });
-    // 20260905_04:聚合请求不进响应缓存(与非流式同口径)。
-    let cache_endpoint = response_cache_endpoint(
-        &snapshot,
-        protocol,
-        &plan,
-        route_target.as_ref().or_else(|| {
-            plan.attempts
-                .first()
-                .and_then(|attempt| attempt.target.as_ref())
-        }),
-    );
-    let response_cache_key = if resolved_savings.response_cache
-        && !cache_bypass
-        && !is_aggregate_model
-        && let Some((_, endpoint)) = &cache_endpoint
-    {
-        wr_domain::gateway::response_cache_key(
-            protocol,
-            payload,
-            &endpoint.key,
-            &endpoint.identity(),
-        )
-    } else {
-        None
-    };
-    if replay_cached_response(
-        deps,
-        &snapshot,
-        protocol,
-        payload,
-        &model,
-        request_id,
-        identity,
-        headers,
-        delivery,
-        started,
-        &attempts,
-        &savings_extra,
-        response_cache_key.as_deref(),
-        cache_endpoint.as_ref(),
-    )
-    .await?
-    {
         return Ok(());
     }
 
@@ -937,17 +876,6 @@ pub(super) async fn run_stream_pipeline(
             let mut trace_items: Vec<Value> = Vec::new();
             let mut captured_bytes = 0usize;
             let mut observed_bytes = 0usize;
-            // S6:上游 SSE 原始字节缓冲(完成时经非流聚合装配入缓存)。
-            // 20261016_01 B-3:响应缓存未启用时不再无条件累积完整上游流
-            //(长流白复制一份原始字节)。
-            // P5-5:缓存装配只累积语义事件,不再复制整条上游原始字节;
-            // SSE 原文不是可重放的客户端 JSON。
-            // W2-5:聚合预算复用 `response_cache.memory_max_bytes`;超限后
-            // 聚合器标记 suppressed,结束时不写缓存(绝不写截断结果)。
-            let cache_budget = snapshot.config.savings.response_cache.memory_max_bytes;
-            let mut cache_aggregator = response_cache_key
-                .is_some()
-                .then(|| StreamAggregator::with_budget(cache_budget));
             let mut attempt: u32 = 0;
             let max_retries = provider.max_retries;
             let url = endpoint_with_query(
@@ -1724,24 +1652,6 @@ pub(super) async fn run_stream_pipeline(
                                 &stream_usage,
                                 snapshot.config.cost.usd_cny_rate,
                             );
-                            if resolved_savings.response_cache
-                                && let Some(cache_key) = &response_cache_key
-                            {
-                                response_cache_store_entry(
-                                    deps,
-                                    cache_key,
-                                    &decoded.body,
-                                    cost_outcome.usd,
-                                    &model,
-                                    &snapshot.config.savings.response_cache,
-                                )
-                                .await;
-                            }
-                            record_compression_savings(
-                                deps,
-                                request_id,
-                                compression_report.as_ref(),
-                            );
                             deps.record_log_extra(
                                 &snapshot,
                                 request_id,
@@ -1761,7 +1671,7 @@ pub(super) async fn run_stream_pipeline(
                                     error: None,
                                 },
                                 {
-                                    let mut log_extra = savings_extra.clone();
+                                    let mut log_extra = Map::new();
                                     log_extra.insert(
                                         "provider_protocol".to_owned(),
                                         Value::String(
@@ -1984,7 +1894,6 @@ pub(super) async fn run_stream_pipeline(
                                             observed_bytes: &mut observed_bytes,
                                             response_chunks: &mut response_chunks,
                                             trace_items: &mut trace_items,
-                                            cache_aggregator: cache_aggregator.as_mut(),
                                         };
                                         match encoder.encode(&record, observation_only) {
                                             Ok(Some(batch)) => {
@@ -2327,7 +2236,6 @@ pub(super) async fn run_stream_pipeline(
                                             observed_bytes: &mut observed_bytes,
                                             response_chunks: &mut response_chunks,
                                             trace_items: &mut trace_items,
-                                            cache_aggregator: cache_aggregator.as_mut(),
                                         };
                                         match encoder.encode(&record, observation_only) {
                                             Ok(Some(batch)) => {
@@ -2612,44 +2520,6 @@ pub(super) async fn run_stream_pipeline(
                                 &observer.usage(),
                                 snapshot.config.cost.usd_cny_rate,
                             );
-                            if resolved_savings.response_cache
-                                && let Some(cache_key) = &response_cache_key
-                                && let Some(aggregator) = cache_aggregator.take()
-                            {
-                                if aggregator.is_suppressed() {
-                                    tracing::warn!(
-                                        target: "wrouter.gateway.proxy",
-                                        request_id = %request_id,
-                                        protocol,
-                                        budget_bytes = cache_budget,
-                                        "response_cache_suppressed"
-                                    );
-                                } else if let Some(source) =
-                                    wr_domain::semantic::SourceProtocol::parse(protocol)
-                                {
-                                    let response = aggregator.into_partial_response();
-                                    if let Ok(encoded) =
-                                        wr_domain::semantic::synthesis::synthesize_client_response(
-                                            source, &response,
-                                        )
-                                    {
-                                        response_cache_store_entry(
-                                            deps,
-                                            cache_key,
-                                            &encoded,
-                                            cost_outcome.usd,
-                                            &model,
-                                            &snapshot.config.savings.response_cache,
-                                        )
-                                        .await;
-                                    }
-                                }
-                            }
-                            record_compression_savings(
-                                deps,
-                                request_id,
-                                compression_report.as_ref(),
-                            );
                             let captured_text = response_chunks.concat();
                             capture_with(&capture, |slot| {
                                 slot.set_headers(capture_enabled, &stream.headers);
@@ -2685,7 +2555,7 @@ pub(super) async fn run_stream_pipeline(
                                     error: None,
                                 },
                                 {
-                                    let mut log_extra = savings_extra.clone();
+                                    let mut log_extra = Map::new();
                                     log_extra.insert(
                                         "provider_protocol".to_owned(),
                                         Value::String(

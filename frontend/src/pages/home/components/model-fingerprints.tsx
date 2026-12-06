@@ -10,7 +10,6 @@ import { motion } from "motion/react";
 import {
   ChevronDown, Database, Download, Fingerprint, LoaderCircle, Plus, Search, Trash2, Upload
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle

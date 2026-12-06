@@ -68,7 +68,6 @@ use super::quota;
 use super::request_log::{
     AnswerTiming, RequestLogEvent, RequestLogExtra, RequestLogRecorder, preview_for,
 };
-use super::response_cache;
 use super::savings::{ResolvedSavings, resolve_savings};
 use super::session_affinity::{self, AffinityEntry, PrefixPinEntry};
 use super::{ConfigSnapshot, GatewayDeps};
@@ -467,7 +466,6 @@ impl ForwardError {
 // ---------------------------------------------------------------------------
 
 mod cache_io;
-mod cache_replay;
 mod credential;
 mod decisions;
 mod delivery;

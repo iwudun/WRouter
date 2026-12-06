@@ -577,27 +577,6 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
       : inFlightRow
         ? [inFlightRow]
         : [];
-  // 压缩明细(方案 20260905_03 §4.6):估算节省 token + 每引擎徽标
-  // (生效引擎显示字符量变化,跳过引擎显示 skip 原因)。
-  const compression = item.compression;
-  const compressionSavingsTokens = compression?.tokensSavedEstimate ?? 0;
-  const compressionEngineBadges = compression && compression.engines.length > 0 ? (
-    <div className="mt-3 flex flex-wrap gap-1.5">
-      {compression.engines.map((engine) => (
-        <Badge
-          key={engine.id}
-          title={engine.changed
-            ? `${engine.charsBefore} → ${engine.charsAfter}`
-            : engine.skipReason ?? undefined}
-          variant={engine.changed ? "secondary" : "outline"}
-        >
-          {engine.changed
-            ? `${engine.id}: ${formatCompactNumber(engine.charsBefore, numberLocale)}→${formatCompactNumber(engine.charsAfter, numberLocale)}`
-            : `${engine.id}: ${engine.skipReason ?? "skipped"}`}
-        </Badge>
-      ))}
-    </div>
-  ) : null;
 
   return (
     <div className="network-detail border-b">
@@ -613,15 +592,6 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
             <CallLogTokenRow label={t("密钥")} value={item.apiKeyName || "-"} />
             {item.proxy ? <CallLogTokenRow label={t("代理出口")} mono value={item.proxy} /> : null}
           </dl>
-          {compressionSavingsTokens > 0 || compressionEngineBadges ? (
-            <div className="mt-4">
-              <CallLogSectionTitle icon={Info} label={t("压缩")} />
-              <dl className="mt-2 divide-y divide-border/50">
-                <CallLogTokenRow label={t("压缩节省")} title={t("估算节省的请求 token（压缩前 - 压缩后，按字符/4 折算）")} value={`${formatCompactNumber(compressionSavingsTokens, numberLocale)} ${t("tokens")} (${t("估算")})`} />
-              </dl>
-              {compressionEngineBadges}
-            </div>
-          ) : null}
         </section>
         <section className="min-w-0 border-t border-border/60 pt-4 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
           <CallLogSectionTitle icon={Gauge} label={t("耗时与速度")} />
@@ -647,7 +617,7 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
         <section className="min-w-0 border-t border-border/60 pt-4 2xl:border-l 2xl:border-t-0 2xl:pl-5 2xl:pt-0">
           <CallLogSectionTitle icon={Info} label={t("费用与结果")} />
           <dl className="mt-2 divide-y divide-border/50">
-            {/* 20261126_01 §7.3 三档:未定价 / 金额 / -(无用量、缓存命中、旧行)。 */}
+            {/* 20261126_01 §7.3 三档:未定价 / 金额 / -(无用量、旧行)。 */}
             <CallLogTokenRow
               label={t("成本")}
               value={
@@ -662,7 +632,6 @@ function CallLogExpandedDetails({ item, onOpenDetail }: { item: CallLogEntry; on
             <CallLogTokenRow label={t("流式请求")} value={item.isStream ? t("Yes") : t("No")} />
             {item.reasoningEffort ? <CallLogTokenRow label={t("Reasoning effort")} value={item.reasoningEffort} /> : null}
             <CallLogTokenRow label={t("结束原因")} mono value={item.endReason || "-"} />
-            {item.cacheSource === "hit" ? <CallLogTokenRow label={t("响应缓存")} value={`${t("命中")} · ${t("节省")} ${format(item.costSavedUsd ?? 0)}`} /> : null}
           </dl>
         </section>
       </div>

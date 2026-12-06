@@ -704,9 +704,10 @@ fn upsert_usage_rollup(
              provider, client, api_key_id, api_key_name, request_count, error_count, \
              input_tokens, output_tokens, total_tokens, cache_tokens, cost_usd, \
              duration_ms_sum, first_byte_ms_sum, first_byte_count, decode_ms_sum, \
-             decode_tokens, decode_source, unpriced_count) \
+             decode_tokens, decode_source, unpriced_count, cache_write_tokens, \
+             cache_hit_denominator_tokens) \
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
-             ?17, ?18, ?19, ?20, ?21, ?22) \
+             ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24) \
              ON CONFLICT(bucket_epoch, model, upstream_model, requested_model, provider, \
              client, api_key_id, api_key_name, decode_source) DO UPDATE SET \
              request_count = request_count + excluded.request_count, \
@@ -721,7 +722,9 @@ fn upsert_usage_rollup(
              first_byte_count = first_byte_count + excluded.first_byte_count, \
              decode_ms_sum = decode_ms_sum + excluded.decode_ms_sum, \
              decode_tokens = decode_tokens + excluded.decode_tokens, \
-             unpriced_count = unpriced_count + excluded.unpriced_count",
+             unpriced_count = unpriced_count + excluded.unpriced_count, \
+             cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, \
+             cache_hit_denominator_tokens = cache_hit_denominator_tokens + excluded.cache_hit_denominator_tokens",
             params![
                 bucket_epoch,
                 dims.model,
@@ -749,6 +752,8 @@ fn upsert_usage_rollup(
                 sums.decode_tokens,
                 decode_source,
                 sums.unpriced_count,
+                sums.cache_write_tokens,
+                sums.cache_hit_denominator_tokens,
             ],
         )
         .context("upsert usage_rollup")?;

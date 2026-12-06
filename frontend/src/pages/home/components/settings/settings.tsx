@@ -19,8 +19,8 @@ import {
 import { AboutSettingsPage } from "./settings-about";
 // 20260906_01 F2:代理分区(默认策略 + 命名预设 CRUD)独立成文件。
 import { ProxySettingsSection } from "./settings-proxy";
-// 20261101_02 T3-B:成本节省分区(全局 savings 开关 + 全局回退)独立成文件。
-import { SavingsSettingsSection } from "./settings-savings";
+// 缓存效果分区(会话粘性/前缀钉扎 + 全局回退)独立成文件。
+import { CacheSettingsSection } from "./settings-savings";
 import { CostSettingsSection } from "./settings-cost";
 // 20261102_01 P6:服务控制分区(暂停 / 恢复 / 退出服务)独立成文件。
 import { ServiceControlSection } from "./settings-service";
@@ -201,7 +201,7 @@ function GeneralSettingsPage({
         t={(value) => copy.text[value] ?? value}
       />
       <ProxySettingsSection config={config} copy={copy} onChange={onChangeProxy} />
-      <SavingsSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
+      <CacheSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
       {/* 20261126_01 §7.5:全局费用展示(节省分区之后、数据分区之前)。 */}
       <CostSettingsSection config={config} t={(value) => copy.text[value] ?? value} updateConfig={updateConfig} />
       <DataSettingsSection appInfo={appInfo} copy={copy} />

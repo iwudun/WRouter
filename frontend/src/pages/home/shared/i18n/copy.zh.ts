@@ -45,13 +45,8 @@ export const copyZh: AppCopy = {
     primaryNavigation: "主导航"
   },
       text: {
-    "Cost savings": "成本节省",
-    "Applies to every request routed through the gateway. All actions default to off.": "作用于网关转发的所有请求;各项动作默认关闭。",
-    "Token compression": "Token 压缩",
-    "Auto compresses long prompts past the threshold before they leave; Full always compresses; Off never does.": "Auto 档在超长请求发出前按阈值压缩;Full 恒压缩;Off 不压缩。",
-    "Auto threshold (estimated tokens)": "Auto 阈值(估算 token)",
-    "Response cache": "响应缓存",
-    "Cache identical responses (temperature 0) and replay them on hit - the upstream is not called again.": "缓存相同请求(temperature 0)的响应,命中即回放,不再调用上游。",
+    "Cache effects": "缓存效果",
+    "Keep sessions and prefixes on the same upstream to improve prompt cache hits. All actions default to off.": "让同一会话和前缀尽量落到同一上游，提高 Prompt 缓存命中率；各项动作默认关闭。",
     "Session stickiness": "会话粘性",
     "Keep one provider across turns of the same session so its prompt cache stays warm. The binding is released when the target turns unhealthy.": "同一会话的多轮请求粘住同一供应商,保持其 prompt 缓存热度;目标不健康时自动释放。",
     "Sticky TTL (seconds)": "粘性有效期(秒)",
@@ -88,9 +83,6 @@ export const copyZh: AppCopy = {
     "Service control is unavailable": "服务控制不可用",
     "Restart command": "重启命令",
 
-    // 20260905_03 成本节省(方案 §4.6)。
-    "Savings": "节省",
-    "Compression savings": "压缩节省",
     // 2026-09-26 调用日志状态重构:五档状态 + 思考强度徽章。
     "Pending": "等待中",
     "Processing": "处理中",
@@ -152,11 +144,9 @@ export const copyZh: AppCopy = {
     "high": "高",
     "xhigh": "超高",
     "none": "关闭",
-    "Response cache savings": "响应缓存节省",
     "hits": "次",
     "Estimated": "估算",
     "Strip": "剥离",
-    "Savings amounts are estimates based on provider billing prices.": "节省金额为按供应商 billing 单价折算的估算值。",
     "7d": "7 天",
     "30d": "30 天",
     "Search call logs": "搜索调用日志",
@@ -327,7 +317,7 @@ export const copyZh: AppCopy = {
     "Cache tokens": "缓存 Token",
     "Cache write": "缓存写入",
     "Cached tokens": "缓存 Token",
-    "Cached tokens divided by input tokens in the selected range": "所选范围内缓存命中 Token ÷ 输入 Token",
+    "Cached read tokens divided by protocol-aware prompt tokens in the selected range": "所选范围内缓存读取 Token ÷ 协议感知的 Prompt 总 Token",
     "Cache hit rate": "缓存命中率",
     "Cancel": "取消",
     "Channel": "频道",

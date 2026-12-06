@@ -145,21 +145,12 @@ pub async fn forward_json(
         });
     }
     let plan = build_fallback_plan(&snapshot, &model);
-    // 20260905_03:全局节省动作解析(20261101_02 T3-B:规则层已删)。
+    // 缓存亲和动作解析(历史模块名 savings;仅粘性/前缀钉扎)。
     let resolved_savings = resolve_savings(&snapshot.config.savings);
-    // S4/S5:token 压缩管线(auto 档按估算 token 阈值触发,full 恒进;
-    // off → None)。压缩发生在路由改写之后、出站之前,调用日志与节省
-    // 度量消费同一份报告。
-    let compression_report = wr_domain::compression::compress_request_body(
-        &mut payload,
-        resolved_savings.compression_tier,
-        snapshot.config.savings.compression.threshold_tokens,
-    );
-    let savings_extra = compression_extra_map(&compression_report);
 
     // S7:上下文预检(20260905_03 §4.5)—— 估算一次 prompt token,装不下
     // 的计划候选剔除;全部装不下 → 明确错误,不发起必败上游调用。
-    let estimated_tokens = wr_domain::compression::estimate_tokens(&payload);
+    let estimated_tokens = wr_domain::gateway::estimate_request_tokens(&payload);
     let plan = context_prefilter_plan(&snapshot, plan, estimated_tokens);
     if plan.attempts.is_empty() {
         let message = format!(
@@ -422,14 +413,6 @@ pub async fn forward_json(
     // --- 三层回退请求 ----------------------------------------------------
     // 全链耗尽/无候选:先落一条 no_provider 审计行,再把异常外抛给 HTTP 层
     // 转 502(镜像 forwarding.py 的 except 分支顺序)。
-    // --- S6:响应缓存精确键命中(20260905_03 §4.4)------------------------
-    // 门控:savings.responseCache(全局 enabled + 规则覆盖)且无
-    // x-wr-no-cache 旁路;键只在显式 temperature==0 时存在。
-    let cache_bypass = headers.iter().any(|(key, value)| {
-        key.eq_ignore_ascii_case("x-wr-no-cache") && value.trim().eq_ignore_ascii_case("true")
-    });
-    // 20260905_04:聚合请求不进响应缓存 —— 精确键含聚合名而候选实际模型
-    // 可变,同键不同模型的命中语义不可解释(宁可少命中,不可错误命中)。
     // 生效目标 = 引擎/显式前缀 target,缺失时回退 plan 首 attempt 的解析
     // 目标(直发聚合名且无规则命中时 route_target 为 None,聚合语义仍生效)。
     let effective_target = route_target.as_ref().or_else(|| {
@@ -437,94 +420,11 @@ pub async fn forward_json(
             .first()
             .and_then(|attempt| attempt.target.as_ref())
     });
-    let is_aggregate_request = matches!(effective_target, Some(RouteModelRef::Aggregate(_)));
     // 聚合规范名(响应 model 回写用;`model` 变量会被逐候选重写污染)。
     let aggregate_name = match effective_target {
         Some(RouteModelRef::Aggregate(reference)) => Some(reference.group.name.clone()),
         _ => None,
     };
-    let cache_endpoint = response_cache_endpoint(&snapshot, protocol, &plan, effective_target);
-    let response_cache_key = if resolved_savings.response_cache
-        && !cache_bypass
-        && !is_aggregate_request
-        && let Some((_, endpoint)) = &cache_endpoint
-    {
-        wr_domain::gateway::response_cache_key(
-            protocol,
-            &payload,
-            &endpoint.key,
-            &endpoint.identity(),
-        )
-    } else {
-        None
-    };
-    if let Some(cache_key) = &response_cache_key
-        && let Some(hit) =
-            response_cache_lookup(deps, cache_key, &snapshot.config.savings.response_cache).await
-    {
-        // 命中:计费 $0,节省金额单列(x-wr-cost-saved),日志照记
-        // (cacheSource 标记,方案 §4.4)。用量对象按协议定位(Gemini 在
-        // usageMetadata,§6.6)。
-        let usage = wr_domain::usage::normalize_usage(usage_object(&hit.payload, protocol));
-        let cost_saved = hit.cost_usd;
-        record_cache_hit_savings(deps, request_id, &usage);
-        let mut hit_extra = savings_extra.clone();
-        hit_extra.insert("cacheSource".to_owned(), json!("hit"));
-        hit_extra.insert("costSavedUsd".to_owned(), json!(cost_saved));
-        let cached_provider_id = if let Some((provider, endpoint)) = &cache_endpoint {
-            let effective = provider.with_endpoint(endpoint);
-            hit_extra.insert(
-                "provider_protocol".to_owned(),
-                Value::String(effective.effective_wire_protocol().to_owned()),
-            );
-            hit_extra.insert("provider_endpoint".to_owned(), endpoint.to_log_value());
-            Some(provider.id.clone())
-        } else {
-            None
-        };
-        deps.record_log_extra(
-            &snapshot,
-            request_id,
-            &RequestLogEvent {
-                protocol: protocol.to_owned(),
-                model: model.clone(),
-                status: 200,
-                stream: false,
-                duration_ms: elapsed_ms(started),
-                provider_attempts: trail_provider_ids(&attempts),
-                retry_attempts: trail_values(&attempts),
-                end_reason: "cache_hit",
-                provider: cached_provider_id,
-                account: None,
-                api_key_id: Some(identity.key_id.clone()),
-                first_byte_ms: None,
-                error: None,
-            },
-            RequestLogExtra::default()
-                .with_identity(&identity.key_name)
-                .with_preview(RequestLogRecorder::call_logs_enabled(&snapshot), &payload)
-                .with_usage(usage, 0.0)
-                .with_requested_model(requested_model.as_deref().unwrap_or_default(), &model)
-                .with_request_meta(
-                    Some(&client_label(&headers)),
-                    Some("POST"),
-                    Some(protocol),
-                    Some(&iso_now()),
-                )
-                .with_extra(hit_extra),
-        );
-        let age_ms = session_affinity::now_ms().saturating_sub(hit.created_at_ms);
-        return Ok(ForwardJsonResult {
-            status: 200,
-            body: hit.payload,
-            headers: vec![
-                ("x-wr-cache".to_owned(), "hit".to_owned()),
-                ("x-wr-cache-age-ms".to_owned(), age_ms.to_string()),
-                ("x-wr-cost-saved".to_owned(), format!("{cost_saved:.6}")),
-            ],
-            raw_body: None,
-        });
-    }
 
     let ForwardSuccess {
         response,
@@ -731,28 +631,10 @@ pub async fn forward_json(
         snapshot.config.cost.usd_cny_rate,
     );
     let cost_usd = cost_outcome.usd;
-    // S6:成功响应入缓存(只由成功响应写入;存解码后的客户端协议 JSON)。
-    if response.status < 400
-        && let Some(cache_key) = &response_cache_key
-    {
-        response_cache_store_entry(
-            deps,
-            cache_key,
-            &body,
-            cost_usd,
-            &model,
-            &snapshot.config.savings.response_cache,
-        )
-        .await;
-    }
-    // S8:压缩节省记账(仅上游成功;缓存命中路径已单记一笔)。
-    if response.status < 400 {
-        record_compression_savings(deps, request_id, compression_report.as_ref());
-    }
     let response_text = String::from_utf8_lossy(&response.body).into_owned();
     // §3.4 双归属:聚合请求补记实际调用的上游模型(键 `upstream_model`;
     // 非聚合请求 actual_model == model,不产生键,日志形态零变化)。
-    let mut log_extra = savings_extra.clone();
+    let mut log_extra = Map::new();
     log_extra.insert(
         "provider_protocol".to_owned(),
         Value::String(provider.effective_wire_protocol().to_owned()),

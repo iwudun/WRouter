@@ -20,9 +20,7 @@ import type {
   RequestLogBody,
   RequestLogEntry,
   RouterFallbackConfig,
-  RouterCompressionTier,
   RouterFallbackMode,
-  SavingsStatsSnapshot,
   UsageComparisonRow,
   UsageSeriesPoint,
   UsageStatsFilter,
@@ -78,7 +76,6 @@ import {
   apiKeyExpirationOptions,
   navigationGroups,
   providerProtocolOptions,
-  routerCompressionTierOptions,
   routerFallbackModeOptions,
   usageRangeOptions
 } from "../options";
@@ -130,7 +127,6 @@ export {
   apiKeyExpirationOptions,
   navigationGroups,
   providerProtocolOptions,
-  routerCompressionTierOptions,
   routerFallbackModeOptions,
   usageRangeOptions
 };
@@ -141,5 +137,5 @@ export {
   providerUrlWithDefaultScheme
 };
 export type {
-  AppConfig, AppInfo, AppSaveConfigOptions, AppUpdateStatus, ApiKeyConfig, GatewayProviderConfig, GatewayProviderProbeResult, GatewayProviderProtocol, GatewayStatus, ProviderAccountMeter, ProviderAccountSnapshot, ProviderCredentialAccountStat, ProviderCredentialConfig, ProviderCredentialStrategy, ProviderProxyOverride, ProxyNetworkBody, ProxyPreset, ProxyUpstreamConfig, RequestLogBody, RequestLogEntry, RouterCompressionTier, RouterFallbackConfig, RouterFallbackMode, SavingsStatsSnapshot, UsageComparisonRow, UsageSeriesPoint, UsageStatsFilter, UsageStatsRange, UsageStatsSnapshot, UsageTotals
+  AppConfig, AppInfo, AppSaveConfigOptions, AppUpdateStatus, ApiKeyConfig, GatewayProviderConfig, GatewayProviderProbeResult, GatewayProviderProtocol, GatewayStatus, ProviderAccountMeter, ProviderAccountSnapshot, ProviderCredentialAccountStat, ProviderCredentialConfig, ProviderCredentialStrategy, ProviderProxyOverride, ProxyNetworkBody, ProxyPreset, ProxyUpstreamConfig, RequestLogBody, RequestLogEntry, RouterFallbackConfig, RouterFallbackMode, UsageComparisonRow, UsageSeriesPoint, UsageStatsFilter, UsageStatsRange, UsageStatsSnapshot, UsageTotals
 };

@@ -60,34 +60,6 @@ pub fn build_fallback_plan(snapshot: &ConfigSnapshot, model: &str) -> RouteExecu
     resolve_execution_plan(&snapshot.compiled, Some(model), true)
 }
 
-/// 响应缓存只覆盖单 provider、单计划 attempt 的非聚合请求；端点解析
-/// 失败时返回 None，让候选层记录配置错误而不是命中旧缓存。
-pub(super) fn response_cache_endpoint(
-    snapshot: &ConfigSnapshot,
-    protocol: &str,
-    plan: &RouteExecutionPlan,
-    effective_target: Option<&RouteModelRef>,
-) -> Option<(Provider, SelectedEndpoint)> {
-    if plan.attempts.len() != 1 {
-        return None;
-    }
-    let Some(RouteModelRef::Provider(reference)) = effective_target else {
-        return None;
-    };
-    let target_id = reference
-        .provider
-        .get("id")
-        .and_then(Value::as_str)
-        .or_else(|| reference.provider.get("name").and_then(Value::as_str))
-        .unwrap_or("");
-    let provider = snapshot
-        .providers
-        .iter()
-        .find(|provider| provider.id == target_id)?;
-    let endpoint = provider.select_endpoint(protocol, &reference.model).ok()?;
-    Some((provider.clone(), endpoint))
-}
-
 /// `_select_provider`(provider_selection.py 主路径):仅显式 Provider 引用
 /// 可选中(2026-09-26 调用契约)。裸模型名全池 fail-open 通道下线 ——
 /// 未解析选择器由调用契约前置 400 拦截;目标供应商熔断时不在此拦截,
@@ -634,19 +606,6 @@ pub(super) fn upstream_model_extra(actual_model: &str, request_model: &str) -> M
     let mut map = Map::new();
     if !actual_model.is_empty() && actual_model != request_model {
         map.insert("upstream_model".to_owned(), json!(actual_model));
-    }
-    map
-}
-
-/// 压缩报告 → 日志 extra 键(20260905_03 S4/S5):key 固定 `compression`;
-/// 未进管线(off / 非 dict body)时返回空 map(with_extra 对空合并不
-/// 产生任何键,日志形态与升级前一致)。
-pub(super) fn compression_extra_map(
-    report: &Option<wr_domain::compression::CompressionReport>,
-) -> serde_json::Map<String, Value> {
-    let mut map = serde_json::Map::new();
-    if let Some(report) = report {
-        map.insert("compression".to_owned(), report.to_value());
     }
     map
 }

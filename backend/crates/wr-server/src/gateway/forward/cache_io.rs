@@ -1,70 +1,10 @@
-// 20260905_03 S6/S7:响应缓存查找/写入 + 上下文预检
-// 20261013_01 C1 自 forward.rs 纯搬移;经 `use super::*` 复用共享类型。
+// 上下文预检与请求路径共享辅助。
 
 use super::*;
 
 // ---------------------------------------------------------------------------
-// 20260905_03 S6/S7:响应缓存查找/写入 + 上下文预检
+// 上下文预检
 // ---------------------------------------------------------------------------
-
-/// S6:响应缓存查找(内存 → 磁盘晋升)。TTL 由配置驱动:内存层用
-/// memory_ttl_secs,晋升条目按剩余磁盘 TTL 保留语义近似为 memory TTL。
-pub(super) async fn response_cache_lookup(
-    deps: &GatewayDeps,
-    key: &str,
-    config: &wr_infra::config::SavingsResponseCacheConfig,
-) -> Option<response_cache::CachedResponse> {
-    let now = session_affinity::now_ms();
-    if let Some(hit) = deps.response_cache.get(key, now) {
-        return Some(hit);
-    }
-    let disk = deps.store.response_cache_get(key, now).await.ok()??;
-    let entry = response_cache::CachedResponse {
-        payload: disk.payload.clone(),
-        cost_usd: disk.cost_usd,
-        model: disk.model,
-        created_at_ms: disk.created_at_ms,
-    };
-    // 晋升内存(读路径;TTL 用内存层默认语义)。
-    deps.response_cache
-        .put(key, entry.clone(), config.memory_ttl_secs * 1000, now);
-    Some(entry)
-}
-
-/// S6:成功响应写入两层缓存(内存 + 磁盘;磁盘失败静默降级为仅内存)。
-pub(super) async fn response_cache_store_entry(
-    deps: &GatewayDeps,
-    key: &str,
-    payload: &Value,
-    cost_usd: f64,
-    model: &str,
-    config: &wr_infra::config::SavingsResponseCacheConfig,
-) {
-    let now = session_affinity::now_ms();
-    deps.response_cache.put(
-        key,
-        response_cache::CachedResponse {
-            payload: payload.clone(),
-            cost_usd,
-            model: model.to_owned(),
-            created_at_ms: now,
-        },
-        config.memory_ttl_secs * 1000,
-        now,
-    );
-    let _ = deps
-        .store
-        .response_cache_put(
-            key,
-            payload,
-            cost_usd,
-            model,
-            config.disk_ttl_secs,
-            config.disk_max_entries,
-            now,
-        )
-        .await;
-}
 
 /// S7:计划候选是否「装得下」—— 至少一个服务该模型且启用的 provider
 /// 满足:未配置窗口(不设限)或窗口 ≥ 估算 token。无 provider 服务该
@@ -153,53 +93,6 @@ pub(super) fn context_prefilter_plan(
         attempt_fits_context(snapshot, attempt.target.as_ref(), model, estimated_tokens)
     });
     plan
-}
-
-/// S8:压缩节省事件记账(有引擎实际生效才记;2026-09-11 起只记 token 不记
-/// 金额,estimated_usd_saved 恒 0;fire-and-forget,度量非关键路径,方案 §4.6)。
-pub(super) fn record_compression_savings(
-    deps: &GatewayDeps,
-    request_id: &str,
-    report: Option<&wr_domain::compression::CompressionReport>,
-) {
-    let Some(report) = report else {
-        return;
-    };
-    let tokens_saved = report.tokens_saved_estimate();
-    if tokens_saved <= 0 {
-        return;
-    }
-    let event = wr_app::ports::SavingsEventInput {
-        request_id: request_id.to_owned(),
-        kind: "compression",
-        tokens_saved,
-        estimated_usd_saved: 0.0,
-        engine_breakdown: Some(report.to_value()),
-    };
-    let store = deps.store.clone();
-    tokio::spawn(async move {
-        let _ = store.record_savings_event(&event).await;
-    });
-}
-
-/// S8:响应缓存命中事件记账(tokens = 被免掉的整次用量;2026-09-11 起只记
-/// token 不记金额,estimated_usd_saved 恒 0;同样 fire-and-forget)。
-pub(super) fn record_cache_hit_savings(
-    deps: &GatewayDeps,
-    request_id: &str,
-    usage: &wr_domain::usage::Usage,
-) {
-    let event = wr_app::ports::SavingsEventInput {
-        request_id: request_id.to_owned(),
-        kind: "response_cache",
-        tokens_saved: usage.input_tokens + usage.output_tokens,
-        estimated_usd_saved: 0.0,
-        engine_breakdown: None,
-    };
-    let store = deps.store.clone();
-    tokio::spawn(async move {
-        let _ = store.record_savings_event(&event).await;
-    });
 }
 
 /// K3/K8:凭据冷却用的 `Retry-After` 毫秒值。仅 429/5xx 消费:

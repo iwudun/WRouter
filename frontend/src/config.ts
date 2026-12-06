@@ -50,20 +50,8 @@ export function createDefaultAppConfig(options: DefaultAppConfigOptions): AppCon
       usdCnyRate: 7.2
     },
     savings: {
-      compression: {
-        mode: "off",
-        thresholdTokens: 32000
-      },
       prefixPin: {
         enabled: false
-      },
-      responseCache: {
-        diskMaxEntries: 1000,
-        diskTtlSecs: 3600,
-        enabled: false,
-        memoryMaxBytes: 5 * 1024 * 1024,
-        memoryMaxEntries: 64,
-        memoryTtlSecs: 1800
       },
       sticky: {
         enabled: false,

@@ -1,12 +1,11 @@
-//! 用量/节省统计的**时间窗**:自定义日区间(`from..to`)与「全部」。
+//! 用量统计的**时间窗**:自定义日区间(`from..to`)与「全部」。
 //!
 //! 覆盖:
 //! - 自定义窗口只计入窗口内的行(窗口外的原始行不入账);
 //! - 自定义窗口的补零时间轴不越出窗口末尾;
 //! - 卷积行(`usage_rollup`)同样受窗口上界约束(窗口内的计入、之后的排除);
 //! - 「全部」= 全表;
-//! - 形如自定义却解析不出来的 range → **空窗口**(不是全表);
-//! - 节省三本账跟随同一个自定义窗口。
+//! - 形如自定义却解析不出来的 range → **空窗口**(不是全表)。
 //!
 //! 窗口口径:自定义范围是**本地日历日**(两端都含),与 `today` 同口径;
 //! 库里 `created_at` 存 UTC —— 本地正午必然落在本地日之内,故用本地正午
@@ -17,7 +16,7 @@ use std::path::PathBuf;
 use chrono::{DateTime, Duration, Local, NaiveDate, TimeZone, Utc};
 use serde_json::{Value, json};
 
-use wr_app::ports::{PortError, SavingsEventStore, UsageStore};
+use wr_app::ports::{PortError, UsageStore};
 use wr_infra::sqlite::SqliteStore;
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -118,32 +117,6 @@ async fn insert_rollup(store: &SqliteStore, bucket_epoch: i64, request_count: i6
                      error_count, input_tokens, output_tokens, total_tokens, cache_tokens, cost_usd) \
                      VALUES(?1, 'm1', '', 'm1', 'p1', 'c1', 'k1', '', ?2, 0, ?2, 0, ?2, 0, 0.0)",
                     rusqlite::params![bucket_epoch, request_count],
-                )
-                .map_err(|e| PortError::storage(e.to_string()))?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-}
-
-/// 插一行节省事件(压缩账)。
-async fn insert_savings_event(
-    store: &SqliteStore,
-    request_id: &str,
-    created_at: &str,
-    tokens_saved: i64,
-) {
-    let request_id = request_id.to_owned();
-    let created_at = created_at.to_owned();
-    store
-        .engine()
-        .write(move |connection| {
-            connection
-                .execute(
-                    "INSERT INTO savings_events(request_id, created_at, kind, tokens_saved, \
-                     estimated_usd_saved, engine_breakdown) \
-                     VALUES(?1, ?2, 'compression', ?3, 0.0, '[]')",
-                    rusqlite::params![request_id, created_at, tokens_saved],
                 )
                 .map_err(|e| PortError::storage(e.to_string()))?;
             Ok(())
@@ -296,25 +269,5 @@ async fn malformed_custom_range_is_empty_not_full_table() {
         json!(0),
         "解析失败的自定义窗口应是空窗口,不能静默变成全量"
     );
-    std::fs::remove_dir_all(&dir).ok();
-}
-
-/// 节省三本账跟随同一个自定义窗口。
-#[tokio::test]
-async fn savings_summary_follows_the_custom_window() {
-    let (store, dir) = store("savings").await;
-    let day = local_day_key(-2);
-    insert_savings_event(&store, "in", &local_noon_utc(&day), 1000).await;
-    insert_savings_event(&store, "out", &local_noon_utc(&local_day_key(-1)), 5000).await;
-
-    let window = format!("{day}..{day}");
-    let summary = store.savings_summary(&window).await.unwrap();
-    assert_eq!(
-        summary["compression"]["requests"],
-        json!(1),
-        "窗口之外的节省事件不入账"
-    );
-    assert_eq!(summary["compression"]["tokensSaved"], json!(1000));
-    assert_eq!(summary["period"], json!(window));
     std::fs::remove_dir_all(&dir).ok();
 }

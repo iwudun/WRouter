@@ -37,7 +37,6 @@
 //!   是两回事,命名全程隔离。
 
 pub mod cache_prefix;
-pub mod compression;
 pub mod configuration;
 pub mod digest;
 pub mod fingerprint;

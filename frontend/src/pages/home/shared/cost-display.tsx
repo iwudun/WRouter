@@ -6,8 +6,7 @@ import { useAppNumberLocale } from "./i18n";
 // 20261126_01 §7.5:全局费用展示上下文 —— 设置页 `cost.displayCurrency` /
 // `cost.usdCnyRate` 的 React 侧投影。Provider 挂在 AppI18nContext 内层,
 // 值来自 draftConfig.cost:设置页改动即全站预览(自动保存后持久化)。
-// 后端返回的 costUsd / costSavedUsd / x-wr-cost-saved 始终是 USD,换算
-// 只在本上下文的渲染层做。
+// 后端返回的 costUsd 始终是 USD,换算只在本上下文的渲染层做。
 
 export type CostDisplayValue = {
   currency: CostRuntimeConfig["displayCurrency"];

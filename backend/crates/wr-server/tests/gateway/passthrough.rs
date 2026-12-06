@@ -41,6 +41,47 @@ async fn non_stream_passthrough_returns_upstream_body() {
 }
 
 #[tokio::test]
+async fn repeated_zero_temperature_requests_are_not_response_cached() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ok_chat()))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let (app, dir) = build_app(
+        "no-response-cache",
+        json!([provider_entry(&server.uri(), json!({}))]),
+        json!([]),
+    )
+    .await;
+    let request_body = json!({
+        "model": "prov-test/m-test",
+        "messages": [{"role": "user", "content": "keep   this   prompt unchanged"}],
+        "temperature": 0,
+    });
+    for _ in 0..2 {
+        let (status, _, headers) = send_json(
+            app.clone(),
+            "/v1/chat/completions",
+            request_body.clone(),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers.get("x-wr-cache").is_none());
+        assert!(headers.get("x-wr-cost-saved").is_none());
+    }
+    let received = server.received_requests().await.unwrap();
+    assert_eq!(received.len(), 2);
+    for request in received {
+        let sent: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(sent["messages"], request_body["messages"]);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn streaming_native_raw_relays_upstream_bytes() {
     let server = MockServer::start().await;
     // P3-1:原生 Raw 执行器原字节透传上游 SSE(含上游自己的 [DONE]),

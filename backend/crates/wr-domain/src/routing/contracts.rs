@@ -302,28 +302,6 @@ impl RouteModelRef {
 }
 
 // ---------------------------------------------------------------------------
-// 节省档位(20260905_03;全局 savings 消费)
-// ---------------------------------------------------------------------------
-
-/// 压缩档位(`savings.compression`):off=禁用;auto=超阈值才压;full=总是。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RouterCompressionTier {
-    Off,
-    Auto,
-    Full,
-}
-
-impl RouterCompressionTier {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Auto => "auto",
-            Self::Full => "full",
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // 全局回退配置
 // ---------------------------------------------------------------------------
 

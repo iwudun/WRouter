@@ -210,63 +210,14 @@ pub fn has_stateful_reference(value: &Value) -> bool {
     }
 }
 
-/// S6:网关响应缓存键(精确键,方案 §4.4)。
+/// 请求体 token 估算：JSON 文本 UTF-8 字节数 / 4。
 ///
-/// 门控:**显式 `temperature === 0` 才可缓存** —— 省略 temperature 视为
-/// 「供应商可能非确定性」,不缓存(方案 §7.1:宁可少命中,不可错误命中)。
-/// 键 = SHA-256(client_wire + target_wire + endpoint_id + model + 归一化
-/// messages + temperature + top_p + tools 摘要);工具集与端点身份变化必须
-/// miss(缓存值是按客户端协议解码后的 JSON，跨协议/端点重放形状不安全)。
-pub fn response_cache_key(
-    client_wire: &str,
-    payload: &Value,
-    target_wire: &str,
-    endpoint_id: &str,
-) -> Option<String> {
-    // 有状态引用绑定供应商/账号/会话:缓存重放无法证明归属,直接不缓存。
-    if has_stateful_reference(payload) {
-        return None;
-    }
-    let payload = payload.as_object()?;
-    // 显式零:数字 0 / 0.0;字符串 "0" 不算(客户端语义不明,宁不缓存)。
-    let is_zero = payload
-        .get("temperature")
-        .and_then(Value::as_f64)
-        .is_some_and(|value| value == 0.0);
-    if !is_zero {
-        return None;
-    }
-    let mut parts = serde_json::Map::new();
-    parts.insert(
-        "client_wire".to_owned(),
-        Value::String(client_wire.to_owned()),
-    );
-    parts.insert(
-        "target_wire".to_owned(),
-        Value::String(target_wire.to_owned()),
-    );
-    parts.insert(
-        "endpoint_id".to_owned(),
-        Value::String(endpoint_id.to_owned()),
-    );
-    if let Some(model) = payload.get("model").and_then(Value::as_str) {
-        parts.insert("model".to_owned(), Value::String(model.to_owned()));
-    }
-    // messages 归一化:serde 解析后的 Value 序列化天然与请求体的空白/键序
-    // (BTreeMap)无关;数组语义序保留。
-    if let Some(messages) = payload.get("messages") {
-        parts.insert("messages".to_owned(), messages.clone());
-    }
-    if let Some(top_p) = payload.get("top_p") {
-        parts.insert("top_p".to_owned(), top_p.clone());
-    }
-    if let Some(tools) = payload.get("tools") {
-        parts.insert("tools".to_owned(), tools.clone());
-    }
-    let text = serde_json::to_string(&Value::Object(parts)).ok()?;
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(text.as_bytes());
-    Some(hex_encode_lower(&digest))
+/// 仅供上下文窗口预检使用，保持既有估算口径；网关不改写上游 Prompt。
+pub fn estimate_request_tokens(body: &Value) -> i64 {
+    (serde_json::to_string(body)
+        .map(|text| text.len())
+        .unwrap_or(0)
+        / 4) as i64
 }
 
 /// S7:400 响应正文是否「上下文超限」(方案 §4.5:`RouteFailureClass`
@@ -891,97 +842,23 @@ mod tests {
         );
     }
 
-    // ---- 20260905_03 S6/S7:响应缓存键 + 上下文超限判定 ---------------------
+    // ---- 请求规模估算与上下文超限判定 ----------------------------------
 
-    fn cache_key(protocol: &str, payload: &Value) -> Option<String> {
-        response_cache_key(protocol, payload, "openai_chat_completions", "main")
+    #[test]
+    fn estimate_request_tokens_uses_utf8_bytes_divided_by_four() {
+        let payload = json!({"messages": [{"role": "user", "content": "hello"}]});
+        let expected = serde_json::to_string(&payload).unwrap().len() as i64 / 4;
+        assert_eq!(estimate_request_tokens(&payload), expected);
+        assert_eq!(estimate_request_tokens(&json!({})), 0);
     }
 
     #[test]
-    fn response_cache_key_requires_explicit_zero_temperature() {
-        let base = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
-        // 显式 temperature 0 → 有键;重复请求键稳定。
-        let zero = json!({"model": "m", "temperature": 0, "messages": [{"role": "user", "content": "hi"}]});
-        let key = cache_key("openai", &zero);
-        assert!(key.is_some());
-        assert_eq!(key.unwrap().len(), 64);
-        // 显式 0.0 同样命中。
-        let zero_float = json!({"model": "m", "temperature": 0.0, "messages": [{"role": "user", "content": "hi"}]});
-        assert_eq!(cache_key("openai", &zero_float), cache_key("openai", &zero));
-        // 省略 temperature → None(宁可少命中,不可错误命中)。
-        assert_eq!(cache_key("openai", &base), None);
-        // 显式非零 → None。
-        let hot = json!({"temperature": 0.7, "messages": []});
-        assert_eq!(cache_key("openai", &hot), None);
-        // 字符串 "0" 不算显式零。
-        let string_zero = json!({"temperature": "0", "messages": []});
-        assert_eq!(cache_key("openai", &string_zero), None);
-    }
-
-    #[test]
-    fn stateful_reference_disables_response_cache() {
+    fn stateful_reference_detection_is_recursive() {
         let payload = json!({
-            "model": "m",
-            "temperature": 0,
-            "previous_response_id": "resp_1",
-            "messages": [{"role": "user", "content": "hi"}],
-        });
-        assert!(cache_key("openai", &payload).is_none());
-        // 嵌套在 input/业务对象里的会话引用同样不能被缓存重放。
-        let nested = json!({
-            "model": "m",
-            "temperature": 0,
             "input": [{"type": "item_reference", "conversation": {"id": "c1"}}],
         });
-        assert!(has_stateful_reference(&nested));
-        assert!(cache_key("openai_responses", &nested).is_none());
-    }
-
-    #[test]
-    fn response_cache_key_varies_by_endpoint_identity() {
-        let payload = json!({"model": "m", "temperature": 0, "messages": []});
-        let main = response_cache_key("openai", &payload, "openai_chat_completions", "main");
-        let attached = response_cache_key(
-            "openai",
-            &payload,
-            "gemini_generate_content",
-            "attached:gemini_generate_content",
-        );
-        let other_client = response_cache_key(
-            "gemini",
-            &payload,
-            "gemini_generate_content",
-            "attached:gemini_generate_content",
-        );
-        assert_ne!(main, attached);
-        assert_ne!(attached, other_client);
-    }
-
-    #[test]
-    fn response_cache_key_varies_by_inputs() {
-        let zero = |extra: Value| {
-            let mut payload = json!({"model": "m", "temperature": 0, "messages": [{"role": "user", "content": "hi"}]});
-            if let Value::Object(map) = &mut payload {
-                if let Value::Object(extra) = extra {
-                    for (key, value) in extra {
-                        map.insert(key, value);
-                    }
-                }
-            }
-            cache_key("openai", &payload)
-        };
-        // 模型不同 → 键不同。
-        assert_ne!(zero(json!({"model": "other"})), zero(json!({})),);
-        // 工具集变化必须 miss。
-        assert_ne!(zero(json!({"tools": [{"name": "t"}]})), zero(json!({})),);
-        // top_p 变化 → 键不同。
-        assert_ne!(zero(json!({"top_p": 0.9})), zero(json!({})),);
-        // 客户端协议参与键(缓存值按协议解码,跨协议不可重放)。
-        let payload = json!({"model": "m", "temperature": 0, "messages": []});
-        assert_ne!(
-            cache_key("openai", &payload),
-            cache_key("anthropic", &payload)
-        );
+        assert!(has_stateful_reference(&payload));
+        assert!(!has_stateful_reference(&json!({"messages": []})));
     }
 
     #[test]

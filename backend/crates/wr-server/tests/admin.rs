@@ -279,8 +279,6 @@ async fn save_config_roundtrips_fallback_and_savings_switches() {
         }],
         "Router": {"fallback": {"mode": "model-chain", "retryCount": 0, "models": ["p1/m-test"]}},
         "savings": {
-            "compression": {"mode": "auto", "thresholdTokens": 16000},
-            "responseCache": {"enabled": true},
             "sticky": {"enabled": true, "ttlSecs": 600},
             "prefixPin": {"enabled": true},
         },
@@ -299,9 +297,9 @@ async fn save_config_roundtrips_fallback_and_savings_switches() {
     assert_eq!(value["Router"]["fallback"]["mode"], json!("model-chain"));
     assert_eq!(value["Router"]["fallback"]["models"], json!(["p1/m-test"]));
     assert!(value["Router"].get("rules").is_none());
-    // savings 全局开关往返。
-    assert_eq!(value["savings"]["compression"]["mode"], json!("auto"));
-    assert_eq!(value["savings"]["responseCache"]["enabled"], json!(true));
+    // savings 缓存亲和开关往返;压缩/响应缓存已退役。
+    assert!(value["savings"].get("compression").is_none());
+    assert!(value["savings"].get("responseCache").is_none());
     assert_eq!(value["savings"]["sticky"]["enabled"], json!(true));
     assert_eq!(value["savings"]["sticky"]["ttlSecs"], json!(600));
     assert_eq!(value["savings"]["prefixPin"]["enabled"], json!(true));

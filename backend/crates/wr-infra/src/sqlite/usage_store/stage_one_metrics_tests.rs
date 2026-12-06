@@ -23,6 +23,7 @@ fn bucket_rows_report_real_avg_duration_and_cache_ratio() {
                 "input_tokens": 1_000,
                 "cache_read_tokens": 250,
                 "duration_ms": 2_000.0,
+                "provider_protocol": "openai",
             }),
             false,
         ),
@@ -218,4 +219,111 @@ fn first_byte_numerator_and_denominator_are_gated_together() {
     );
     // 只计成功那条:1000 / 1。
     assert!((acc.avg_first_byte_ms() - 1_000.0).abs() < 1e-9);
+}
+
+// --- 上游 Prompt Cache：读写计数与协议感知命中率 ----------------------
+
+#[test]
+fn openai_cache_ratio_uses_inclusive_input_tokens() {
+    let sums = sums(
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "provider_protocol": "openai",
+        }),
+        false,
+    );
+    assert_eq!(sums.cache_tokens, 200);
+    assert_eq!(sums.cache_write_tokens, 100);
+    assert_eq!(sums.cache_hit_denominator_tokens, 1_000);
+}
+
+#[test]
+fn anthropic_cache_ratio_uses_exclusive_input_tokens() {
+    let sums = sums(
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "provider_protocol": "anthropic",
+        }),
+        false,
+    );
+    assert_eq!(sums.cache_hit_denominator_tokens, 1_300);
+    let mut acc = Accumulator::default();
+    acc.add_sums(1, &sums);
+    assert!((acc.cache_ratio() - (200.0 / 1_300.0)).abs() < 1e-4);
+}
+
+#[test]
+fn cache_in_input_fact_overrides_protocol_name() {
+    let sums = sums(
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "provider_protocol": "anthropic",
+            "costBreakdown": {"cacheInInput": true},
+        }),
+        false,
+    );
+    assert_eq!(sums.cache_hit_denominator_tokens, 1_000);
+}
+
+#[test]
+fn billable_input_tokens_normalizes_cache_denominator() {
+    let sums = sums(
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "costBreakdown": {
+                "cacheInInput": false,
+                "billableInputTokens": 700,
+            },
+        }),
+        false,
+    );
+    assert_eq!(sums.cache_hit_denominator_tokens, 1_000);
+}
+
+#[test]
+fn legacy_response_cache_hits_are_excluded_from_upstream_cache_metrics() {
+    for item in [
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "cacheSource": "hit",
+        }),
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "stream_end_reason": "cache_hit",
+        }),
+    ] {
+        let sums = sums(item, false);
+        assert_eq!(sums.cache_tokens, 0);
+        assert_eq!(sums.cache_write_tokens, 0);
+        assert_eq!(sums.cache_hit_denominator_tokens, 0);
+    }
+}
+
+#[test]
+fn cache_metrics_negate_for_replace_delta() {
+    let sums = sums(
+        json!({
+            "input_tokens": 1_000,
+            "cache_read_tokens": 200,
+            "cache_write_tokens": 100,
+            "provider_protocol": "anthropic",
+        }),
+        false,
+    );
+    let negated = sums.negated();
+    assert_eq!(negated.cache_tokens, -200);
+    assert_eq!(negated.cache_write_tokens, -100);
+    assert_eq!(negated.cache_hit_denominator_tokens, -1_300);
 }

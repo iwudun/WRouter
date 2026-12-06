@@ -1,14 +1,13 @@
 //! 缓存前缀键提取(20260905_03 §4.1 前缀钉扎;Rust 新增,无 Python 镜像)。
 //!
-//! 思路:带
-//! `cache_control` 断点的请求,取「最后一个断点(含)之前的全部 messages
-//! + tools」序列化后 SHA-256,作为前缀钉扎表的键 —— 相同前缀的请求粘到
-//! 同一 (provider, account),提高上游 prompt cache 命中。
+//! 思路:带 `cache_control` 断点的请求,取「最后一个断点(含)之前的全部
+//! messages + tools」序列化后 SHA-256,作为前缀钉扎表的键 —— 相同前缀的
+//! 请求粘到同一 (provider, account),提高上游 prompt cache 命中。
 //!
 //! 边界:断点位置只由 **messages 里的 content block**
 //! 决定;tools 恒参与哈希输入但**不**驱动截断点(system 断点同理忽略)。
-//! 全 body 递归搜 `cache_control` 的判定([`body_has_cache_control`])供
-//! 路由条件 `request.meta.hasCacheControl` 复用。
+//! 全 body 递归搜 `cache_control` 的判定([`body_has_cache_control`])用于
+//! 前缀钉扎键定位。
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -42,9 +41,7 @@ pub fn prefix_pin_key_for_client(body: &Value, client_wire: &str) -> Option<Stri
     let messages = body.get("messages")?.as_array()?;
     // 递归定位最后一个携带 cache_control 的消息(整条消息任意深度均算,
     // 覆盖 content block / tool_result 内层块等 Anthropic 形态)。
-    let last_breakpoint = messages
-        .iter()
-        .rposition(|message| body_has_cache_control(message))?;
+    let last_breakpoint = messages.iter().rposition(body_has_cache_control)?;
     let mut prefix = serde_json::Map::new();
     prefix.insert(
         "client_wire".to_owned(),
@@ -61,15 +58,6 @@ pub fn prefix_pin_key_for_client(body: &Value, client_wire: &str) -> Option<Stri
     // serde_json 默认(紧凑、插入序)序列化后 SHA-256;序列化 Value 不会失败。
     let text = serde_json::to_string(&Value::Object(prefix)).ok()?;
     Some(sha256_hex(text.as_bytes()))
-}
-
-/// 最后一个携带 cache_control 的消息下标(压缩管线的缓存感知门用:
-/// `messages[..=index]` 为已断点前缀,强制不压)。无断点 → None。
-pub fn last_breakpoint_message_index(body: &Value) -> Option<usize> {
-    let messages = body.get("messages")?.as_array()?;
-    messages
-        .iter()
-        .rposition(|message| body_has_cache_control(message))
 }
 
 /// SHA-256 → 64 位小写 hex(与 [`crate::gateway::extract_session_key`]

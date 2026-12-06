@@ -683,8 +683,7 @@ fn build_payload(event: &RequestLogEvent, extra: &RequestLogExtra) -> Value {
         builder = builder.extra(&extra.extra);
     }
     // 20261126_01 §6.3:费用三键追加在 extra 之后(键序靠后,不影响
-    // 键序 parity);缓存命中行的 extra.cost 为 None,三键不写(命中与否
-    // 看已有的 `cacheSource: "hit"`)。
+    // 键序 parity);无费用 outcome 时不写三键。
     if let Some(cost) = &extra.cost {
         let mut cost_keys = Map::new();
         cost_keys.insert(
@@ -783,7 +782,6 @@ fn build_payload(event: &RequestLogEvent, extra: &RequestLogExtra) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
     use wr_infra::config::AppConfig;

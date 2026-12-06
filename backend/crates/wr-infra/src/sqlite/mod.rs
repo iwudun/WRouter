@@ -26,8 +26,6 @@ pub mod engine;
 pub mod fingerprint_store;
 pub mod idempotency_store;
 pub mod request_log_store;
-pub mod response_cache_store;
-pub mod savings_store;
 pub mod schema;
 pub mod secret_store;
 pub mod usage_store;

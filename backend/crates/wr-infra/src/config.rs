@@ -490,22 +490,15 @@ impl PolicyConfig {
 }
 
 // ---------------------------------------------------------------------------
-// 成本节省全局配置(20260905_03 任务二;Rust 新增,无 Python 镜像)
+// 缓存亲和全局配置(历史键名 savings;仅保留粘性/前缀钉扎)
 // ---------------------------------------------------------------------------
 
-/// 语义决策(方案 §7.2/§7.3 + 20261101_02 T3-B 修订,写进代码即契约):
-/// - 压缩 `mode` 默认 **off**,必须显式开启(auto/full 都是有损风险行为);
-/// - 响应缓存 `enabled` 默认 **false**;
-/// - 会话粘性/前缀钉扎 20261101_02 T3 起改为**全局开关**(规则域已下线,
-///   规则级 stickySession/prefixPin 动作不复存在),默认 **false**;
-///   前缀钉扎 TTL 是固定 300s 常量(wr-server session_affinity),不进配置。
+/// 会话粘性/前缀钉扎为全局开关,默认 **false**;前缀钉扎 TTL 是固定
+/// 300s 常量(wr-server session_affinity),不进配置。
 ///
-/// 解析完全宽松:非 dict/键缺失/坏值一律回退默认,不报错(savings 块无
-/// Python parity 约束,坏值静默回退优于阻塞整个配置加载)。
+/// 解析完全宽松:非 dict/键缺失/坏值一律回退默认,不报错。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavingsConfig {
-    pub compression: SavingsCompressionConfig,
-    pub response_cache: SavingsResponseCacheConfig,
     pub sticky: SavingsStickyConfig,
     /// 20261101_02 T3-B:前缀钉扎全局开关(规则级 prefixPin 动作已删)。
     pub prefix_pin: SavingsPrefixPinConfig,
@@ -514,51 +507,8 @@ pub struct SavingsConfig {
 impl Default for SavingsConfig {
     fn default() -> Self {
         Self {
-            compression: SavingsCompressionConfig::default(),
-            response_cache: SavingsResponseCacheConfig::default(),
             sticky: SavingsStickyConfig::default(),
             prefix_pin: SavingsPrefixPinConfig::default(),
-        }
-    }
-}
-
-/// 压缩全局默认:`mode`("off"|"auto"|"full",off 即总开关)+ auto 档
-/// 触发阈值(估算 token 数)。
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavingsCompressionConfig {
-    pub mode: String,
-    pub threshold_tokens: i64,
-}
-
-impl Default for SavingsCompressionConfig {
-    fn default() -> Self {
-        Self {
-            mode: "off".to_owned(),
-            threshold_tokens: 32_000,
-        }
-    }
-}
-
-/// 响应缓存全局默认(内存 LRU + 磁盘两层;门控语义见方案 §4.4)。
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavingsResponseCacheConfig {
-    pub enabled: bool,
-    pub memory_max_entries: usize,
-    pub memory_max_bytes: usize,
-    pub memory_ttl_secs: i64,
-    pub disk_max_entries: usize,
-    pub disk_ttl_secs: i64,
-}
-
-impl Default for SavingsResponseCacheConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            memory_max_entries: 64,
-            memory_max_bytes: 5 * 1024 * 1024,
-            memory_ttl_secs: 1800,
-            disk_max_entries: 1000,
-            disk_ttl_secs: 3600,
         }
     }
 }
@@ -598,58 +548,6 @@ fn int_key_lenient(m: &Map<String, Value>, keys: &[&str], default: i64, lo: i64)
     match get_key_chain(m, keys) {
         Some(v) => py_int(v).map_or(default, |n| n.max(lo)),
         None => default,
-    }
-}
-
-/// 宽松 usize(int 解析 + 非负钳制后转换;容量类字段不接受负值)。
-fn usize_key_lenient(m: &Map<String, Value>, keys: &[&str], default: usize) -> usize {
-    int_key_lenient(m, keys, default as i64, 0).max(0) as usize
-}
-
-impl SavingsCompressionConfig {
-    fn from_object(m: &Map<String, Value>) -> Self {
-        // mode:未知字符串一律回退 "off"(off 即总开关,坏值宁可不压)。
-        let mode = py_str(get_key_chain(m, &["mode"]).unwrap_or(&Value::Null))
-            .filter(|s| matches!(s.as_str(), "off" | "auto" | "full"))
-            .unwrap_or_else(|| "off".to_owned());
-        Self {
-            mode,
-            threshold_tokens: int_key_lenient(m, &["thresholdTokens"], 32_000, 0),
-        }
-    }
-
-    fn to_dict(&self) -> Value {
-        let mut out = Map::new();
-        out.insert("mode".to_owned(), json!(self.mode));
-        out.insert("thresholdTokens".to_owned(), json!(self.threshold_tokens));
-        Value::Object(out)
-    }
-}
-
-impl SavingsResponseCacheConfig {
-    fn from_object(m: &Map<String, Value>) -> Self {
-        Self {
-            enabled: bool_key(m, &["enabled"], false),
-            memory_max_entries: usize_key_lenient(m, &["memoryMaxEntries"], 64),
-            memory_max_bytes: usize_key_lenient(m, &["memoryMaxBytes"], 5 * 1024 * 1024),
-            memory_ttl_secs: int_key_lenient(m, &["memoryTtlSecs"], 1800, 0),
-            disk_max_entries: usize_key_lenient(m, &["diskMaxEntries"], 1000),
-            disk_ttl_secs: int_key_lenient(m, &["diskTtlSecs"], 3600, 0),
-        }
-    }
-
-    fn to_dict(&self) -> Value {
-        let mut out = Map::new();
-        out.insert("enabled".to_owned(), json!(self.enabled));
-        out.insert(
-            "memoryMaxEntries".to_owned(),
-            json!(self.memory_max_entries),
-        );
-        out.insert("memoryMaxBytes".to_owned(), json!(self.memory_max_bytes));
-        out.insert("memoryTtlSecs".to_owned(), json!(self.memory_ttl_secs));
-        out.insert("diskMaxEntries".to_owned(), json!(self.disk_max_entries));
-        out.insert("diskTtlSecs".to_owned(), json!(self.disk_ttl_secs));
-        Value::Object(out)
     }
 }
 
@@ -693,16 +591,6 @@ impl SavingsConfig {
             return Self::default();
         };
         Self {
-            compression: SavingsCompressionConfig::from_object(
-                m.get("compression")
-                    .and_then(Value::as_object)
-                    .unwrap_or(&Map::new()),
-            ),
-            response_cache: SavingsResponseCacheConfig::from_object(
-                m.get("responseCache")
-                    .and_then(Value::as_object)
-                    .unwrap_or(&Map::new()),
-            ),
             sticky: SavingsStickyConfig::from_object(
                 m.get("sticky")
                     .and_then(Value::as_object)
@@ -716,11 +604,9 @@ impl SavingsConfig {
         }
     }
 
-    /// camelCase 序列化(键序:compression / responseCache / sticky / prefixPin)。
+    /// camelCase 序列化(键序:sticky / prefixPin)。
     fn to_dict(&self) -> Value {
         let mut out = Map::new();
-        out.insert("compression".to_owned(), self.compression.to_dict());
-        out.insert("responseCache".to_owned(), self.response_cache.to_dict());
         out.insert("sticky".to_owned(), self.sticky.to_dict());
         out.insert("prefixPin".to_owned(), self.prefix_pin.to_dict());
         Value::Object(out)
@@ -1326,23 +1212,7 @@ fn retired_config_keys(
         note(root.contains_key(key), key);
     }
     if let Some(savings) = root.get("savings").and_then(Value::as_object) {
-        for key in ["response_cache", "prefix_pin"] {
-            note(savings.contains_key(key), key);
-        }
-        if let Some(cache) = savings.get("responseCache").and_then(Value::as_object) {
-            for key in [
-                "memory_max_entries",
-                "memory_max_bytes",
-                "memory_ttl_secs",
-                "disk_max_entries",
-                "disk_ttl_secs",
-            ] {
-                note(cache.contains_key(key), key);
-            }
-        }
-        if let Some(compression) = savings.get("compression").and_then(Value::as_object) {
-            note(compression.contains_key("threshold_tokens"), "threshold_tokens");
-        }
+        note(savings.contains_key("prefix_pin"), "prefix_pin");
         if let Some(sticky) = savings.get("sticky").and_then(Value::as_object) {
             for key in ["ttl_secs", "cache_cold_secs"] {
                 note(sticky.contains_key(key), key);

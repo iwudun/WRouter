@@ -62,7 +62,6 @@ fn is_known(m: &str) -> bool {
             | "getUpdateStatus"
             | "getProviderCredentialStats"
             | "clearCredentialCooldown"
-            | "getSavingsStats"
             | "testProxyPreset"
             // 方案 20261030_01:模型指纹检测与指纹库管理。
             | "detectModelFingerprint"
@@ -244,7 +243,6 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
             super::credential_stats::svc_clear_credential_cooldown(state, args).await
         }
         // 节省度量(方案 20260905_03 S8;Rust 新增,无 Python 镜像)。
-        "getSavingsStats" => super::savings::svc_savings_stats(&state.store, args).await,
         // 方案 20261030_01:模型指纹检测与指纹库管理(4 个管理 RPC + 导入导出 2 个;
         // 导入导出实现在 model_fingerprint_transfer,探针执行在 model_fingerprint_probe)。
         "detectModelFingerprint" => {

@@ -40,7 +40,6 @@ mod aggregate;
 mod proxy;
 mod fingerprint;
 mod continuation;
-mod cache;
 mod control;
 mod native;
 mod conversion;

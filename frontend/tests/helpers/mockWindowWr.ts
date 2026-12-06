@@ -46,6 +46,7 @@ const fallbackUsageStats: UsageStatsSnapshot = {
     avgDecodeTps: 0,
     cacheRatio: 0,
     cacheTokens: 0,
+    cacheWriteTokens: 0,
     costUsd: 0,
     errorCount: 0,
     inputTokens: 0,

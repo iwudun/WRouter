@@ -61,15 +61,6 @@ export function useUsageStatsViewState({ activeView, draftConfig }: UsageStatsVi
     retry: false
   });
 
-  // 成本节省三本账(方案 20260905_03 §4.6):随 range 切换;金额为估算。
-  const savingsQuery = useQuery({
-    queryKey: queryKeys.savingsStats(usageStatsRange),
-    queryFn: () => api.getSavingsStats(usageStatsRange),
-    enabled: viewActive && hasBridge(),
-    placeholderData: keepPreviousData,
-    retry: false
-  });
-
   const usageStats: UsageStatsSnapshot = statsQuery.data ?? fallbackUsageStats;
   const usageStatsActivity: UsageStatsSnapshot = activityQuery.data ?? fallbackUsageStats;
 
@@ -98,9 +89,9 @@ export function useUsageStatsViewState({ activeView, draftConfig }: UsageStatsVi
   // derived from isFetching (set by this refetch + the poll alike).
   const refreshUsageStats = useCallback((showLoading = false) => {
     void showLoading;
-    return Promise.all([statsQuery.refetch(), activityQuery.refetch(), savingsQuery.refetch()])
+    return Promise.all([statsQuery.refetch(), activityQuery.refetch()])
       .then(() => undefined).catch(() => undefined);
-  }, [activityQuery, savingsQuery, statsQuery]);
+  }, [activityQuery, statsQuery]);
 
   // Clear stale credential filter when the config no longer contains the key.
   useEffect(() => {
@@ -141,8 +132,7 @@ export function useUsageStatsViewState({ activeView, draftConfig }: UsageStatsVi
     usageStatsClient,
     usageStatsClientOptions,
     usageStatsCredential,
-    usageStatsLoading: statsQuery.isFetching || activityQuery.isFetching || savingsQuery.isFetching,
-    usageStatsSavings: savingsQuery.data,
+    usageStatsLoading: statsQuery.isFetching || activityQuery.isFetching,
     usageStatsModel,
     usageStatsModelOptions,
     usageStatsRange,

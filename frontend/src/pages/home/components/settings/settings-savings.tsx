@@ -1,21 +1,17 @@
-// 20261101_02 T3-B:成本节省分区 —— 规则编辑器下线后,全局 savings
-// (压缩 / 响应缓存 / 会话粘性 / 前缀钉扎)与全局失败回退的唯一配置入口。
+// 缓存效果分区 —— 仅保留会话粘性/前缀钉扎与全局失败回退。
 // 与 settings-proxy.tsx 同范式:纯受控组件,变更经 updateConfig 单写。
-import { Anchor, Database, Pin } from "lucide-react";
+import { Anchor, Pin } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SelectControl } from "../../shared/index";
 import { normalizeRouterFallbackConfig } from "../../shared/router-fallback";
-import {
-  routerCompressionTierOptions,
-  routerFallbackModeOptions
-} from "../../shared/options";
+import { routerFallbackModeOptions } from "../../shared/options";
 import { SettingsSwitchRow } from "./settings";
-import type { AppConfig, RouterCompressionTier } from "@/contracts/app";
+import type { AppConfig } from "@/contracts/app";
 
 const settingsSavingsContentWidthClassName = "w-full";
 
-export function SavingsSettingsSection({
+export function CacheSettingsSection({
   config,
   t,
   updateConfig
@@ -26,10 +22,6 @@ export function SavingsSettingsSection({
 }) {
   const savings = config.savings;
   const fallback = config.Router.fallback;
-  const compressionModeOptions = routerCompressionTierOptions.map((option) => ({
-    label: t(option.label),
-    value: option.value
-  }));
   const fallbackModeOptions = routerFallbackModeOptions.map((option) => ({
     label: t(option.label),
     value: option.value
@@ -52,64 +44,13 @@ export function SavingsSettingsSection({
   return (
     <section className={settingsSavingsContentWidthClassName + " grid grid-cols-1 gap-3"}>
       <div>
-        <h4 className="text-body-lg font-semibold text-foreground">{t("Cost savings")}</h4>
+        <h4 className="text-body-lg font-semibold text-foreground">{t("Cache effects")}</h4>
         <p className="mt-0.5 text-caption leading-4 text-muted-foreground">
-          {t("Applies to every request routed through the gateway. All actions default to off.")}
+          {t("Keep sessions and prefixes on the same upstream to improve prompt cache hits. All actions default to off.")}
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-card p-3">
-        <div className="grid gap-3 md:grid-cols-2">
-          <div>
-            <label className="text-caption font-medium text-muted-foreground">{t("Token compression")}</label>
-            <div className="mt-1.5">
-              <SelectControl
-                onChange={(mode) => updateSavings({
-                  compression: { ...savings.compression, mode: mode as RouterCompressionTier }
-                })}
-                options={compressionModeOptions}
-                value={savings.compression.mode}
-              />
-            </div>
-            <p className="mt-1.5 text-caption leading-4 text-muted-foreground">
-              {t("Auto compresses long prompts past the threshold before they leave; Full always compresses; Off never does.")}
-            </p>
-          </div>
-          {savings.compression.mode === "auto" ? (
-            <div>
-              <label className="text-caption font-medium text-muted-foreground">{t("Auto threshold (estimated tokens)")}</label>
-              <div className="mt-1.5">
-                <Input
-                  min={0}
-                  onChange={(event) => {
-                    const tokens = Number(event.target.value);
-                    if (Number.isFinite(tokens) && tokens >= 0) {
-                      updateSavings({
-                        compression: {
-                          ...savings.compression,
-                          thresholdTokens: Math.floor(tokens)
-                        }
-                      });
-                    }
-                  }}
-                  type="number"
-                  value={String(savings.compression.thresholdTokens)}
-                />
-              </div>
-            </div>
-          ) : null}
-        </div>
-
-        <SettingsSwitchRow
-          icon={Database}
-          checked={savings.responseCache.enabled}
-          description={t("Cache identical responses (temperature 0) and replay them on hit - the upstream is not called again.")}
-          label={t("Response cache")}
-          onChange={(enabled) => updateSavings({
-            responseCache: { ...savings.responseCache, enabled }
-          })}
-        />
-
         <SettingsSwitchRow
           icon={Anchor}
           checked={savings.sticky.enabled}

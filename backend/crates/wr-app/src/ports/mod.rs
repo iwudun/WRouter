@@ -21,8 +21,6 @@ pub mod fingerprint_store;
 pub mod gateway_store;
 pub mod idempotency_store;
 pub mod request_log_store;
-pub mod response_cache_store;
-pub mod savings_store;
 pub mod secret_store;
 pub mod usage_store;
 
@@ -37,7 +35,5 @@ pub use idempotency_store::{IdempotencyRow, IdempotencyStore};
 pub use request_log_store::{
     LogBodies, PendingRequestLog, PruneStats, RequestLogStore, RequestLogTracePage,
 };
-pub use savings_store::{SavingsEventInput, SavingsEventStore};
-pub use response_cache_store::{ResponseCacheDiskRow, ResponseCacheStore};
 pub use secret_store::{AccountSnapshotInput, AccountUpsert, SecretStore};
 pub use usage_store::UsageStore;

@@ -36,7 +36,6 @@ pub mod metrics;
 pub mod model_groups;
 pub mod quota;
 pub mod request_log;
-pub mod response_cache;
 pub mod savings;
 pub mod session_affinity;
 
@@ -167,8 +166,6 @@ pub struct GatewayDeps {
     pub group_sticky: session_affinity::SessionAffinityTable,
     /// 20260905_03 S2:前缀钉扎表(键 = 前缀 SHA-256;TTL 固定 300s)。
     pub prefix_pins: session_affinity::PrefixPinTable,
-    /// 20260905_03 S6:响应缓存内存层(磁盘层走 `store` 端口)。
-    pub response_cache: response_cache::ResponseCache,
     event_subscriber: std::sync::Mutex<Option<EventSubscriber>>,
     snapshot: tokio::sync::RwLock<Option<Arc<ConfigSnapshot>>>,
 }
@@ -210,7 +207,6 @@ impl GatewayDeps {
             session_affinity: session_affinity::SessionAffinityTable::default(),
             group_sticky: session_affinity::SessionAffinityTable::default(),
             prefix_pins: session_affinity::PrefixPinTable::default(),
-            response_cache: response_cache::ResponseCache::default(),
             event_subscriber: std::sync::Mutex::new(Some(subscriber)),
             snapshot: tokio::sync::RwLock::new(None),
         }
@@ -251,11 +247,6 @@ impl GatewayDeps {
         // 20260905_04 M7:聚合 sticky 粘性表 TTL 与会话粘性同源。
         self.group_sticky
             .sticky_set_ttl_ms(snapshot.config.savings.sticky.ttl_secs * 1000);
-        // 20260905_03 S6:响应缓存内存层容量随配置刷新。
-        response_cache::sync_limits(
-            &self.response_cache,
-            &snapshot.config.savings.response_cache,
-        );
     }
 
     /// 等日志队列排空(停机与测试用)。

@@ -59,29 +59,16 @@ export function normalizeCostConfig(config: Partial<AppConfig["cost"]> | undefin
   };
 }
 
-/** 成本节省全局配置归一(20261101_02 T3-B):与后端 SavingsConfig 同口径
- *  宽松解析 —— 非 dict/键缺失/坏值回退默认(off/关),不阻塞配置加载。 */
+/** 缓存亲和全局配置归一(历史键名 savings):非 dict/键缺失/坏值回退默认。 */
 export function normalizeSavingsConfig(config: Partial<AppConfig["savings"]> | undefined): AppConfig["savings"] {
   const fallback = fallbackConfig.savings;
-  const compressionMode = config?.compression?.mode === "auto" || config?.compression?.mode === "full"
-    ? config.compression.mode
-    : fallback.compression.mode;
   const intOr = (value: unknown, or: number, minimum: number): number => {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? Math.max(minimum, Math.floor(parsed)) : or;
   };
   return {
-    compression: {
-      mode: compressionMode,
-      thresholdTokens: intOr(config?.compression?.thresholdTokens, fallback.compression.thresholdTokens, 0)
-    },
     prefixPin: {
       enabled: Boolean(config?.prefixPin?.enabled)
-    },
-    responseCache: {
-      ...fallback.responseCache,
-      ...(config?.responseCache || {}),
-      enabled: Boolean(config?.responseCache?.enabled)
     },
     sticky: {
       enabled: Boolean(config?.sticky?.enabled),

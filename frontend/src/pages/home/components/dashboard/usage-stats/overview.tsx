@@ -3,7 +3,6 @@ import { Badge } from "@/components/ui/badge";
 import { CardTitle } from "@/components/ui/card";
 import { LayoutDashboard } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { SavingsStatsSnapshot } from "@/contracts/app";
 import {
   formatCompactNumber, formatPercent,
   UsageStatsRange, UsageStatsSnapshot, useAppText
@@ -74,26 +73,14 @@ export function OverviewStatBlock({
 
 export function DataOverviewSection({
   range,
-  savings,
   stats
 }: {
   range: UsageStatsRange;
-  savings?: SavingsStatsSnapshot;
   stats: UsageStatsSnapshot;
 }) {
   const t = useAppText();
   const { format } = useCostFormatter();
   const totals = stats.totals;
-  const compression = savings?.compression;
-  const responseCache = savings?.responseCache;
-
-  const savingsParts: string[] = [];
-  if ((compression?.tokensSaved ?? 0) > 0) {
-    savingsParts.push(`${t("Compression savings")} ${formatCompactNumber(compression!.tokensSaved)}`);
-  }
-  if ((responseCache?.tokensSaved ?? 0) > 0) {
-    savingsParts.push(`${t("Response cache savings")} ${formatCompactNumber(responseCache!.tokensSaved)}`);
-  }
   const cachePercent = Math.min(100, Math.max(0, totals.cacheRatio * 100));
   const unpricedRequests = totals.unpricedRequests ?? 0;
   const pricedRequests = Math.max(0, totals.requestCount - unpricedRequests);
@@ -115,11 +102,8 @@ export function DataOverviewSection({
       />
       <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2">
         <OverviewStatBlock
-          extra={savingsParts.length > 0 ? (
-            <div className="mt-1 min-w-0 truncate text-caption text-muted-foreground/70">{savingsParts.join(" · ")}</div>
-          ) : null}
           label={t("Tokens")}
-          sub={`${t("Input")} ${formatCompactNumber(totals.inputTokens)} · ${t("Output")} ${formatCompactNumber(totals.outputTokens)} · ${t("Cache")} ${formatCompactNumber(totals.cacheTokens)}`}
+          sub={`${t("Input")} ${formatCompactNumber(totals.inputTokens)} · ${t("Output")} ${formatCompactNumber(totals.outputTokens)} · ${t("缓存读")} ${formatCompactNumber(totals.cacheTokens)} · ${t("缓存写")} ${formatCompactNumber(totals.cacheWriteTokens)}`}
           value={formatCompactNumber(totals.totalTokens)}
         />
         <OverviewStatBlock
@@ -151,7 +135,7 @@ export function DataOverviewSection({
             </div>
           )}
           label={t("Cache hit rate")}
-          title={t("Cached tokens divided by input tokens in the selected range")}
+          title={t("Cached read tokens divided by protocol-aware prompt tokens in the selected range")}
           value={formatPercent(totals.cacheRatio)}
         />
       </div>

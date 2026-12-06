@@ -34,7 +34,6 @@
     "getRequestLogDetail",
     "getRequestLogTrace",
     "getRuntimeControl",
-    "getSavingsStats",
     "getUpdateStatus",
     "getUsageStats",
     "importModelFingerprint",
@@ -78,9 +77,6 @@
       "kind": "ready"
     },
     "getProviderCredentialStats": {
-      "kind": "ready"
-    },
-    "getSavingsStats": {
       "kind": "ready"
     },
     "clearCredentialCooldown": {

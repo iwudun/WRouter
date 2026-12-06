@@ -11,14 +11,13 @@
 //! 可直接调用各成员端口方法(vtable 含全部超界方法)。
 
 use super::{
-    BreakerHealthStore, ConfigStore, IdempotencyStore, RequestLogStore, ResponseCacheStore,
-    SavingsEventStore, SecretStore,
+    BreakerHealthStore, ConfigStore, IdempotencyStore, RequestLogStore, SecretStore,
 };
 
 /// `GatewayApplication` 实际消费的持久化面之并集。
 ///
 /// 成员与 Python / 方案 #14 R4.4 的列举一致:config + secrets + 请求日志
-/// + 熔断健康 + 幂等;20260905_03 S6 增补响应缓存(新域,无 Python 镜像)。
+/// + 熔断健康 + 幂等。
 ///
 /// **`UsageStore` 不在组合端口内**——Python 侧用量消费者拿的是具体 store
 /// (用量聚合与请求日志同库同连接,没有独立的消费者群),Rust 沿用同一划分,
@@ -29,8 +28,6 @@ pub trait GatewayStore:
     + RequestLogStore
     + BreakerHealthStore
     + IdempotencyStore
-    + ResponseCacheStore
-    + SavingsEventStore
 {
 }
 
@@ -39,9 +36,7 @@ impl<
             + SecretStore
             + RequestLogStore
             + BreakerHealthStore
-            + IdempotencyStore
-            + ResponseCacheStore
-            + SavingsEventStore,
-    > GatewayStore for T
+            + IdempotencyStore,
+> GatewayStore for T
 {
 }

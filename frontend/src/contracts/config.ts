@@ -106,10 +106,6 @@ export type AppUpdateStatus = {
   state: AppUpdateState;
   supported: boolean;
 };
-// 压缩档位:off=禁用;auto=估算 token 超阈值才压;full=总是。
-// (20261101_02 T3:路由规则域下线,压缩档位改为全局 savings.compression。)
-export type RouterCompressionTier = "auto" | "full" | "off";
-
 export type RouterFallbackMode = "off" | "retry" | "model-chain";
 
 export const ROUTER_FALLBACK_MAX_RETRY_COUNT = 9999;
@@ -126,24 +122,8 @@ export type RouterConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// 成本节省全局配置(20260905_03;20261101_02 T3-B 起为唯一配置入口,
-// 规则级 savings 动作块已删)。键名与后端 SavingsConfig::to_dict 同形。
+// 缓存亲和全局配置(历史键名 savings;仅保留粘性/前缀钉扎)
 // ---------------------------------------------------------------------------
-
-export type SavingsCompressionConfig = {
-  mode: RouterCompressionTier;
-  /** auto 档触发阈值(估算 token 数)。 */
-  thresholdTokens: number;
-};
-
-export type SavingsResponseCacheConfig = {
-  enabled: boolean;
-  memoryMaxEntries: number;
-  memoryMaxBytes: number;
-  memoryTtlSecs: number;
-  diskMaxEntries: number;
-  diskTtlSecs: number;
-};
 
 export type SavingsStickyConfig = {
   /** 20261101_02 T3-B:会话粘性全局开关(规则域下线后的新契约)。 */
@@ -161,9 +141,7 @@ export type SavingsPrefixPinConfig = {
 };
 
 export type SavingsRuntimeConfig = {
-  compression: SavingsCompressionConfig;
   prefixPin: SavingsPrefixPinConfig;
-  responseCache: SavingsResponseCacheConfig;
   sticky: SavingsStickyConfig;
 };
 
@@ -366,7 +344,7 @@ export type AppConfig = {
   preferredProvider: string;
   proxy: ProxyRuntimeConfig;
   routerEndpoint: string;
-  /** 成本节省全局配置(20260905_03;旧配置缺失 → 默认全关)。 */
+  /** 缓存亲和全局配置(历史键名 savings;缺失 → 默认关闭)。 */
   savings: SavingsRuntimeConfig;
   /** 全局费用配置(20261126_01 §5.4;缺失/坏值 → CNY / 7.2)。 */
   cost: CostRuntimeConfig;
@@ -499,6 +477,7 @@ export type UsageTotals = {
   avgDecodeTps: number;
   cacheRatio: number;
   cacheTokens: number;
+  cacheWriteTokens: number;
   costUsd: number;
   errorCount: number;
   inputTokens: number;
@@ -552,41 +531,3 @@ export type UsageStatsSnapshot = {
   series: UsageSeriesPoint[];
   totals: UsageTotals;
 };
-
-// 成本节省快照(getSavingsStats,方案 20260905_03 §4.6)。金额均为估算
-// (billing 单价折算),UI 需标注「估算」。
-export type SavingsEngineStat = {
-  applied: number;
-  charsSaved: number;
-  id: string;
-};
-
-export type SavingsSkipStat = {
-  count: number;
-  reason: string;
-};
-
-export type SavingsCompressionStats = {
-  engines: SavingsEngineStat[];
-  requests: number;
-  skips: SavingsSkipStat[];
-  tokensSaved: number;
-};
-
-export type SavingsResponseCacheStats = {
-  hits: number;
-  tokensSaved: number;
-};
-
-export type SavingsUpstreamCacheStats = {
-  cacheReadTokens: number;
-  estimatedUsdSaved: number;
-};
-
-export type SavingsStatsSnapshot = {
-  compression: SavingsCompressionStats;
-  period: UsageStatsRange | string;
-  responseCache: SavingsResponseCacheStats;
-  upstreamCache: SavingsUpstreamCacheStats;
-};
-

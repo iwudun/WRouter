@@ -12,7 +12,7 @@ import { Select } from "@/components/ui/select";
 import { CalendarDays, ChartArea, ChartColumn, ChartNoAxesCombined, LoaderCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { GatewayStatus, SavingsStatsSnapshot } from "@/contracts/app";
+import type { GatewayStatus } from "@/contracts/app";
 
 import {
   ApiKeyConfig, GatewayStatusPill, RefreshButton,
@@ -100,7 +100,6 @@ export function UsageStatsView({
   modelOptions,
   range,
   refreshUsageStats,
-  savings,
   setClient,
   setCredential,
   setModel,
@@ -123,7 +122,6 @@ export function UsageStatsView({
   modelOptions: string[];
   range: UsageStatsRange;
   refreshUsageStats: (showLoading?: boolean) => Promise<void>;
-  savings?: SavingsStatsSnapshot;
   setClient: (value: string) => void;
   setCredential: (value: string) => void;
   setModel: (value: string) => void;
@@ -223,7 +221,7 @@ export function UsageStatsView({
 
       {/* 数据总览 + 排行榜:排行榜承接原健康度卡,并按指标/维度切换。 */}
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <DataOverviewSection range={range} savings={savings} stats={stats} />
+        <DataOverviewSection range={range} stats={stats} />
         <UsageStatsRankingSection
           clientRows={clientUsageRows}
           dimension={rankingDimension}

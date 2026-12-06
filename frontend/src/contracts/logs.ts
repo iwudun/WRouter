@@ -218,21 +218,15 @@ export type CallLogEntry = {
   apiKeyId?: string;
   apiKeyName?: string;
   baseModel: string;
-  // 响应缓存命中标记(方案 20260905_03 §4.4):仅命中请求携带。
-  cacheSource?: string;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  // 压缩明细(方案 20260905_03 §4.3):管线进过才携带(含全 skip 形态)。
-  compression?: CallLogCompressionReport;
   conversionChain?: string;
-  /** 费用取价来源(20261126_01 §6.3):model / billing / none;缓存命中
-   *  行不写(命中与否看 ``cacheSource``)。 */
+  /** 费用取价来源(20261126_01 §6.3):model / billing / none。 */
   costSource?: "model" | "billing" | "none";
   /** 未定价标记(20261126_01 §6.3):仅 true 时写。 */
   costUnpriced?: boolean;
   /** 费用分项(20261126_01 §6.3):已定价行才写;四项小计相加 == costUsd。 */
   costBreakdown?: CallLogCostBreakdown;
-  costSavedUsd?: number;
   costUsd?: number;
   createdAt: string;
   durationMs: number;
@@ -297,20 +291,6 @@ export type CallLogEntry = {
   retryAttempts: CallLogRetryAttempt[];
   statusCode: number;
   totalTokens: number;
-};
-
-export type CallLogCompressionReport = {
-  charsAfter: number;
-  charsBefore: number;
-  engines: Array<{
-    changed: boolean;
-    charsAfter: number;
-    charsBefore: number;
-    id: string;
-    skipReason?: string | null;
-  }>;
-  skippedReason?: string | null;
-  tokensSavedEstimate: number;
 };
 
 export type CallLogCredentialOption = {

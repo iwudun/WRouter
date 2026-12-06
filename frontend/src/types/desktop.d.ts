@@ -48,7 +48,6 @@ import type {
   RequestLogTracePage,
   RouteDiagnostic,
   RuntimeControl,
-  SavingsStatsSnapshot,
   SetGatewayEnabledResult,
   StopServiceResult,
   UsageStatsFilter,
@@ -105,7 +104,6 @@ declare global {
       getApiKeyQuotaUsage: () => Promise<Record<string, ApiKeyQuotaUsageEntry>>;
       getRequestLogDetail: (request: RequestLogDetailRequest) => Promise<RequestLogDetail | undefined>;
       getRequestLogTrace: (request: { request_id: string; offset?: number; limit?: number; kind?: string }) => Promise<RequestLogTracePage>;
-      getSavingsStats: (range?: UsageStatsRange) => Promise<SavingsStatsSnapshot>;
       getUpdateStatus: () => Promise<AppUpdateStatus>;
       getUsageStats: (range?: UsageStatsRange, filter?: UsageStatsFilter) => Promise<UsageStatsSnapshot>;
       openExternal: (url: string) => Promise<void>;

@@ -50,7 +50,7 @@ const richUsageSnapshot: UsageStatsSnapshot = {
       costUsd: 0.02,
       avgDurationMs: 100,
       cacheRatio: 0.3333,
-      cacheTokens: 200,
+      cacheTokens: 200, cacheWriteTokens: 50,
       avgFirstByteMs: 10,
       avgDecodeTps: 0,
       successRate: 0.833,
@@ -72,7 +72,7 @@ const richUsageSnapshot: UsageStatsSnapshot = {
       costUsd: 0.005,
       avgDurationMs: 90,
       cacheRatio: 0,
-      cacheTokens: 0,
+      cacheTokens: 0, cacheWriteTokens: 0,
       avgFirstByteMs: 8,
       avgDecodeTps: 0,
       successRate: 1,
@@ -94,7 +94,7 @@ const richUsageSnapshot: UsageStatsSnapshot = {
       costUsd: 0.001,
       avgDurationMs: 70,
       cacheRatio: 0,
-      cacheTokens: 0,
+      cacheTokens: 0, cacheWriteTokens: 0,
       avgFirstByteMs: 5,
       avgDecodeTps: 0,
       successRate: 1,
@@ -107,38 +107,38 @@ const richUsageSnapshot: UsageStatsSnapshot = {
     {
       model: "model-a",
       points: [
-        { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 3, errorCount: 0, inputTokens: 300, outputTokens: 150, totalTokens: 450, costUsd: 0.01, avgDurationMs: 120, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
-        { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 5, errorCount: 1, inputTokens: 500, outputTokens: 250, totalTokens: 750, costUsd: 0.02, avgDurationMs: 130, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.8 }
+        { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 3, errorCount: 0, inputTokens: 300, outputTokens: 150, totalTokens: 450, costUsd: 0.01, avgDurationMs: 120, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
+        { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 5, errorCount: 1, inputTokens: 500, outputTokens: 250, totalTokens: 750, costUsd: 0.02, avgDurationMs: 130, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.8 }
       ]
     },
     {
       model: "model-b",
       points: [
-        { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 1, errorCount: 0, inputTokens: 100, outputTokens: 50, totalTokens: 150, costUsd: 0.005, avgDurationMs: 90, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
-        { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 1, errorCount: 0, inputTokens: 100, outputTokens: 50, totalTokens: 150, costUsd: 0.005, avgDurationMs: 95, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 }
+        { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 1, errorCount: 0, inputTokens: 100, outputTokens: 50, totalTokens: 150, costUsd: 0.005, avgDurationMs: 90, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
+        { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 1, errorCount: 0, inputTokens: 100, outputTokens: 50, totalTokens: 150, costUsd: 0.005, avgDurationMs: 95, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 }
       ]
     },
     {
       // 少调用但 Token 巨大:用于验证「Token 排行」与「请求排行」顺序确实不同。
       model: "model-c",
       points: [
-        { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 1, errorCount: 0, inputTokens: 5000, outputTokens: 0, totalTokens: 5000, costUsd: 0.001, avgDurationMs: 80, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 }
+        { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 1, errorCount: 0, inputTokens: 5000, outputTokens: 0, totalTokens: 5000, costUsd: 0.001, avgDurationMs: 80, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 }
       ]
     }
   ],
   models: [
-    { caption: "model-a", key: "model-a", label: "model-a", model: "model-a", provider: "provider-1", requestCount: 8, errorCount: 1, inputTokens: 800, outputTokens: 400, totalTokens: 1200, costUsd: 0.03, avgDurationMs: 125, cacheRatio: 0.25, cacheTokens: 200, avgFirstByteMs: 120, p50FirstByteMs: 100, p95FirstByteMs: 300, avgDecodeTps: 40, p50DecodeTps: 35, p95DecodeTps: 60, successRate: 0.875, maxShare: 1, unpricedRequests: 0 },
-    { caption: "model-b", key: "model-b", label: "model-b", model: "model-b", provider: "provider-1", requestCount: 2, errorCount: 0, inputTokens: 200, outputTokens: 100, totalTokens: 300, costUsd: 0.01, avgDurationMs: 92, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 80, p50FirstByteMs: 70, p95FirstByteMs: 120, avgDecodeTps: 60, p50DecodeTps: 55, p95DecodeTps: 80, successRate: 1, maxShare: 0.25, unpricedRequests: 1 },
-    { caption: "model-c", key: "model-c", label: "model-c", model: "model-c", provider: "provider-1", requestCount: 1, errorCount: 0, inputTokens: 5000, outputTokens: 0, totalTokens: 5000, costUsd: 0.001, avgDurationMs: 80, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, p50FirstByteMs: 0, p95FirstByteMs: 0, avgDecodeTps: 0, p50DecodeTps: 0, p95DecodeTps: 0, successRate: 1, maxShare: 1, unpricedRequests: 1 }
+    { caption: "model-a", key: "model-a", label: "model-a", model: "model-a", provider: "provider-1", requestCount: 8, errorCount: 1, inputTokens: 800, outputTokens: 400, totalTokens: 1200, costUsd: 0.03, avgDurationMs: 125, cacheRatio: 0.25, cacheTokens: 200, cacheWriteTokens: 50, avgFirstByteMs: 120, p50FirstByteMs: 100, p95FirstByteMs: 300, avgDecodeTps: 40, p50DecodeTps: 35, p95DecodeTps: 60, successRate: 0.875, maxShare: 1, unpricedRequests: 0 },
+    { caption: "model-b", key: "model-b", label: "model-b", model: "model-b", provider: "provider-1", requestCount: 2, errorCount: 0, inputTokens: 200, outputTokens: 100, totalTokens: 300, costUsd: 0.01, avgDurationMs: 92, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 80, p50FirstByteMs: 70, p95FirstByteMs: 120, avgDecodeTps: 60, p50DecodeTps: 55, p95DecodeTps: 80, successRate: 1, maxShare: 0.25, unpricedRequests: 1 },
+    { caption: "model-c", key: "model-c", label: "model-c", model: "model-c", provider: "provider-1", requestCount: 1, errorCount: 0, inputTokens: 5000, outputTokens: 0, totalTokens: 5000, costUsd: 0.001, avgDurationMs: 80, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, p50FirstByteMs: 0, p95FirstByteMs: 0, avgDecodeTps: 0, p50DecodeTps: 0, p95DecodeTps: 0, successRate: 1, maxShare: 1, unpricedRequests: 1 }
   ],
   providerModels: [],
   range: "7d",
   recentRequests: [],
   series: [
-    { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 4, errorCount: 0, inputTokens: 400, outputTokens: 200, totalTokens: 600, costUsd: 0.015, avgDurationMs: 112, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
-    { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 6, errorCount: 1, inputTokens: 600, outputTokens: 300, totalTokens: 900, costUsd: 0.025, avgDurationMs: 124, cacheRatio: 0, cacheTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.833 }
+    { bucket: "2026-08-08T00:00:00+00:00", label: "08-08", requestCount: 4, errorCount: 0, inputTokens: 400, outputTokens: 200, totalTokens: 600, costUsd: 0.015, avgDurationMs: 112, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 1 },
+    { bucket: "2026-08-09T00:00:00+00:00", label: "08-09", requestCount: 6, errorCount: 1, inputTokens: 600, outputTokens: 300, totalTokens: 900, costUsd: 0.025, avgDurationMs: 124, cacheRatio: 0, cacheTokens: 0, cacheWriteTokens: 0, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.833 }
   ],
-  totals: { avgDurationMs: 119, cacheRatio: 0.2, cacheTokens: 200, costUsd: 0.04, errorCount: 1, inputTokens: 1000, outputTokens: 500, requestCount: 10, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.9, totalTokens: 1500, unpricedRequests: 2 }
+  totals: { avgDurationMs: 119, cacheRatio: 0.2, cacheTokens: 200, cacheWriteTokens: 50, costUsd: 0.04, errorCount: 1, inputTokens: 1000, outputTokens: 500, requestCount: 10, avgFirstByteMs: 0, avgDecodeTps: 0, successRate: 0.9, totalTokens: 1500, unpricedRequests: 2 }
 };
 
 let root: Root | null = null;
@@ -237,10 +237,11 @@ describe("UsageStatsView", () => {
     expect(overview!.style.height).toBe("284px");
     expect(container.querySelector<HTMLElement>('[data-module="ranking"]')!.style.height).toBe("284px");
 
-    // Token 说明行:输入/输出/缓存。
+    // Token 说明行:输入/输出/缓存读/缓存写。
     expect(metrics[0].textContent).toContain("输入");
     expect(metrics[0].textContent).toContain("输出");
-    expect(metrics[0].textContent).toContain("缓存");
+    expect(metrics[0].textContent).toContain("缓存读");
+    expect(metrics[0].textContent).toContain("缓存写");
     // 请求说明行:失败次数 + 成功率(失败为红色语义,数据里有 1 次失败)。
     expect(metrics[1].textContent).toContain("失败");
     expect(metrics[1].textContent).toContain("成功率");
@@ -455,7 +456,7 @@ describe("UsageStatsView", () => {
     expect(selected).toBe("provider-a/model-a");
   });
 
-  // 缓存命中率块的口径 tooltip:说明分子是缓存命中 Token、分母是输入 Token。
+  // 缓存命中率块的口径 tooltip:分子是缓存读取 Token、分母是协议感知 Prompt 总 Token。
   it("缓存命中率 tooltip 说明计算口径", async () => {
     const container = await waitForRender(mountView(), ".overview-toolbar");
 
@@ -463,7 +464,7 @@ describe("UsageStatsView", () => {
     const metrics = Array.from(overview.querySelectorAll<HTMLElement>(".usage-stats-metric"));
     expect(metrics).toHaveLength(4);
     const cacheTitle = metrics[3].getAttribute("title") ?? "";
-    expect(cacheTitle).toMatch(/缓存命中 Token|Cached tokens/i);
+    expect(cacheTitle).toMatch(/缓存读取 Token|Cached read tokens/i);
   });
 
   // 20261104_01 阶段三 · B-1a + 20261106(B-1b):客户端用量不再单独成卡,
