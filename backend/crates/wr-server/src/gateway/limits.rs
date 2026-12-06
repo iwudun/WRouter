@@ -13,9 +13,10 @@
 //! 两个作用域:
 //! - `global`:来自 `reliability.precheck.rate_limit_rules`,受
 //!   `precheck.enabled` 门控;
-//! - `key`:来自 API key 的 `limits`(由转发层用
-//!   [`api_key_limits_to_rules`] 组装),**不受 `enabled` 门控** —— 给某个
-//!   key 配了限制就生效;计数器按作用域分桶,永不相撞。
+//! - `key`:来自 API key 的窗口化 Token 额度(由转发层用
+//!   [`api_key_limits_to_rules`] 组装;按密钥的速率限制已于 2026-12-05
+//!   下线),**不受 `enabled` 门控** —— 给某个 key 配了额度就生效;计数器
+//!   按作用域分桶,永不相撞。
 //!
 //! 失败即返回,**已经吃进窗口的量不回滚**(只有预算那条会回滚)——
 //! Python 的 docstring 说「失败不改计数」,与实现不符,以实现为准。
@@ -307,13 +308,12 @@ pub fn amount_for_metric(metric: &str, estimate: &PrecheckEstimate) -> i64 {
     }
 }
 
-/// 把 `ApiKeyConfig.limits` 翻成 precheck 规则(镜像
-/// `api_key_limits_to_rules`)。
+/// 把 `ApiKeyConfig.limits` 翻成 precheck 规则:只剩**窗口化 Token 额度**
+/// 一支 —— `maxTokens` + `quotaWindowMs` → `tpm` 规则(内存估算预扣)。
 ///
-/// 简单周期指标 1:1 映射;自定义窗口用「基础指标 + 显式 window_ms」表达:
-/// `maxRequests`+`windowMs` → `rpm`,`maxTokens`+`quotaWindowMs` → `tpm`。
-/// 图像限制(ipm/iph/ipd)**故意不翻**——估算器产不出 image_count,
-/// UI 收了字段但没有执行效果。
+/// 2026-12-05:按密钥的**速率限制**已下线 —— `rpm`/`rph`/`rpd`/`tpm`/
+/// `tph`/`tpd` 与更早的 `maxRequests`+`windowMs`、图像限制(`ipm`/`iph`/
+/// `ipd`)一律不翻:产品不再提供这个功能,配置里残留也不生效。
 ///
 /// `quotaLifetime=true`(「总共」窗口)时 `maxTokens` **不翻**:它走
 /// `quota.rs` 的持久额度门(按 `usage_rollup` 实际用量判),内存估算预扣
@@ -323,33 +323,16 @@ pub fn api_key_limits_to_rules(limits: Option<&Value>) -> Vec<Value> {
     let Some(map) = limits.and_then(Value::as_object) else {
         return Vec::new();
     };
-    let mut rules = Vec::new();
-    for metric in ["rpm", "rph", "rpd", "tpm", "tph", "tpd"] {
-        let limit = field_int(map, metric, 0);
-        if limit > 0 {
-            rules.push(json!({"metric": metric, "limit": limit}));
-        }
-    }
-    let max_requests = field_int(map, "maxRequests", 0);
-    if max_requests > 0 {
-        let window_ms = field_int(map, "windowMs", 0);
-        rules.push(json!({
-            "metric": "rpm",
-            "limit": max_requests,
-            "window_ms": if window_ms != 0 { window_ms } else { 60_000 },
-        }));
-    }
     let max_tokens = field_int(map, "maxTokens", 0);
-    let lifetime = quota_lifetime(map);
-    if max_tokens > 0 && !lifetime {
-        let quota_window_ms = field_int(map, "quotaWindowMs", 0);
-        rules.push(json!({
-            "metric": "tpm",
-            "limit": max_tokens,
-            "window_ms": if quota_window_ms != 0 { quota_window_ms } else { 86_400_000 },
-        }));
+    if max_tokens <= 0 || quota_lifetime(map) {
+        return Vec::new();
     }
-    rules
+    let quota_window_ms = field_int(map, "quotaWindowMs", 0);
+    vec![json!({
+        "metric": "tpm",
+        "limit": max_tokens,
+        "window_ms": if quota_window_ms != 0 { quota_window_ms } else { 86_400_000 },
+    })]
 }
 
 /// `limits.quotaLifetime`(「总共」窗口):真值判定沿用 Python 语义

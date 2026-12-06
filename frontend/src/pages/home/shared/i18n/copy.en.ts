@@ -700,5 +700,8 @@ export const copyEn: AppCopy = {
     "Cost display": "Cost display",
     "Display currency": "Display currency",
     "USD to CNY rate": "USD to CNY rate",
+    // 20261205_01:计数后的量词键,英文覆盖回裸名词(「2 models」)。
+    "model (count)": "model",
+    "models (count)": "models",
   }
 };

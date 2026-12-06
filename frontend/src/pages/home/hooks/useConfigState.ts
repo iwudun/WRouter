@@ -165,12 +165,16 @@ export function useConfigState({ formatError, setActionError, t }: ConfigStateOp
       return false;
     }
 
+    // 动作前快照:调用方先把变更写进草稿(乐观更新)再调这里;落库失败必须
+    // 恢复草稿,否则界面显示「已禁用 / 已删除」而网关实际仍接受该密钥。
+    const previous = draftConfig;
     try {
       const saved = await api.saveApiKeys(apiKeys);
       syncConfigState(saved);
       setError("");
       return true;
     } catch (error) {
+      setDraftConfig(previous);
       setError(formatError(error));
       return false;
     }

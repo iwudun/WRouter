@@ -94,33 +94,23 @@ export type AddApiKeyDraft = {
   enabled: boolean;
   expirationPreset: ApiKeyExpirationPreset;
   expiresAt: string;
-  limitRows: ApiKeyLimitDraftRow[];
+  /** 已选模型 id;空 = 全部模型 */
   models: string[];
   name: string;
-  /** 金额限额(录入态字符串;空 = 不限额;20261129_01) */
+  /** Token 额度(录入态字符串;空 = 不限) */
+  quotaTokens: string;
+  /** 金额限额(录入态字符串;空 = 不限;20261129_01) */
   quotaCost: string;
   quotaCostCurrency: ApiKeyCostCurrency;
-  quotaTokens: string;
-  quotaUnlimited: boolean;
   quotaWindow: QuotaWindowChoice;
   /** 原窗口值不在已知档位内时,原样保留的毫秒数(保存时回写,不静默降级) */
   quotaWindowCustomMs?: number;
 };
 
-export type ApiKeyLimitDraftRow = {
-  id: string;
-  metric: ApiKeyLimitMetric;
-  value: string;
-  window: LimitWindowPreset;
-};
-
-export type ApiKeyLimitMetric = "requests" | "tokens";
 export type ApiKeyExpirationPreset = "7d" | "30d" | "90d" | "custom" | "never";
 /** 金额限额录入币种(20261129_01;后端按 usdCnyRate 换算成 USD 比较) */
 export type ApiKeyCostCurrency = "CNY" | "USD";
-/** per-metric 速率行的窗口档位 —— 后端只有 rpm/rph/rpd/tpm/tph/tpd 六个固定字段,不可扩档 */
-export type LimitWindowPreset = "day" | "hour" | "minute";
-/** 配额统计窗口档位 —— 后端 `quotaWindowMs` 是任意毫秒数,故与 per-metric 行分离 */
+/** 额度统计窗口档位 —— 后端 `quotaWindowMs` 是任意毫秒数,这里只列已知档位 */
 export type QuotaWindowPreset = "day" | "hour" | "minute" | "week" | "month";
 /**
  * "total" = 「总共」窗口(不限时间,持久累计实际用量,写 `quotaLifetime`);

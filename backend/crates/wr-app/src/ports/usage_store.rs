@@ -37,4 +37,9 @@ pub trait UsageStore: Send + Sync {
         api_key_id: &str,
         since_bucket: Option<i64>,
     ) -> Result<(i64, f64), PortError>;
+
+    /// 全部路由密钥的累计用量(密钥列表的调用 / Token / 成本列):每个
+    /// `api_key_id` 一行 `(api_key_id, request_count, total_tokens, cost_usd)`,
+    /// 口径同 `key_quota_usage(.., None)`(保留期内全部);无用量的密钥不出现。
+    async fn api_key_usage_totals(&self) -> Result<Vec<(String, i64, i64, f64)>, PortError>;
 }

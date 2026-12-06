@@ -129,40 +129,64 @@ pub async fn svc_last_used(store: &Arc<SqliteStore>) -> Result<Value, String> {
         .map_err(|e| e.to_string())
 }
 
-/// RPC `getApiKeyQuotaUsage()`(20261129_01):路由密钥列表「已用/限额」
-/// 的数据源。对配置了额度字段的密钥(`maxTokens` / `maxCost`),按各自
-/// 统计窗口(`quotaWindowMs` /「总共」`quotaLifetime`)从 `usage_rollup`
-/// 取**实际**累计;未配置额度的密钥不出现在结果里。单密钥读失败只跳过
-/// 该密钥(列表退化为仅显示限额),不影响其余。
+/// RPC `getApiKeyQuotaUsage()`:路由密钥列表的用量数据源,每个条目两部分 ——
+/// - `totals`(2026-12-05):该密钥**保留期内全部**的累计
+///   `{requestCount, totalTokens, costUsd}`,有无额度都给(列表的调用 /
+///   Token / 成本列);无用量或聚合读失败的密钥没有这一节。
+/// - 窗口字段(20261129_01):对配置了额度字段的密钥(`maxTokens` /
+///   `maxCost`),按各自统计窗口(`quotaWindowMs` /「总共」`quotaLifetime`)
+///   从 `usage_rollup` 取**实际**累计(`totalTokens` / `costUsd` +
+///   `lifetime` | `windowMs`)。单密钥读失败只跳过窗口字段(列表退化为
+///   仅显示累计),不影响其余;未配置额度的密钥没有窗口字段。
 pub async fn svc_quota_usage(state: &AdminState) -> Result<Value, String> {
     let snapshot = state.deps.snapshot().await.map_err(|e| e.to_string())?;
     let now = crate::gateway::quota::now_ms();
+    let totals: std::collections::HashMap<String, (i64, i64, f64)> = state
+        .store
+        .api_key_usage_totals()
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!(target: "wrouter.admin", %e, "api_key_usage_totals read failed");
+            Vec::new()
+        })
+        .into_iter()
+        .map(|(key_id, requests, tokens, cost)| (key_id, (requests, tokens, cost)))
+        .collect();
     let mut out = serde_json::Map::new();
     for key in &snapshot.config.api_keys {
         let Some(id) = key.get("id").and_then(Value::as_str).filter(|v| !v.is_empty()) else {
             continue;
         };
-        let limits = key.get("limits");
-        let Some((lifetime, since_bucket)) = crate::gateway::quota::quota_window_of(limits, now)
-        else {
-            continue;
-        };
-        let Ok((tokens, cost)) = state.store.key_quota_usage(id, since_bucket).await else {
-            continue;
-        };
         let mut entry = serde_json::Map::new();
-        entry.insert("totalTokens".to_owned(), Value::from(tokens));
-        entry.insert("costUsd".to_owned(), Value::from(cost));
-        if lifetime {
-            entry.insert("lifetime".to_owned(), Value::from(true));
-        } else if let Some(window_ms) = limits
-            .and_then(|l| l.get("quotaWindowMs"))
-            .and_then(Value::as_i64)
-            .filter(|ms| *ms > 0)
-        {
-            entry.insert("windowMs".to_owned(), Value::from(window_ms));
+        if let Some((requests, tokens, cost)) = totals.get(id) {
+            entry.insert(
+                "totals".to_owned(),
+                serde_json::json!({
+                    "requestCount": requests,
+                    "totalTokens": tokens,
+                    "costUsd": cost,
+                }),
+            );
         }
-        out.insert(id.to_owned(), Value::Object(entry));
+        let limits = key.get("limits");
+        if let Some((lifetime, since_bucket)) = crate::gateway::quota::quota_window_of(limits, now)
+            && let Ok((tokens, cost)) = state.store.key_quota_usage(id, since_bucket).await
+        {
+            entry.insert("totalTokens".to_owned(), Value::from(tokens));
+            entry.insert("costUsd".to_owned(), Value::from(cost));
+            if lifetime {
+                entry.insert("lifetime".to_owned(), Value::from(true));
+            } else if let Some(window_ms) = limits
+                .and_then(|l| l.get("quotaWindowMs"))
+                .and_then(Value::as_i64)
+                .filter(|ms| *ms > 0)
+            {
+                entry.insert("windowMs".to_owned(), Value::from(window_ms));
+            }
+        }
+        if !entry.is_empty() {
+            out.insert(id.to_owned(), Value::Object(entry));
+        }
     }
     Ok(Value::Object(out))
 }

@@ -214,23 +214,30 @@ fn budget_disabled_by_zero_never_charges() {
 
 #[test]
 fn api_key_limits_translation() {
+    // 只剩窗口化 Token 额度一支;速率限制字段(2026-12-05 下线)与更早的
+    // maxRequests/windowMs/图像限制一律不翻。
     let limits = json!({
-        "rpm": 30, "tpd": 100_000, "maxRequests": 5, "windowMs": 10_000,
-        "maxTokens": 900, "quotaWindowMs": 0, "ipm": 9,
+        "rpm": 30, "tpd": 100_000, "maxRequests": 5, "windowMs": 10_000, "ipm": 9,
+        "maxTokens": 900, "quotaWindowMs": 3_600_000,
     });
     assert_eq!(
         api_key_limits_to_rules(Some(&limits)),
-        vec![
-            json!({"metric": "rpm", "limit": 30}),
-            json!({"metric": "tpd", "limit": 100_000}),
-            json!({"metric": "rpm", "limit": 5, "window_ms": 10_000}),
-            json!({"metric": "tpm", "limit": 900, "window_ms": 86_400_000}),
-        ],
-        "ipm 不翻译(估算器产不出 image_count);window 缺省回落默认值"
+        vec![json!({"metric": "tpm", "limit": 900, "window_ms": 3_600_000})],
+        "速率限制字段不再翻译,只留窗口化 Token 额度"
+    );
+    // 窗口缺省回落日窗口
+    let default_window = json!({"maxTokens": 900, "quotaWindowMs": 0});
+    assert_eq!(
+        api_key_limits_to_rules(Some(&default_window)),
+        vec![json!({"metric": "tpm", "limit": 900, "window_ms": 86_400_000})]
     );
     assert!(api_key_limits_to_rules(None).is_empty());
     assert!(api_key_limits_to_rules(Some(&json!("nope"))).is_empty());
-    assert!(api_key_limits_to_rules(Some(&json!({"rpm": 0}))).is_empty());
+    // 只配速率限制字段 → 不产生任何规则(功能已下线)
+    assert!(api_key_limits_to_rules(Some(&json!({"rpm": 30, "tpm": 50}))).is_empty());
+    assert!(
+        api_key_limits_to_rules(Some(&json!({"maxRequests": 5, "windowMs": 10_000}))).is_empty()
+    );
 }
 
 /// 20261129_01:「总共」窗口(quotaLifetime)的 maxTokens 不翻内存规则

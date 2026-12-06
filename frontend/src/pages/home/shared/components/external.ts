@@ -76,8 +76,6 @@ import {
 } from "../usage";
 import {
   apiKeyExpirationOptions,
-  apiKeyLimitMetricOptions,
-  limitWindowOptions,
   navigationGroups,
   providerProtocolOptions,
   routerCompressionTierOptions,
@@ -130,8 +128,6 @@ export {
 };
 export {
   apiKeyExpirationOptions,
-  apiKeyLimitMetricOptions,
-  limitWindowOptions,
   navigationGroups,
   providerProtocolOptions,
   routerCompressionTierOptions,

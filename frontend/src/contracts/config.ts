@@ -299,12 +299,15 @@ export type ApiKeyConfig = {
   name?: string;
 };
 
-/** RPC `getApiKeyQuotaUsage` 的单密钥条目(20261129_01):按该密钥自身
- *  统计窗口(`windowMs` /「总共」`lifetime`)从 usage_rollup 取的实际累计。 */
+/** RPC `getApiKeyQuotaUsage` 的单密钥条目。窗口字段(20261129_01):按该密钥
+ *  自身统计窗口(`windowMs` /「总共」`lifetime`)从 usage_rollup 取的实际累计,
+ *  未配额度的密钥没有。`totals`(2026-12-05):保留期内全部的累计用量,有无
+ *  额度都给(旧后端缺省)。 */
 export type ApiKeyQuotaUsageEntry = {
-  costUsd: number;
+  costUsd?: number;
   lifetime?: boolean;
-  totalTokens: number;
+  totalTokens?: number;
+  totals?: { costUsd: number; requestCount: number; totalTokens: number };
   windowMs?: number;
 };
 

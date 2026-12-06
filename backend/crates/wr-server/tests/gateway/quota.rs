@@ -244,6 +244,8 @@ async fn lifetime_token_quota_rejects_on_actual_tokens() {
 
 /// 快路径:未配 maxCost/quotaLifetime 的密钥多次请求不受持久门影响
 /// (无拒绝行;窗口化 Token 才有内存预扣,这里连 Token 也没配)。
+/// 夹具故意配 `rpm: 1` —— 按密钥的速率限制已于 2026-12-05 下线,连发
+/// 三次也不该被 429。
 #[tokio::test]
 async fn keys_without_quota_fields_pass_repeatedly() {
     let server = MockServer::start().await;
@@ -255,7 +257,7 @@ async fn keys_without_quota_fields_pass_repeatedly() {
     let (app, dir) = build_quota_app(
         "quota-fast-path",
         &server.uri(),
-        quota_key(json!({"rpm": 100})),
+        quota_key(json!({"rpm": 1})),
         json!({}),
     )
     .await;

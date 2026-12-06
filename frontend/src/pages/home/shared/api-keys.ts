@@ -5,11 +5,15 @@ import type {
   ApiKeyQuotaUsageEntry,
 } from "@/contracts/app";
 
-import { formatCost } from "@/lib/format";
-
-
 import { isPlainRecord, stringValue, uniqueStrings } from "./common";
-import type { AddApiKeyDraft, ApiKeyLimitDraftRow, ApiKeyLimitMetric, ApiKeyListItem, LimitWindowPreset, QuotaWindowPreset } from "./types";
+import type { AddApiKeyDraft, ApiKeyListItem, QuotaWindowPreset } from "./types";
+
+/** 后端 `pricing::DEFAULT_USD_CNY_RATE`:汇率非法时的回退值(额度换算同口径)。 */
+const DEFAULT_USD_CNY_RATE = 7.2;
+
+/** 遗留密钥(纯字符串迁移而来)没有创建时间(epoch 0);早于 2001 年的一律按
+ *  「未知」处理,而不是显示「56 年前」。 */
+export const MEANINGFUL_CREATED_AT_MS = 978307200_000;
 
 export function normalizeApiKeys(values: unknown, legacyKey?: string): ApiKeyConfig[] {
   const items = Array.isArray(values) ? values : [];
@@ -71,18 +75,19 @@ export function normalizeApiKeyConfig(value: unknown, index: number): ApiKeyConf
   };
 }
 
+/** 额度白名单:只保留 Token 额度 / 金额额度 / 统计窗口。按密钥的速率限制
+ *  (rpm/rph/rpd/tpm/tph/tpd)与更早的 maxRequests/windowMs/图像限制已于
+ *  2026-12-05 下线 —— 后端不再执行,这里读到即丢弃,下一次保存自然清掉。 */
 export function normalizeApiKeyLimits(value: unknown): ApiKeyLimitConfig | undefined {
   if (!isPlainRecord(value)) {
     return undefined;
   }
   const limits: ApiKeyLimitConfig = {};
-  for (const key of ["ipd", "iph", "ipm", "maxRequests", "maxTokens", "quotaWindowMs", "rpd", "rph", "rpm", "tpd", "tph", "tpm", "windowMs"] as const) {
-    const limit = positiveInteger(value[key]);
-    if (limit) {
-      limits[key] = limit;
-    }
+  const maxTokens = positiveInteger(value.maxTokens);
+  if (maxTokens) {
+    limits.maxTokens = maxTokens;
   }
-  // 20261129_01:金额限额(正数,可带小数)+ 币种 + 「总共」窗口
+  // 20261129_01:金额限额(正数,可带小数)+ 币种
   const maxCost = positiveNumber(value.maxCost);
   if (maxCost) {
     limits.maxCost = maxCost;
@@ -91,6 +96,11 @@ export function normalizeApiKeyLimits(value: unknown): ApiKeyLimitConfig | undef
   }
   if (value.quotaLifetime === true) {
     limits.quotaLifetime = true;
+  } else {
+    const quotaWindowMs = positiveInteger(value.quotaWindowMs);
+    if (quotaWindowMs) {
+      limits.quotaWindowMs = quotaWindowMs;
+    }
   }
   return Object.keys(limits).length ? limits : undefined;
 }
@@ -115,13 +125,11 @@ export function createApiKeyDraft(): AddApiKeyDraft {
     enabled: true,
     expirationPreset: "never",
     expiresAt: toDatetimeLocalValue(addDays(new Date(), 30)),
-    limitRows: [],
     models: [],
     name: "",
     quotaCost: "",
     quotaCostCurrency: "CNY",
     quotaTokens: "",
-    quotaUnlimited: true,
     quotaWindow: "day"
   };
 }
@@ -131,15 +139,14 @@ export function createApiKeyEditDraft(apiKey: ApiKeyConfig): AddApiKeyDraft {
   const quotaWindowPreset = quotaWindowPresetFromMs(quotaWindowMs);
   return {
     enabled: apiKey.enabled !== false,
-    expirationPreset: apiKey.expiresAt ? "custom" : "never",
+    // 推得出的档位(7/30/90 天)原样回显;推不出 → 自定义 + 原时间直填
+    expirationPreset: inferredApiKeyExpirationPreset(apiKey) ?? (apiKey.expiresAt ? "custom" : "never"),
     expiresAt: datetimeLocalValueFromIso(apiKey.expiresAt),
-    limitRows: apiKeyLimitRowsFromConfig(apiKey.limits),
     models: apiKey.models ?? [],
     name: apiKey.name ?? "",
     quotaCost: apiKey.limits?.maxCost ? String(apiKey.limits.maxCost) : "",
     quotaCostCurrency: apiKey.limits?.maxCostCurrency === "USD" ? "USD" : "CNY",
     quotaTokens: apiKey.limits?.maxTokens ? String(apiKey.limits.maxTokens) : "",
-    quotaUnlimited: !apiKey.limits?.maxTokens && !apiKey.limits?.maxCost,
     // 「总共」优先;其余不在已知档位内的窗口 → "custom" + 原值,保存时原样回写(20261105 C-9)
     quotaWindow: apiKey.limits?.quotaLifetime
       ? "total"
@@ -153,14 +160,33 @@ export function apiKeyMatchesQuery(apiKey: ApiKeyListItem, query: string): boole
     return true;
   }
 
-  return [
-    apiKey.name,
-    apiKey.keyValue,
-    apiKey.masked,
-    apiKey.key.id,
-    formatApiKeyExpiration(apiKey),
-    formatApiKeyQuota(apiKey.limits)
-  ].some((value) => value.toLowerCase().includes(query));
+  return [apiKey.name, apiKey.keyValue, apiKey.masked, apiKey.key.id].some((value) =>
+    value.toLowerCase().includes(query)
+  );
+}
+
+const EXPIRATION_PRESET_DAYS: Array<{ days: number; preset: "7d" | "30d" | "90d" }> = [
+  { days: 7, preset: "7d" },
+  { days: 30, preset: "30d" },
+  { days: 90, preset: "90d" }
+];
+
+/** 编辑回显用:按 `expiresAt − createdAt` 推断创建时选的档位(7/30/90 天)。
+ *  档位本身不落库,创建时 `expiresAt = 创建时刻 + N 天`,所以差值落在 N 天
+ *  (±14 分钟)即认定。推不出 → undefined(调用方回退「自定义」)。 */
+export function inferredApiKeyExpirationPreset(
+  apiKey: Pick<ApiKeyConfig, "createdAt" | "expiresAt">
+): "7d" | "30d" | "90d" | undefined {
+  if (!apiKey.expiresAt || !apiKey.createdAt) {
+    return undefined;
+  }
+  const created = new Date(apiKey.createdAt).getTime();
+  const expires = new Date(apiKey.expiresAt).getTime();
+  if (!Number.isFinite(created) || !Number.isFinite(expires) || created < MEANINGFUL_CREATED_AT_MS) {
+    return undefined;
+  }
+  const days = (expires - created) / 86_400_000;
+  return EXPIRATION_PRESET_DAYS.find(({ days: presetDays }) => Math.abs(days - presetDays) < 0.01)?.preset;
 }
 
 export function createGeneratedApiKey(draft: AddApiKeyDraft): ApiKeyConfig {
@@ -180,19 +206,8 @@ export function createGeneratedApiKey(draft: AddApiKeyDraft): ApiKeyConfig {
 }
 
 export function updateApiKeyEditableConfig(apiKey: ApiKeyConfig, draft: AddApiKeyDraft): ApiKeyConfig {
-  // The dialog only edits rate limits + the token quota. Legacy fields the UI
-  // no longer exposes (image limits, custom-window maxRequests) are carried
-  // over so saving an edit never silently drops them.
   const limits = apiKeyLimitsFromDraft(draft);
-  const expiresAt = expiresAtFromApiKeyDraft(draft);
-  const preserved: ApiKeyLimitConfig = {};
-  for (const field of ["ipd", "iph", "ipm", "maxRequests", "windowMs"] as const) {
-    const value = apiKey.limits?.[field];
-    if (value) {
-      preserved[field] = value;
-    }
-  }
-  const mergedLimits = limits || Object.keys(preserved).length ? { ...preserved, ...limits } : undefined;
+  const expiresAt = expiresAtFromApiKeyDraft(draft, apiKey);
   return {
     createdAt: apiKey.createdAt,
     ...(draft.enabled === false ? { enabled: false } : {}),
@@ -201,24 +216,15 @@ export function updateApiKeyEditableConfig(apiKey: ApiKeyConfig, draft: AddApiKe
     ...(draft.models.length ? { models: [...draft.models] } : {}),
     ...(draft.name.trim() ? { name: draft.name.trim() } : {}),
     ...(expiresAt ? { expiresAt } : {}),
-    ...(mergedLimits ? { limits: mergedLimits } : {})
+    ...(limits ? { limits } : {})
   };
 }
 
 export function apiKeyLimitsFromDraft(draft: AddApiKeyDraft): ApiKeyLimitConfig | undefined {
   const limits: ApiKeyLimitConfig = {};
-  for (const row of draft.limitRows) {
-    const value = positiveInteger(row.value);
-    if (!value) {
-      continue;
-    }
-    const field = apiKeyLimitField(row.metric, row.window);
-    if (field) {
-      limits[field] = value;
-    }
-  }
-  const quotaTokens = draft.quotaUnlimited ? undefined : positiveInteger(draft.quotaTokens);
-  const quotaCost = draft.quotaUnlimited ? undefined : positiveNumber(draft.quotaCost);
+  // Token 与金额都留空 = 不限额(没有「无限额度」开关)
+  const quotaTokens = positiveInteger(draft.quotaTokens);
+  const quotaCost = positiveNumber(draft.quotaCost);
   if (quotaTokens) {
     limits.maxTokens = quotaTokens;
   }
@@ -241,55 +247,7 @@ export function apiKeyLimitsFromDraft(draft: AddApiKeyDraft): ApiKeyLimitConfig 
   return Object.keys(limits).length ? limits : undefined;
 }
 
-export function apiKeyLimitRowsFromConfig(limits: ApiKeyLimitConfig | undefined): ApiKeyLimitDraftRow[] {
-  if (!limits) {
-    return [];
-  }
-  return [
-    createApiKeyLimitDraftRow("requests", "minute", limits.rpm),
-    createApiKeyLimitDraftRow("requests", "hour", limits.rph),
-    createApiKeyLimitDraftRow("requests", "day", limits.rpd),
-    createApiKeyLimitDraftRow("tokens", "minute", limits.tpm),
-    createApiKeyLimitDraftRow("tokens", "hour", limits.tph),
-    createApiKeyLimitDraftRow("tokens", "day", limits.tpd)
-  ].filter((row): row is ApiKeyLimitDraftRow => Boolean(row));
-}
-
-export function createApiKeyLimitDraftRow(
-  metric: ApiKeyLimitMetric = "requests",
-  window: LimitWindowPreset = "minute",
-  value?: number | string
-): ApiKeyLimitDraftRow | undefined {
-  const normalized = value === undefined || value === "" ? "" : String(value);
-  if (value !== undefined && value !== "" && !positiveInteger(value)) {
-    return undefined;
-  }
-  return {
-    id: `limit_${randomBase64Url(6)}`,
-    metric,
-    value: normalized,
-    window
-  };
-}
-
-export function apiKeyLimitField(
-  metric: ApiKeyLimitMetric,
-  window: LimitWindowPreset
-): "rpd" | "rph" | "rpm" | "tpd" | "tph" | "tpm" | undefined {
-  if (metric === "requests") {
-    if (window === "minute") return "rpm";
-    if (window === "hour") return "rph";
-    return "rpd";
-  }
-  if (metric === "tokens") {
-    if (window === "minute") return "tpm";
-    if (window === "hour") return "tph";
-    return "tpd";
-  }
-  return undefined;
-}
-
-export function expiresAtFromApiKeyDraft(draft: AddApiKeyDraft): string | undefined {
+export function expiresAtFromApiKeyDraft(draft: AddApiKeyDraft, current?: ApiKeyConfig): string | undefined {
   if (draft.expirationPreset === "never") {
     return undefined;
   }
@@ -297,19 +255,13 @@ export function expiresAtFromApiKeyDraft(draft: AddApiKeyDraft): string | undefi
     const date = new Date(draft.expiresAt);
     return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
   }
+  // 编辑态:档位是按创建时间推断回来的、用户没动 → 沿用原过期时间。
+  // 否则「只改个名字」会把有效期顺延成「现在 + N 天」。
+  if (current && current.expiresAt && inferredApiKeyExpirationPreset(current) === draft.expirationPreset) {
+    return current.expiresAt;
+  }
   const days = draft.expirationPreset === "7d" ? 7 : draft.expirationPreset === "90d" ? 90 : 30;
   return addDays(new Date(), days).toISOString();
-}
-
-export function formatApiKeyExpiration(apiKey: ApiKeyListItem): string {
-  if (!apiKey.expiresAt) {
-    return "Never";
-  }
-  const date = new Date(apiKey.expiresAt);
-  if (!Number.isFinite(date.getTime())) {
-    return "Invalid";
-  }
-  return date.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 }
 
 export type ApiKeyExpirationStatus = "expired" | "expiring" | "none" | "valid";
@@ -333,22 +285,89 @@ export function apiKeyExpirationStatus(expiresAt: string | undefined, now = Date
   return "valid";
 }
 
-export function formatApiKeyQuota(limits: ApiKeyLimitConfig | undefined): string {
-  if (!limits?.maxTokens && !limits?.maxCost) {
-    return "Unlimited";
+/** 列表「有效状态」口径(状态列与筛选共用,互斥):禁用 → 过期 → 额度用尽 → 启用。 */
+export type ApiKeyEffectiveStatus = "enabled" | "disabled" | "expired" | "exhausted";
+
+/** 持久额度门(金额 / 「总共」Token)是否已用尽 —— 与后端 `quota_gate` 同口径
+ *  (`used >= limit` 即拒)。窗口化 Token 额度走内存估算预扣,而列表展示的
+ *  「已用」是实际用量,两者可能不一致,不参与该判定。 */
+export function apiKeyQuotaExhausted(
+  limits: ApiKeyLimitConfig | undefined,
+  usage: ApiKeyQuotaUsageEntry | undefined,
+  usdCnyRate: number
+): boolean {
+  if (!limits || !usage) {
+    return false;
   }
-  const parts: string[] = [];
-  if (limits.maxTokens) {
-    parts.push(`${formatCompactTokenCount(limits.maxTokens)} tokens`);
+  if (limits.maxCost && typeof usage.costUsd === "number") {
+    const rate = Number.isFinite(usdCnyRate) && usdCnyRate > 0 ? usdCnyRate : DEFAULT_USD_CNY_RATE;
+    const limitUsd = limits.maxCostCurrency === "USD" ? limits.maxCost : limits.maxCost / rate;
+    if (usage.costUsd >= limitUsd) {
+      return true;
+    }
   }
-  if (limits.maxCost) {
-    parts.push(`${limits.maxCostCurrency === "USD" ? "$" : "¥"}${limits.maxCost}`);
+  return Boolean(
+    limits.quotaLifetime && limits.maxTokens && typeof usage.totalTokens === "number" && usage.totalTokens >= limits.maxTokens
+  );
+}
+
+export function apiKeyEffectiveStatus(
+  apiKey: Pick<ApiKeyListItem, "enabled" | "expiresAt" | "limits">,
+  usage: ApiKeyQuotaUsageEntry | undefined,
+  usdCnyRate: number
+): ApiKeyEffectiveStatus {
+  if (!apiKey.enabled) {
+    return "disabled";
   }
-  // 「总共」窗口(20261129_01)与窗口化档位共用一段文案
-  const windowLabel = limits.quotaLifetime
-    ? "All time"
-    : limitWindowLabel(limits.quotaWindowMs);
-  return `${parts.join(" + ")} ${windowLabel}`;
+  if (apiKeyExpirationStatus(apiKey.expiresAt) === "expired") {
+    return "expired";
+  }
+  if (apiKeyQuotaExhausted(apiKey.limits, usage, usdCnyRate)) {
+    return "exhausted";
+  }
+  return "enabled";
+}
+
+export type ApiKeyQuotaMetric = "tokens" | "cost";
+
+/** 列表 Token / 成本列的额度计量:已用 = `getApiKeyQuotaUsage` 按该密钥统计
+ *  窗口的实际累计;没配对应限额 → undefined(该列改显示累计用量)。 */
+export type ApiKeyQuotaMeter = {
+  limit: number;
+  /** 已用 / 限额(同币种、同单位相比);RPC 无数据时 undefined(进度条不画) */
+  ratio: number | undefined;
+  /** 该密钥统计窗口内的实际累计;RPC 无数据时 undefined(显示「—」) */
+  used: number | undefined;
+  /** 统计窗口标签:总共 | per day | per 2h */
+  windowLabel: string;
+};
+
+export function apiKeyQuotaMeter(
+  limits: ApiKeyLimitConfig | undefined,
+  usage: ApiKeyQuotaUsageEntry | undefined,
+  metric: ApiKeyQuotaMetric,
+  usdCnyRate = DEFAULT_USD_CNY_RATE
+): ApiKeyQuotaMeter | undefined {
+  const limit = metric === "tokens" ? limits?.maxTokens : limits?.maxCost;
+  if (!limit) {
+    return undefined;
+  }
+  const raw = usage ? (metric === "tokens" ? usage.totalTokens : usage.costUsd) : undefined;
+  const used = typeof raw === "number" ? raw : undefined;
+  // 已用侧入账恒为 USD / 实际 Token 数;金额限额按录入币种折成 USD 再比。
+  const rate = Number.isFinite(usdCnyRate) && usdCnyRate > 0 ? usdCnyRate : DEFAULT_USD_CNY_RATE;
+  const limitBase = metric === "tokens" || limits?.maxCostCurrency === "USD" ? limit : limit / rate;
+  return {
+    limit,
+    ratio: used === undefined ? undefined : used / limitBase,
+    used,
+    windowLabel: limits?.quotaLifetime ? "All time" : limitWindowLabel(limits?.quotaWindowMs)
+  };
+}
+
+/** 金额限额录入币种(缺省 CNY)对应的 `formatCost` 币种。 */
+export function apiKeyCostCurrency(limits: ApiKeyLimitConfig | undefined): "CNY" | "USD" {
+  return limits?.maxCostCurrency === "USD" ? "USD" : "CNY";
 }
 
 export function limitWindowLabel(quotaWindowMs: number | undefined): string {
@@ -359,6 +378,11 @@ export function limitWindowLabel(quotaWindowMs: number | undefined): string {
 }
 
 export function formatCompactTokenCount(value: number): string {
+  // 十亿级是长跑密钥的常态(参考页写作 2.94B),不能再缩成 2940M。
+  if (value >= 1_000_000_000) {
+    const billions = value / 1_000_000_000;
+    return `${billions >= 10 ? Math.round(billions) : Math.round(billions * 100) / 100}B`;
+  }
   if (value >= 1_000_000) {
     const millions = value / 1_000_000;
     return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
@@ -367,31 +391,6 @@ export function formatCompactTokenCount(value: number): string {
     return `${Math.round(value / 1_000)}K`;
   }
   return String(value);
-}
-
-/** 路由密钥列表额度列的「已用 / 总额度」(20261129_02)。
- *
- * 已用 = `getApiKeyQuotaUsage` 按该密钥窗口统计的实际累计;金额按**限额
- * 录入币种**换算(同币对照,避免 ¥ 限额与 $ 已用并排)。旧后端/读失败无
- * usage 时已用侧显示「—」而不是假装 0。 */
-export function formatQuotaUsageDisplay(
-  limits: ApiKeyLimitConfig | undefined,
-  usage: ApiKeyQuotaUsageEntry | undefined,
-  rate: number,
-  locale?: Intl.LocalesArgument
-): { tokens?: string; cost?: string } {
-  const display: { tokens?: string; cost?: string } = {};
-  if (limits?.maxTokens) {
-    const used = usage ? formatCompactTokenCount(usage.totalTokens) : "—";
-    display.tokens = `${used} / ${formatCompactTokenCount(limits.maxTokens)}`;
-  }
-  if (limits?.maxCost) {
-    const currency = limits.maxCostCurrency === "USD" ? "USD" : "CNY";
-    const symbol = currency === "USD" ? "$" : "¥";
-    const used = usage ? formatCost(usage.costUsd, currency, rate, locale) : "—";
-    display.cost = `${used} / ${symbol}${limits.maxCost}`;
-  }
-  return display;
 }
 
 export type RelativeTimeUnit = "day" | "hour" | "minute" | "month" | "year";

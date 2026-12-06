@@ -1,7 +1,8 @@
 //! 20261129_01:`key_quota_usage`(路由密钥额度门的持久读侧)。
 //!
 //! 覆盖:按密钥隔离、窗口下界(`bucket_epoch >= since`)、「总共」无下界、
-//! 无行密钥与空 id → `(0, 0.0)`。
+//! 无行密钥与空 id → `(0, 0.0)`;`api_key_usage_totals`(2026-12-05,
+//! 密钥列表的累计调用 / Token / 成本列)按密钥聚合。
 
 use std::path::PathBuf;
 
@@ -66,4 +67,16 @@ async fn sums_per_key_with_window_and_lifetime() {
     assert_eq!(empty, (0, 0.0));
     let blank = store.key_quota_usage("", None).await.unwrap();
     assert_eq!(blank, (0, 0.0));
+
+    // 累计用量聚合(密钥列表的调用 / Token / 成本列):每密钥一行,
+    // 口径同「总共」窗口;空 id 的行不出现。
+    let mut totals = store.api_key_usage_totals().await.unwrap();
+    totals.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(totals.len(), 2, "只应有用量密钥: {totals:?}");
+    assert_eq!(totals[0].0, "key-a");
+    assert_eq!((totals[0].1, totals[0].2), (2, 140));
+    assert!((totals[0].3 - 0.75).abs() < 1e-9);
+    assert_eq!(totals[1].0, "key-b");
+    assert_eq!((totals[1].1, totals[1].2), (1, 7));
+    assert!((totals[1].3 - 0.1).abs() < 1e-9);
 }

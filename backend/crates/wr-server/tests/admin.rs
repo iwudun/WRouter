@@ -725,11 +725,12 @@ async fn provider_upsert_rejects_invalid_model_prices_with_detail() {
 }
 
 // ---------------------------------------------------------------------------
-// 20261129_01:getApiKeyQuotaUsage(路由密钥额度「已用/限额」数据源)
+// getApiKeyQuotaUsage(路由密钥用量数据源)
 // ---------------------------------------------------------------------------
 
 /// RPC 按各密钥自己的统计窗口回实际累计(usage_rollup SUM);未配置
-/// 额度字段的密钥不出现在结果里。
+/// 额度字段的密钥没有窗口字段。2026-12-05 起每个条目另带 `totals`
+/// (保留期内全部的调用 / Token / 成本),有无额度都给。
 #[tokio::test]
 async fn get_api_key_quota_usage_reports_per_key_windows() {
     let (app, store, _deps) = build_app("quota-usage").await;
@@ -752,7 +753,8 @@ async fn get_api_key_quota_usage_reports_per_key_windows() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    // 播两行卷积:当前小时桶(key-a,100 tok/$0.5)与上一小时桶(key-lt,80 tok)
+    // 播三行卷积:当前小时桶(key-a,100 tok/$0.5)、上一小时桶(key-lt,80 tok)、
+    // 前两小时桶(key-plain,30 tok/$0.2)
     let now: i64 = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -761,6 +763,7 @@ async fn get_api_key_quota_usage_reports_per_key_windows() {
     for (bucket_epoch, key, tokens, cost) in [
         (bucket, "key-a", 100_i64, 0.5_f64),
         (bucket - 3600, "key-lt", 80_i64, 0.0),
+        (bucket - 7200, "key-plain", 30_i64, 0.2),
     ] {
         let key = key.to_owned();
         store
@@ -798,6 +801,21 @@ async fn get_api_key_quota_usage_reports_per_key_windows() {
     assert_eq!(value["key-a"]["windowMs"], json!(86_400_000));
     assert_eq!(value["key-lt"]["totalTokens"], json!(80));
     assert_eq!(value["key-lt"]["lifetime"], json!(true));
-    // 未配置额度的密钥不出现
-    assert!(value.get("key-plain").is_none());
+    // 累计用量:有无额度都给(保留期内全部)
+    assert_eq!(
+        value["key-a"]["totals"],
+        json!({"requestCount": 1, "totalTokens": 100, "costUsd": 0.5})
+    );
+    assert_eq!(
+        value["key-lt"]["totals"],
+        json!({"requestCount": 1, "totalTokens": 80, "costUsd": 0.0})
+    );
+    // 未配置额度的密钥只有 totals,没有窗口字段
+    assert_eq!(
+        value["key-plain"]["totals"],
+        json!({"requestCount": 1, "totalTokens": 30, "costUsd": 0.2})
+    );
+    assert!(value["key-plain"].get("totalTokens").is_none());
+    assert!(value["key-plain"].get("lifetime").is_none());
+    assert!(value["key-plain"].get("windowMs").is_none());
 }

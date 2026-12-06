@@ -59,8 +59,10 @@
 **rustfmt 单文件检查会连带整个模块树**
 
 - **规则**：`rustfmt --check <某个文件>.rs` **不能**用来判断「这个文件有没有格式漂移」—— 它顺着 crate 根的 `mod` 声明把整个模块树一起格式化，输出里混进大量无关文件的 hunk。判定增量漂移必须**原位互换**：备份当前版本 → 覆盖基线版本 → 跑同一条命令 → 还原 → SHA256 校验还原无误。
+- **还原时不要保留 mtime**（别用 `cp -p`；还原后对换过的文件 `touch` 一遍）。cargo 按 mtime 判定「自上次构建后是否变过」：还原出的旧 mtime 早于基线构建产物时，cargo 认为源码没变、复用**基线**的编译产物。
 - **why**：把文件抽到临时目录单独跑，模块树丢了 → rustfmt 不再跟进 `mod` → 得到**假的「0 漂移」**结论。
-- **证据**：seen 2（2026-11-04 阶段四、2026-11-05 阶段五）。**已晋升** → `AGENTS.md` §质量门在 master 上既有红。
+- **why（mtime）**：2026-12-06 质量门比对还原后，只改了 `wr-server`，`wr-infra` 因 mtime 未前进被判「未变」，`wr-server` 对着缺新方法的基线 metadata 编译，报出并不存在的 `E0599: no method named api_key_usage_totals`。反过来更危险：若只有上游 crate 改动，会静默拿基线产物得出「无新增」的假结论。
+- **证据**：seen 2（2026-11-04 阶段四、2026-11-05 阶段五）；mtime 陷阱 seen 1（2026-12-06，路由密钥页优化的 fmt/clippy 增量判定）。**已晋升** → `AGENTS.md` §质量门在 master 上既有红。
 - **应用**：任何 Rust 仓库的 fmt 增量判定；同理适用于 clippy。
 
 ### L-002
@@ -378,3 +380,12 @@
 - **why**：2026-12-02 协议检测三个协议均返回 `HTTP 401: 未提供令牌`。根因是密钥已迁入 `accounts` 凭据池，但 `provider-endpoints.tsx` 仍只读 `api_key`，导致空密钥进入探测请求。直接修 URL 或协议编码会完全误判。
 - **证据**：seen 1（2026-12-02，`provider-endpoints.tsx` 的 `detect()` 使用 `providerApiKey`；同仓 `providerProbeApiKey.test.ts` 已覆盖池优先语义）。
 - **应用**：任何新增探测/检测/拉模型入口；改凭据池或 legacy 密钥兼容逻辑时，遍历所有探测调用点确认走同一选钥函数。
+
+### L-035
+
+**提交防重入标记必须用 ref，不能用 state**
+
+- **规则**：弹窗「保存」的防重入标记用 `useRef`（`ref.current` 读、写、`finally` 复位）；`useState` 只用于驱动按钮禁用态。不要用 `if (saving) return; setSaving(true)` 拦重复提交。
+- **why**：state 更新要等下一次渲染才反映到闭包，同一事件循环内连调两次 `submit` 两次读到的都是旧值 `false`，防重入完全失效——会发出两次保存请求，第二次可能重复创建或覆盖第一次的结果。2026-12-06 路由密钥新建/编辑弹窗首版就是这样写的，单测连点两次才暴露。
+- **证据**：seen 1（2026-12-06，`frontend/src/pages/home/hooks/useApiKeysState.ts` 的 `apiKeySavingRef`；`frontend/tests/hooks/apiKeysState.test.tsx` 覆盖）。
+- **应用**：任何带异步提交的弹窗/按钮（新建、编辑、删除、导入）；review 时看到 `useState` 布尔量直接做 `if (x) return` 守卫即判错。

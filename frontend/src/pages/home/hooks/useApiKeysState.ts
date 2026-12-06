@@ -1,8 +1,8 @@
 // R7 split: API keys dialog domain — drafts, edit targets, validation + persistence.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AddApiKeyDraft, ApiKeyConfig, AppConfig, createApiKeyDraft, createApiKeyEditDraft, createApiKeyList,
-  createGeneratedApiKey, normalizeApiKeys, positiveInteger, positiveNumber, updateApiKeyEditableConfig
+  createGeneratedApiKey, normalizeApiKeys, updateApiKeyEditableConfig
 } from "../shared/index";
 
 export type ApiKeysStateOptions = {
@@ -20,16 +20,19 @@ export function useApiKeysState({ draftConfig, buildConfigUpdate, setConfigDraft
   const [apiKeyEditIndex, setApiKeyEditIndex] = useState<number>();
   const [apiKeyError, setApiKeyError] = useState("");
   const [createdApiKey, setCreatedApiKey] = useState<ApiKeyConfig>();
+  // 提交进行中:落库期间按钮禁用,防止连点重复建钥。ref 才是真正的防重入
+  // 标记 —— state 在同一次事件循环里连调两次时读到的还是旧值,拦不住。
+  const [apiKeySaving, setApiKeySaving] = useState(false);
+  const apiKeySavingRef = useRef(false);
 
   const apiKeys = useMemo(() => createApiKeyList(draftConfig), [draftConfig.APIKEY, draftConfig.APIKEYS]);
   const apiKeyEditItem = apiKeyEditIndex === undefined ? undefined : apiKeys.find((apiKey) => apiKey.index === apiKeyEditIndex);
-  // 无限额度放行;否则 Token 与金额**至少一项**有效(20261129_01 起)
-  const quotaValid = (draft: AddApiKeyDraft) =>
-    draft.quotaUnlimited ||
-    Boolean(positiveInteger(draft.quotaTokens)) ||
-    Boolean(positiveNumber(draft.quotaCost));
-  const canSubmitApiKey = Boolean(apiKeyDraft.name.trim()) && quotaValid(apiKeyDraft) && (apiKeyDraft.expirationPreset !== "custom" || Boolean(apiKeyDraft.expiresAt.trim()));
-  const canSubmitApiKeyEdit = quotaValid(apiKeyEditDraft) && (apiKeyEditDraft.expirationPreset !== "custom" || Boolean(apiKeyEditDraft.expiresAt.trim()));
+  // 额度的 Token 与金额都留空 = 不限额(没有「无限额度」开关),所以唯一的
+  // 校验死角只剩「自定义过期时间没填」。
+  const expirationValid = (draft: AddApiKeyDraft) =>
+    draft.expirationPreset !== "custom" || Boolean(draft.expiresAt.trim());
+  const canSubmitApiKey = Boolean(apiKeyDraft.name.trim()) && expirationValid(apiKeyDraft);
+  const canSubmitApiKeyEdit = expirationValid(apiKeyEditDraft);
 
   function openAddApiKeyDialog() {
     setCreatedApiKey(undefined);
@@ -59,6 +62,9 @@ export function useApiKeysState({ draftConfig, buildConfigUpdate, setConfigDraft
   }
 
   async function submitApiKeyDraft() {
+    if (apiKeySavingRef.current) {
+      return;
+    }
     if (!apiKeyDraft.name.trim()) {
       setApiKeyError(t("Name is required."));
       return;
@@ -69,21 +75,28 @@ export function useApiKeysState({ draftConfig, buildConfigUpdate, setConfigDraft
     }
     const apiKey = createGeneratedApiKey(apiKeyDraft);
 
-    const next = buildConfigUpdate((config) => {
-      const keys = normalizeApiKeys([...config.APIKEYS, apiKey], config.APIKEY);
-      config.APIKEYS = keys;
-      config.APIKEY = keys[0]?.key ?? "";
-      return config;
-    });
-    setConfigDraft(next);
-    if (await persistApiKeys(next.APIKEYS, setApiKeyError)) {
-      setApiKeyAddOpen(false);
-      setCreatedApiKey(apiKey);
+    apiKeySavingRef.current = true;
+    setApiKeySaving(true);
+    try {
+      const next = buildConfigUpdate((config) => {
+        const keys = normalizeApiKeys([...config.APIKEYS, apiKey], config.APIKEY);
+        config.APIKEYS = keys;
+        config.APIKEY = keys[0]?.key ?? "";
+        return config;
+      });
+      setConfigDraft(next);
+      if (await persistApiKeys(next.APIKEYS, setApiKeyError)) {
+        setApiKeyAddOpen(false);
+        setCreatedApiKey(apiKey);
+      }
+    } finally {
+      apiKeySavingRef.current = false;
+      setApiKeySaving(false);
     }
   }
 
   async function submitApiKeyEditDraft() {
-    if (apiKeyEditIndex === undefined) {
+    if (apiKeyEditIndex === undefined || apiKeySavingRef.current) {
       return;
     }
     if (!canSubmitApiKeyEdit) {
@@ -91,17 +104,24 @@ export function useApiKeysState({ draftConfig, buildConfigUpdate, setConfigDraft
       return;
     }
 
-    const next = buildConfigUpdate((config) => {
-      const keys = normalizeApiKeys(config.APIKEYS, config.APIKEY).map((apiKey, index) =>
-        index === apiKeyEditIndex ? updateApiKeyEditableConfig(apiKey, apiKeyEditDraft) : apiKey
-      );
-      config.APIKEYS = keys;
-      config.APIKEY = keys[0]?.key ?? "";
-      return config;
-    });
-    setConfigDraft(next);
-    if (await persistApiKeys(next.APIKEYS, setApiKeyError)) {
-      setApiKeyEditIndex(undefined);
+    apiKeySavingRef.current = true;
+    setApiKeySaving(true);
+    try {
+      const next = buildConfigUpdate((config) => {
+        const keys = normalizeApiKeys(config.APIKEYS, config.APIKEY).map((apiKey, index) =>
+          index === apiKeyEditIndex ? updateApiKeyEditableConfig(apiKey, apiKeyEditDraft) : apiKey
+        );
+        config.APIKEYS = keys;
+        config.APIKEY = keys[0]?.key ?? "";
+        return config;
+      });
+      setConfigDraft(next);
+      if (await persistApiKeys(next.APIKEYS, setApiKeyError)) {
+        setApiKeyEditIndex(undefined);
+      }
+    } finally {
+      apiKeySavingRef.current = false;
+      setApiKeySaving(false);
     }
   }
 
@@ -141,6 +161,7 @@ export function useApiKeysState({ draftConfig, buildConfigUpdate, setConfigDraft
     createdApiKey,
     setCreatedApiKey,
     apiKeyEditItem,
+    apiKeySaving,
     canSubmitApiKey,
     canSubmitApiKeyEdit,
     openAddApiKeyDialog,

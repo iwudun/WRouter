@@ -12,8 +12,6 @@ import type {
 // import the single canonical definitions instead.
 import type {
   ApiKeyExpirationPreset,
-  ApiKeyLimitMetric,
-  LimitWindowPreset,
   NavigationId,
   QuotaWindowPreset
 } from "./types";
@@ -43,12 +41,6 @@ export const apiKeyExpirationOptions: Array<{ label: string; value: ApiKeyExpira
   { label: "Custom", value: "custom" }
 ];
 
-export const limitWindowOptions: Array<{ label: string; value: LimitWindowPreset }> = [
-  { label: "per minute", value: "minute" },
-  { label: "per hour", value: "hour" },
-  { label: "per day", value: "day" }
-];
-
 // 配额统计窗口(20261105 C-9):后端 quotaWindowMs 是任意毫秒数,这里只列**已知档位**;
 // 不在档位内的原值走 "custom",由编辑态原样保留(见 api-keys.ts quotaWindowPresetFromMs)。
 // "total"(20261129_01)= 「总共」:不限时间窗口,写 `quotaLifetime`,持久累计实际用量。
@@ -59,11 +51,6 @@ export const quotaWindowOptions: Array<{ label: string; value: QuotaWindowPreset
   { label: "per day", value: "day" },
   { label: "per week", value: "week" },
   { label: "per month", value: "month" }
-];
-
-export const apiKeyLimitMetricOptions: Array<{ label: string; value: ApiKeyLimitMetric }> = [
-  { label: "Requests", value: "requests" },
-  { label: "Tokens", value: "tokens" }
 ];
 
 // 成本节省选项(20261101_02 T3-B):压缩档位改为全局 savings 配置,

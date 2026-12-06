@@ -3,10 +3,8 @@ import { createPortal } from "react-dom";
 import {
   Check,
   CircleHelp,
-  Copy,
   RefreshCw,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,7 +13,6 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type {
-  AppConfig,
   GatewayStatus,
   UsageSeriesPoint,
   UsageStatsRange,
@@ -161,6 +158,64 @@ export function FieldLabelHint({ children, className }: { children: React.ReactN
           )
         : null}
     </span>
+  );
+}
+
+/** magpie 样式分段控件(与端点 Base/Full、模型弹窗「聊天 / 决策」同款):
+ *  `bg-muted` 凹槽 + 选中项 `bg-background` 浮起。工具行筛选与表单档位共用,
+ *  `itemClassName` 可整体放大(工具行 h-6 / 表单内 h-5)。 */
+export function SegmentedControl<T extends string>({
+  ariaLabel,
+  className,
+  itemClassName,
+  onChange,
+  options,
+  value
+}: {
+  ariaLabel: string;
+  className?: string;
+  itemClassName?: string;
+  onChange: (value: T) => void;
+  options: Array<{ count?: number; label: string; value: T }>;
+  value: T;
+}) {
+  return (
+    <div
+      aria-label={ariaLabel}
+      className={cn("inline-flex items-center rounded-[7px] bg-muted p-0.5", className)}
+      role="group"
+    >
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            aria-pressed={active}
+            className={cn(
+              "relative z-[1] inline-flex h-5 items-center whitespace-nowrap gap-1.5 rounded-[5px] px-2.5 text-caption leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/30",
+              active
+                ? "bg-background text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.12),0_0_0_0.5px_rgba(0,0,0,0.06)]"
+                : "text-muted-foreground hover:text-foreground",
+              itemClassName
+            )}
+            key={option.value}
+            onClick={() => onChange(option.value)}
+            type="button"
+          >
+            {option.label}
+            {option.count !== undefined ? (
+              <span
+                className={cn(
+                  "rounded-full px-1.5 py-px text-micro font-bold leading-none text-muted-foreground",
+                  active ? "bg-muted" : "bg-background/60"
+                )}
+              >
+                {option.count}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -392,84 +447,5 @@ export function RefreshButton({
       </AnimatedIconSwap>
     </button>
   );
-}
-
-export function EndpointInfoRow({
-  copied,
-  label,
-  meta,
-  value,
-  onCopy
-}: {
-  copied: boolean;
-  label: string;
-  meta?: string;
-  value: string;
-  onCopy: (value: string) => void;
-}) {
-  const t = useAppText();
-
-  return (
-    <div className="grid grid-cols-[76px_minmax(0,1fr)_24px] items-center gap-2 text-body">
-      <span className="text-right text-muted-foreground">{label ? `${label}:` : null}</span>
-      <span className="min-w-0 truncate font-medium text-foreground">
-        {value}
-        {meta ? <span className="ml-1 text-caption font-normal text-muted-foreground">({meta})</span> : null}
-      </span>
-      <Button
-        aria-label={copied ? t("Copied") : t("Copy")}
-        className={cn(
-          "flex h-6 w-6 shrink-0 items-center justify-center rounded-md border outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/25",
-          copied
-            ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600"
-            : "border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
-        )}
-        title={copied ? t("Copied") : t("Copy")}
-        type="button"
-        unstyled
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onCopy(value);
-        }}
-      >
-        <AnimatedIconSwap iconKey={copied ? "copied" : "copy"}>
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-        </AnimatedIconSwap>
-      </Button>
-    </div>
-  );
-}
-
-export function loopbackEndpointFromStatus(endpoint: string, config: AppConfig): string {
-  try {
-    const parsed = new URL(endpoint);
-    return `http://127.0.0.1:${parsed.port || config.gateway.port}`;
-  } catch {
-    return `http://127.0.0.1:${config.gateway.port}`;
-  }
-}
-
-export function gatewayBaseUrlFromEndpoint(endpoint: string): string {
-  try {
-    const parsed = new URL(endpoint);
-    parsed.pathname = appendGatewayBasePath(parsed.pathname);
-    parsed.search = "";
-    parsed.hash = "";
-    return parsed.toString().replace(/\/$/, "");
-  } catch {
-    return `${endpoint.replace(/\/+$/, "")}/v1`;
-  }
-}
-
-function appendGatewayBasePath(pathname: string): string {
-  const normalized = pathname.replace(/\/+$/, "");
-  if (!normalized || normalized === "/") {
-    return "/v1";
-  }
-  if (normalized.endsWith("/v1")) {
-    return normalized;
-  }
-  return `${normalized}/v1`;
 }
 

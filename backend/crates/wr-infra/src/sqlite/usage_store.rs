@@ -2238,6 +2238,37 @@ impl UsageStore for SqliteStore {
             })
             .await
     }
+
+    /// 全部路由密钥的累计用量:一条 `GROUP BY api_key_id` 聚合
+    /// (调用 / Token / 成本),口径同 `key_quota_usage(.., None)`。
+    async fn api_key_usage_totals(&self) -> Result<Vec<(String, i64, i64, f64)>, PortError> {
+        self.engine
+            .read(|connection| {
+                let mut statement = connection
+                    .prepare(
+                        "SELECT api_key_id, COALESCE(SUM(request_count), 0), \
+                         COALESCE(SUM(total_tokens), 0), COALESCE(SUM(cost_usd), 0.0) \
+                         FROM usage_rollup WHERE api_key_id != '' GROUP BY api_key_id",
+                    )
+                    .context("prepare api_key_usage_totals")?;
+                let rows = statement
+                    .query_map(params![], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, f64>(3)?,
+                        ))
+                    })
+                    .context("query api_key_usage_totals")?;
+                let mut totals = Vec::new();
+                for row in rows {
+                    totals.push(row.context("row api_key_usage_totals")?);
+                }
+                Ok(totals)
+            })
+            .await
+    }
 }
 
 #[cfg(test)]

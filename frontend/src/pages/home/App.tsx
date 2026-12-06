@@ -139,6 +139,7 @@ function AppCore() {
     createdApiKey,
     setCreatedApiKey,
     apiKeyEditItem,
+    apiKeySaving,
     canSubmitApiKey,
     canSubmitApiKeyEdit,
     openAddApiKeyDialog,
@@ -397,9 +398,7 @@ function AppCore() {
                     apiKeys,
                     config: draftConfig,
                     editApiKey: openEditApiKeyDialog,
-                    endpoint: gatewayEndpoint,
                     error: apiKeyError,
-                    gatewayStatus,
                     notify: showToast,
                     removeApiKey,
                     toggleApiKey
@@ -540,6 +539,7 @@ function AppCore() {
               onChange: updateApiKeyDraft,
               onClose: () => setApiKeyAddOpen(false),
               onSubmit: submitApiKeyDraft,
+              saving: apiKeySaving,
               usdCnyRate: draftConfig.cost.usdCnyRate
             } : undefined}
             apiKeyCreated={createdApiKey ? {
@@ -556,6 +556,7 @@ function AppCore() {
               onChange: updateApiKeyEditDraft,
               onClose: () => setApiKeyEditIndex(undefined),
               onSubmit: submitApiKeyEditDraft,
+              saving: apiKeySaving,
               usdCnyRate: draftConfig.cost.usdCnyRate
             } : undefined}
             providerDelete={providerDeleteItem ? {
