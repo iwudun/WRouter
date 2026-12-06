@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Lock, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -328,6 +328,16 @@ export function ModelFormDialog({
       <DialogContent className="max-h-[min(640px,calc(100dvh-1.5rem))] max-w-[520px]">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("Edit model") : t("Add model")}</DialogTitle>
+          <Button
+            aria-label={t("Close dialog")}
+            onClick={onClose}
+            size="iconSm"
+            title={t("Close")}
+            type="button"
+            variant="ghost"
+          >
+            <X className="h-4 w-4" />
+          </Button>
         </DialogHeader>
         <DialogBody className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain">
           <Field labelClassName="text-body font-semibold text-foreground" label={t("Model name")}>
