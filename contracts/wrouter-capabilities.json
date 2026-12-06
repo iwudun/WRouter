@@ -13,6 +13,7 @@
     "gemini.interactions"
   ],
   "managementRpc": [
+    "applyGatewayAddress",
     "checkProviderConnectivity",
     "detectProviderEndpoints",
     "clearCredentialCooldown",

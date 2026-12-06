@@ -8,6 +8,8 @@ import type {
   AppDataExportResult,
   AppConfig,
   AppSaveConfigOptions,
+  ApplyGatewayAddressRequest,
+  ApplyGatewayAddressResult,
   ApiKeyQuotaUsageEntry,
   CallLogListFilter,
   CallLogPage,
@@ -85,6 +87,8 @@ export const api = {
   // 所有运行时走同一条管理 RPC 面。
   getRuntimeControl: () => call<RuntimeControl>("getRuntimeControl"),
   setGatewayEnabled: (enabled: boolean) => call<SetGatewayEnabledResult>("setGatewayEnabled", enabled),
+  applyGatewayAddress: (request: ApplyGatewayAddressRequest) =>
+    call<ApplyGatewayAddressResult>("applyGatewayAddress", request),
   stopService: () => call<StopServiceResult>("stopService"),
 
   getProviderAccountSnapshots: (provider?: string, options?: ProviderAccountSnapshotRequestOptions) =>

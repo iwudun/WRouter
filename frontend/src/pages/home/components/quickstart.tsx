@@ -14,7 +14,7 @@ import {
   type GatewayProviderConfig,
 } from "../shared/index";
 
-const quickstartContentWidthClassName = "mx-auto grid w-full max-w-[900px] grid-cols-1 gap-4";
+const quickstartContentClassName = "grid w-full grid-cols-1 gap-4";
 
 type InfoTab = "endpoint" | "keys" | "models";
 
@@ -24,6 +24,7 @@ export function QuickstartView({
   onOpenApiKeys,
   onOpenCallLogs,
   onOpenProviders,
+  onOpenSettings,
   providers,
   running
 }: {
@@ -33,6 +34,7 @@ export function QuickstartView({
   onOpenApiKeys: () => void;
   onOpenCallLogs: () => void;
   onOpenProviders: () => void;
+  onOpenSettings: () => void;
   providers: GatewayProviderConfig[];
   running: boolean;
 }) {
@@ -42,28 +44,31 @@ export function QuickstartView({
   const copyResetTimer = useRef<number>();
   const baseUrl = endpoint.trim().replace(/\/+$/, "");
 
-  const tabs: Array<{ action: string; description: string; icon: typeof Globe; id: InfoTab; step: number; title: string }> = [
+  const tabs: Array<{ action: string; description: string; icon: typeof Globe; id: InfoTab; onOpen: () => void; step: number; title: string }> = [
     {
-      action: t("View address"),
+      action: t("Manage address"),
       description: t("Copy the gateway address and protocol endpoints into your client."),
       icon: Globe,
       id: "endpoint",
+      onOpen: onOpenSettings,
       step: 1,
       title: t("Get gateway address")
     },
     {
-      action: t("View keys"),
+      action: t("Manage keys"),
       description: t("Copy a routing key below and use it as the client API key."),
       icon: KeyRound,
       id: "keys",
+      onOpen: onOpenApiKeys,
       step: 2,
       title: t("Get routing key")
     },
     {
-      action: t("View models"),
+      action: t("Manage models"),
       description: t("Copy a provider/model name below into the client model field."),
       icon: Layers3,
       id: "models",
+      onOpen: onOpenProviders,
       step: 3,
       title: t("Get models")
     }
@@ -103,15 +108,17 @@ export function QuickstartView({
           className={cn("h-2 w-2 shrink-0 rounded-full", running ? "bg-emerald-500" : "bg-muted-foreground/45")}
         />
         <span className="shrink-0 text-body font-medium text-foreground">{t("Gateway endpoint")}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-caption text-foreground" title={baseUrl}>
-          {baseUrl || t("Not configured")}
-        </span>
-        <CopyIconButton
-          copied={copiedId === "gateway"}
-          disabled={!baseUrl}
-          label={t("Copy endpoint")}
-          onClick={() => void copyValue("gateway", baseUrl)}
-        />
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="min-w-0 truncate font-mono text-caption text-foreground" title={baseUrl}>
+            {baseUrl || t("Not configured")}
+          </span>
+          <CopyIconButton
+            copied={copiedId === "gateway"}
+            disabled={!baseUrl}
+            label={t("Copy endpoint")}
+            onClick={() => void copyValue("gateway", baseUrl)}
+          />
+        </div>
       </div>
       {baseUrl ? (
         <div className="grid gap-1.5">
@@ -177,15 +184,17 @@ export function QuickstartView({
                   ? { label: t("Expired"), variant: "danger" as const }
                   : { label: t("Enabled"), variant: "success" as const };
               return (
-                <div className="flex min-w-0 items-center gap-2 px-3 py-2" key={apiKey.key.id || apiKey.masked}>
-                  <span className="min-w-0 flex-1 truncate text-body text-foreground" title={apiKey.name}>{apiKey.name}</span>
+                <div className="grid min-w-0 grid-cols-[minmax(120px,1fr)_minmax(0,1.5fr)_auto] items-center gap-2 px-3 py-2" key={apiKey.key.id || apiKey.masked}>
+                  <span className="min-w-0 truncate text-body font-medium text-foreground" title={apiKey.name}>{apiKey.name}</span>
+                  <div className="flex min-w-0 items-center justify-center gap-1">
+                    <span className="min-w-0 truncate font-mono text-body text-foreground" title={apiKey.masked}>{apiKey.masked}</span>
+                    <CopyIconButton
+                      copied={copiedId === `key:${apiKey.key.id || apiKey.index}`}
+                      label={t("Copy")}
+                      onClick={() => void copyValue(`key:${apiKey.key.id || apiKey.index}`, apiKey.keyValue)}
+                    />
+                  </div>
                   <Badge className="shrink-0" variant={state.variant}>{state.label}</Badge>
-                  <span className="shrink-0 font-mono text-caption text-muted-foreground">{apiKey.masked}</span>
-                  <CopyIconButton
-                    copied={copiedId === `key:${apiKey.key.id || apiKey.index}`}
-                    label={t("Copy")}
-                    onClick={() => void copyValue(`key:${apiKey.key.id || apiKey.index}`, apiKey.keyValue)}
-                  />
                 </div>
               );
             })}
@@ -229,8 +238,8 @@ export function QuickstartView({
         <div className="overflow-hidden rounded-md border border-border/60">
           <div className="divide-y divide-border/50">
             {modelNames.map((fullName) => (
-              <div className="flex min-w-0 items-center gap-2 px-3 py-2" key={fullName}>
-                <span className="min-w-0 flex-1 truncate font-mono text-caption text-foreground" title={fullName}>{fullName}</span>
+              <div className="flex min-w-0 items-center gap-1 px-3 py-2" key={fullName}>
+                <span className="min-w-0 truncate font-mono text-caption text-foreground" title={fullName}>{fullName}</span>
                 <CopyIconButton
                   copied={copiedId === `model:${fullName}`}
                   label={t("Copy")}
@@ -245,8 +254,8 @@ export function QuickstartView({
   );
 
   return (
-    <section className="h-full min-h-0 overflow-y-auto p-5 max-[720px]:p-3">
-      <div className={quickstartContentWidthClassName}>
+    <section className="h-full min-h-0 overflow-y-auto py-5 max-[720px]:py-3">
+      <div className={quickstartContentClassName}>
         <div className="grid gap-1">
           <h3 className="text-body-lg font-semibold text-foreground">{t("Quickstart")}</h3>
         </div>
@@ -262,34 +271,38 @@ export function QuickstartView({
               const active = tab === item.id;
               const Icon = item.icon;
               return (
-                <button
-                  aria-selected={active}
+                <div
                   className={cn(
-                    "flex min-w-0 flex-col items-start gap-1.5 p-4 text-left transition-colors",
+                    "flex min-w-0 flex-col transition-colors",
                     active ? "bg-primary/5" : "hover:bg-muted/40"
                   )}
                   key={item.id}
-                  onClick={() => setTab(item.id)}
-                  role="tab"
-                  type="button"
                 >
-                  <Icon aria-hidden="true" className={cn("h-4 w-4", active ? "text-primary" : "text-muted-foreground")} />
-                  <span className="text-body-lg font-semibold text-foreground">
-                    {item.step}、{item.title}
-                  </span>
-                  <span className="min-h-[32px] text-caption leading-4 text-muted-foreground">{item.description}</span>
-                  <span
-                    className={cn(
-                      "mt-1 inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-caption font-medium transition-colors",
-                      active
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background text-foreground"
-                    )}
+                  <button
+                    aria-selected={active}
+                    className="flex min-w-0 flex-1 flex-col items-start gap-1.5 p-4 text-left"
+                    onClick={() => setTab(item.id)}
+                    role="tab"
+                    type="button"
                   >
-                    {item.action}
-                    <ArrowRight aria-hidden="true" className="h-3 w-3" />
-                  </span>
-                </button>
+                    <Icon aria-hidden="true" className={cn("h-4 w-4", active ? "text-primary" : "text-muted-foreground")} />
+                    <span className="text-body-lg font-semibold text-foreground">
+                      {item.step}、{item.title}
+                    </span>
+                    <span className="min-h-[32px] text-caption leading-4 text-muted-foreground">{item.description}</span>
+                  </button>
+                  <div className="px-4 pb-4">
+                    <Button
+                      onClick={item.onOpen}
+                      size="sm"
+                      type="button"
+                      variant={active ? "default" : "outline"}
+                    >
+                      {item.action}
+                      <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -360,20 +373,22 @@ function ProtocolRow({
   return (
     <div className="flex min-w-0 items-center gap-2 rounded-md bg-muted/20 px-2.5 py-1.5">
       <span className="shrink-0 text-caption font-medium text-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-caption text-muted-foreground" title={path}>
-        {path}
-      </span>
-      <Button
-        aria-label={copied ? t("Copied") : title}
-        className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
-        onClick={onCopy}
-        size="iconSm"
-        title={copied ? t("Copied") : title}
-        type="button"
-        variant="ghost"
-      >
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-      </Button>
+      <div className="flex min-w-0 items-center gap-1">
+        <span className="min-w-0 truncate font-mono text-caption text-muted-foreground" title={path}>
+          {path}
+        </span>
+        <Button
+          aria-label={copied ? t("Copied") : title}
+          className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+          onClick={onCopy}
+          size="iconSm"
+          title={copied ? t("Copied") : title}
+          type="button"
+          variant="ghost"
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+        </Button>
+      </div>
     </div>
   );
 }

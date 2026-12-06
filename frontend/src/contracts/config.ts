@@ -392,7 +392,7 @@ export type GatewayStatus = {
   lastStartedAt?: string;
   networkEndpoints: GatewayNetworkEndpoint[];
   pid?: number;
-  state: "stopped" | "starting" | "running" | "error";
+  state: "stopped" | "starting" | "running" | "applying" | "error";
 };
 
 // ---------------------------------------------------------------------------
@@ -408,8 +408,11 @@ export type RuntimeControlManagedBy = "embedded" | "process" | "systemd";
 /** 退出动作:停掉后端进程 / 只关窗口(后端随之退出)。 */
 export type RuntimeControlExitAction = "stopService" | "exitApp";
 
-/** 网关面状态:运行中 / 已暂停 / 启动中 / 异常。 */
-export type GatewayControlState = "running" | "stopped" | "starting" | "error";
+/** 网关面状态:运行中 / 已暂停 / 启动中 / 切换地址中 / 异常。 */
+export type GatewayControlState = "running" | "stopped" | "starting" | "applying" | "error";
+
+/** 网关地址来源：环境变量固定 / 配置持久化 / 启动默认值。 */
+export type GatewayAddressSource = "env" | "config" | "default";
 
 export type RuntimeControl = {
   /** 是否允许从页面暂停/恢复网关面。 */
@@ -420,6 +423,8 @@ export type RuntimeControl = {
   gatewayError?: string | null;
   /** 网关面地址(如 http://127.0.0.1:3460)。 */
   gatewayEndpoint: string;
+  /** 网关地址来源；env 表示由启动环境变量固定，界面不可改。 */
+  gatewayAddressSource: GatewayAddressSource;
   /** 网关面当前状态。 */
   gatewayState: GatewayControlState;
   /** 网关面是否启用(false = 已暂停,客户端连不上)。 */
@@ -439,6 +444,19 @@ export type RuntimeControl = {
    * 页面据此显示「正在停止」,而不是把「已受理」当成「已退出」。
    */
   stopping?: boolean;
+};
+
+export type ApplyGatewayAddressRequest = {
+  host: string;
+  port: number;
+};
+
+export type ApplyGatewayAddressResult = {
+  gatewayAddressSource: GatewayAddressSource;
+  gatewayEndpoint: string;
+  managementEndpoint: string;
+  ok: boolean;
+  state: GatewayControlState;
 };
 
 export type SetGatewayEnabledResult = {

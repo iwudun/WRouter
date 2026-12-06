@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import appLogoUrl from "@/assets/logo.png";
 import { AppCopy, AppInfo } from "../../shared/index";
 
-const settingsPageContentWidthClassName = "mx-auto w-full max-w-[900px]";
+const settingsPageContentWidthClassName = "w-full";
 
 // 应用"关于"页：版本信息 + 更新通道状态。
 // 原应用菜单（文件/帮助）中的 设置 / 检查更新 / 关于 已移入设置页，这里是它们的落点。

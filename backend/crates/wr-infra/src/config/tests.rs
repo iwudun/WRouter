@@ -61,6 +61,37 @@ fn launch_at_login_defaults_to_false() {
 }
 
 #[test]
+fn gateway_address_round_trips() {
+    let cfg = AppConfig::from_json(&json!({
+        "HOST": "127.0.0.2",
+        "PORT": 3461,
+        "gateway": { "host": "127.0.0.2", "port": 3461, "enabled": true },
+        "routerEndpoint": "http://127.0.0.2:3461"
+    }))
+    .unwrap();
+    assert_eq!(cfg.gateway_host(), "127.0.0.2");
+    assert_eq!(cfg.gateway_port(), 3461);
+
+    let dict = cfg.to_dict(true);
+    assert_eq!(dict.get("HOST"), Some(&json!("127.0.0.2")));
+    assert_eq!(dict.get("PORT"), Some(&json!(3461)));
+    assert_eq!(dict["gateway"]["host"], json!("127.0.0.2"));
+    assert_eq!(dict["gateway"]["port"], json!(3461));
+    assert_eq!(dict["routerEndpoint"], json!("http://127.0.0.2:3461"));
+
+    let reloaded = AppConfig::from_json(&dict).unwrap();
+    assert_eq!(reloaded.gateway_host(), "127.0.0.2");
+    assert_eq!(reloaded.gateway_port(), 3461);
+}
+
+#[test]
+fn gateway_address_falls_back_to_legacy_fields() {
+    let cfg = AppConfig::from_json(&json!({ "HOST": "127.0.0.3", "PORT": 3464 })).unwrap();
+    assert_eq!(cfg.gateway_host(), "127.0.0.3");
+    assert_eq!(cfg.gateway_port(), 3464);
+}
+
+#[test]
 fn preferred_provider_reads_latest_key_only() {
     // 只认 to_dict 写出的 `preferredProvider`;旧 snake_case 键忽略。
     let cfg = AppConfig::from_json(

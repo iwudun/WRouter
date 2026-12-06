@@ -282,13 +282,10 @@ border-top)——把设置区与上方导航分区隔开;紧凑布局下
           message={actionError}
           onDismiss={onDismissActionError}
         />
-{/* 20261101_02 T4:主内容收口居中(密度参照,取值自定);
-            call-logs 网络三栏与宽表在 1200 下过挤,例外放宽 1600。
-            两个 max-w 任意值互斥渲染,避免样式表顺序决定胜出。 */}
+{/* 全站主内容统一收口居中：流式占满主区域，宽屏最多 1500px。 */}
         <div
           className={cn(
-            "mx-auto min-h-0 w-full flex-1 px-5 pb-5 pt-3 max-[720px]:px-3 max-[720px]:pb-3 max-[720px]:pt-3",
-            activeView === "call-logs" || activeView === "call-log-detail" ? "max-w-[1600px]" : "max-w-[1200px]",
+            "mx-auto min-h-0 w-full max-w-[1500px] flex-1 px-5 pb-5 pt-3 max-[720px]:px-3 max-[720px]:pb-3 max-[720px]:pt-3",
             viewUsesInternalScroll(activeView) ? "overflow-hidden" : "overflow-auto"
           )}
         >

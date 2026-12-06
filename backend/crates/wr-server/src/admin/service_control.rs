@@ -20,6 +20,8 @@
 
 use std::time::Duration;
 
+use tokio::net::TcpListener;
+
 use serde_json::{Value, json};
 
 use super::AdminState;
@@ -34,6 +36,7 @@ const STOP_DELAY_MS: u64 = 1200;
 /// RPC `getRuntimeControl`:后端自报运行时控制能力。
 pub fn svc_runtime_control(state: &AdminState) -> Value {
     let managed: ManagedBy = state.settings.managed_by;
+    let gateway = state.control.gateway_address();
     json!({
         "ok": true,
         "managedBy": managed.as_str(),
@@ -50,8 +53,9 @@ pub fn svc_runtime_control(state: &AdminState) -> Value {
         "gatewayState": state.control.gateway_state(),
         "gatewayEnabled": state.control.gateway_enabled(),
         "gatewayError": state.control.gateway_error(),
-        "gatewayEndpoint": format!("http://{}:{}", state.settings.host, state.settings.gateway_port),
+        "gatewayEndpoint": gateway.endpoint_url(),
         "managementEndpoint": format!("http://{}:{}", state.settings.host, state.settings.web_port),
+        "gatewayAddressSource": gateway.source.as_str(),
     })
 }
 
@@ -72,6 +76,113 @@ pub fn svc_set_gateway_enabled(state: &AdminState, args: &[Value]) -> Result<Val
         "enabled": enabled,
         // 真正的停/启是异步的 → 回执按**意图**给状态,不按瞬时监听态。
         "state": state.control.gateway_state_intent(),
+    }))
+}
+
+/// RPC `applyGatewayAddress`:校验并预绑定新地址，保存配置后热切换网关面。
+/// 管理面监听保持不变；失败时恢复旧配置，旧 listener 继续服务。
+pub async fn svc_apply_gateway_address(
+    state: &AdminState,
+    args: &[Value],
+) -> Result<Value, String> {
+    use crate::service_control::{GatewayAddress, GatewayAddressSource};
+
+    let _apply_lock = state.control.gateway_apply_lock().lock().await;
+    let request = args
+        .first()
+        .and_then(Value::as_object)
+        .ok_or_else(|| "applyGatewayAddress 需要对象参数 { host, port }".to_owned())?;
+    let host = request
+        .get("host")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "host 不能为空".to_owned())?
+        .trim_matches(['[', ']'])
+        .to_owned();
+    if host.contains("://") || host.contains('/') || host.chars().any(char::is_whitespace) {
+        return Err("host 必须是 IP 或主机名，不能包含协议、路径或空格".to_owned());
+    }
+    let port = request
+        .get("port")
+        .and_then(Value::as_u64)
+        .filter(|value| (1..=65_535).contains(value))
+        .ok_or_else(|| "port 必须是 1-65535 的整数".to_owned())? as u16;
+    if port == state.settings.web_port {
+        return Err(format!("port {port} 是管理面端口，不能作为网关端口"));
+    }
+    if port == state.settings.proxy_port {
+        return Err(format!("port {port} 是代理保留端口，不能作为网关端口"));
+    }
+
+    let current = state.control.gateway_address();
+    if current.source == GatewayAddressSource::Env {
+        return Err(
+            "当前网关地址由环境变量固定，请修改 WROUTER_HOST / WROUTER_GATEWAY_PORT 后重启"
+                .to_owned(),
+        );
+    }
+    if !state.control.gateway_enabled() {
+        return Err("网关当前处于暂停状态，请先恢复网关再修改地址".to_owned());
+    }
+    if current.host == host && current.port == port {
+        return Ok(json!({
+            "ok": true,
+            "state": state.control.gateway_state(),
+            "gatewayEndpoint": current.endpoint_url(),
+            "managementEndpoint": format!("http://{}:{}", state.settings.host, state.settings.web_port),
+            "gatewayAddressSource": current.source.as_str(),
+        }));
+    }
+
+    // 先真正绑定新端口，失败时旧监听完全不受影响。
+    let listener = TcpListener::bind((host.as_str(), port))
+        .await
+        .map_err(|error| format!("无法绑定 {host}:{port}：{error}"))?;
+    let address = GatewayAddress {
+        host: host.clone(),
+        port,
+        source: GatewayAddressSource::Config,
+    };
+
+    let snapshot = state.deps.snapshot().await?;
+    let previous = snapshot.config.clone();
+    let mut next = previous.clone();
+    next.host = host.clone();
+    next.port = i64::from(port);
+    next.gateway.insert("host".to_owned(), json!(host));
+    next.gateway.insert("port".to_owned(), json!(next.port));
+    next.router_endpoint = address.endpoint_url();
+    next.gateway_address_present = true;
+    super::config::persist_and_reload(state, &next, "config").await?;
+
+    let receiver = match state
+        .control
+        .apply_gateway_address(address.clone(), listener)
+    {
+        Ok(receiver) => receiver,
+        Err(error) => {
+            let _ = super::config::persist_and_reload(state, &previous, "config").await;
+            return Err(format!("应用路由地址失败：{error}"));
+        }
+    };
+    let applied = tokio::time::timeout(Duration::from_secs(20), receiver).await;
+    let apply_result = match applied {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => Err("切换超时，请检查网关状态".to_owned()),
+    };
+    if let Err(error) = apply_result {
+        let _ = super::config::persist_and_reload(state, &previous, "config").await;
+        return Err(format!("应用路由地址失败：{error}"));
+    }
+    let _ = crate::write_ready_file(&state.settings, port);
+    Ok(json!({
+        "ok": true,
+        "state": state.control.gateway_state(),
+        "gatewayEndpoint": address.endpoint_url(),
+        "managementEndpoint": format!("http://{}:{}", state.settings.host, state.settings.web_port),
+        "gatewayAddressSource": address.source.as_str(),
     }))
 }
 

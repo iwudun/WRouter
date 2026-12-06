@@ -1,5 +1,5 @@
 // 路由密钥页组件测试(方案 20261205_01):
-//  - 列表 8 列(名称 + 掩码合并首列,过期并入状态列副行,模型限制只在设了时出现);
+//  - 列表 9 列(密钥名称 / 路由密钥分列,过期并入状态列副行,模型限制只在设了时出现);
 //  - 网关地址卡已移除(总览页已有);
 //  - 有效状态(启用 / 已禁用 / 已过期 / 额度用尽)是状态列与筛选的同一口径,计数互斥;
 //  - 调用 / Token / 成本列显示累计用量,设了额度则显示已用 / 限额 + 进度条;
@@ -106,15 +106,15 @@ async function usageLoaded(spies: Record<string, { mock: { calls: { length: numb
 }
 
 describe("ApiKeysView 列表结构", () => {
-  it("渲染 8 列表头,不再有额度 / 模型 / 密钥独立列,也没有网关地址卡", async () => {
+  it("渲染 9 列表头,密钥名称与路由密钥分列,不再有额度 / 模型 / 密钥独立列,也没有网关地址卡", async () => {
     mountView(withIndexes([keyItem({ id: "k1", name: "ZCode" })]));
-    for (const header of ["Routing key", "Status", "Calls", "Token", "Cost", "Last used", "Created"]) {
+    for (const header of ["Key name", "Routing key", "Status", "Calls", "Token", "Cost", "Last used", "Created"]) {
       expect(screen.getByText(header), `header "${header}"`).toBeTruthy();
     }
     for (const removed of ["Gateway endpoint", "Secret", "Quota", "Models", "Unlimited", "All models"]) {
       expect(screen.queryByText(removed), `"${removed}" should be gone`).toBeNull();
     }
-    // 首列:名称 + 紧凑掩码
+    // 名称与密钥值分别位于独立列。
     expect(screen.getByText("ZCode")).toBeTruthy();
     expect(screen.getByText("sk-abcD******x9Qz")).toBeTruthy();
   });
@@ -137,6 +137,31 @@ describe("ApiKeysView 列表结构", () => {
     fireEvent.click(buttonByLabel("Copy routing key"));
     await waitFor(() => expect(props.notify).toHaveBeenCalledWith("Copied routing key"));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("sk-plain-secret-value-0001");
+  });
+
+  it("路由密钥字号提升,复制与显示按钮紧邻密钥值", () => {
+    mountView(withIndexes([keyItem({ id: "k1", name: "ZCode" })]));
+    const masked = screen.getByText("sk-abcD******x9Qz");
+    expect(masked.className).toContain("text-data");
+    const keyGroup = masked.parentElement!;
+    expect(keyGroup.children).toHaveLength(3);
+    expect(keyGroup.children[1].getAttribute("aria-label")).toBe("Copy routing key");
+    expect(keyGroup.children[2].getAttribute("aria-label")).toBe("Show routing key");
+  });
+
+  it("最近使用与创建时间显示具体时间点,而不是相对时间", async () => {
+    const createdAt = new Date(2026, 11, 2, 12, 34).toISOString();
+    const lastUsed = new Date(2026, 11, 3, 9, 5).toISOString();
+    const { spies } = mountView(
+      withIndexes([keyItem({ createdAt, id: "k1", name: "ZCode" })]),
+      { lastUsed: { k1: lastUsed } }
+    );
+    await usageLoaded(spies);
+    expect(screen.getByText("12/2/2026")).toBeTruthy();
+    expect(screen.getByText("12:34 PM")).toBeTruthy();
+    expect(screen.getByText("12/3/2026")).toBeTruthy();
+    expect(screen.getByText("09:05 AM")).toBeTruthy();
+    expect(screen.queryByText(/just now|ago|分钟前|小时前|天前/)).toBeNull();
   });
 
   it("限了模型才出现计数标记;没限不占「全部模型」占位", async () => {
@@ -275,19 +300,9 @@ describe("ApiKeysView 用量与额度列", () => {
     expect(bar.style.backgroundColor).toBe("var(--status-error)");
   });
 
-  it("最后使用与创建时间显示相对时间", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date("2026-12-05T12:00:00.000Z"));
-      mountView(
-        withIndexes([keyItem({ id: "k1", name: "ZCode", createdAt: "2026-12-02T12:00:00.000Z" })]),
-        { lastUsed: { k1: "2026-12-05T11:30:00.000Z" } }
-      );
-      expect(await screen.findByText("30 minutes ago")).toBeTruthy();
-      expect(screen.getByText("3 days ago")).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-    }
+  it("无效时间显示占位符", () => {
+    mountView(withIndexes([keyItem({ createdAt: "not-a-date", id: "k1", name: "ZCode" })]));
+    expect(screen.getAllByText("-").length).toBeGreaterThan(0);
   });
 });
 

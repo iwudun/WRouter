@@ -175,6 +175,8 @@ const businessBridge: Partial<WrApi> = {
   // 20261102_01 P6:服务控制(暂停 / 恢复 / 退出服务)——通用能力。
   getRuntimeControl: () => rpc("getRuntimeControl") as ReturnType<WrApi["getRuntimeControl"]>,
   setGatewayEnabled: (enabled) => rpc("setGatewayEnabled", [enabled]) as ReturnType<WrApi["setGatewayEnabled"]>,
+  applyGatewayAddress: (request) =>
+    rpc("applyGatewayAddress", [request]) as ReturnType<WrApi["applyGatewayAddress"]>,
   stopService: () => rpc("stopService") as ReturnType<WrApi["stopService"]>,
   getApiKeyLastUsed: () => rpc("getApiKeyLastUsed") as ReturnType<WrApi["getApiKeyLastUsed"]>,
   // 20261129_01:路由密钥额度「已用/限额」数据源

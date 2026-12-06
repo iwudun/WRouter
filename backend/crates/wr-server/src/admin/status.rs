@@ -30,6 +30,7 @@ use wr_infra::sqlite_config::SqliteConfigSource;
 /// RPC `getGatewayStatus`(compatGateway = usage.runtime_status)。
 pub async fn svc_gateway_status(state: &AdminState) -> Value {
     let s = &state.settings;
+    let address = state.control.gateway_address();
     let compat = state.store.runtime_status().await.unwrap_or_else(|e| {
         tracing::warn!(target: "wrouter.admin", %e, "runtime_status_failed");
         Value::Object(Default::default())
@@ -38,7 +39,7 @@ pub async fn svc_gateway_status(state: &AdminState) -> Value {
         "ok": true,
         "name": s.app_name,
         "version": VERSION,
-        "endpoint": format!("http://{}:{}", s.host, s.gateway_port),
+        "endpoint": address.endpoint_url(),
         // 20261102_01 P6:state 不再硬编码 "running" —— 真实反映网关面
         // 启停状态(running / stopped / starting / error)。
         "state": state.control.gateway_state(),
@@ -50,7 +51,7 @@ pub async fn svc_gateway_status(state: &AdminState) -> Value {
         "generatedConfigFile": "",
         "networkEndpoints": [],
         "ports": {
-            "gateway": s.gateway_port,
+            "gateway": address.port,
             "web": s.web_port,
             "proxy": s.proxy_port,
         },
@@ -63,13 +64,14 @@ pub async fn svc_gateway_status(state: &AdminState) -> Value {
 /// `platform.platform()`)。
 pub fn svc_app_info(state: &AdminState) -> Value {
     let s = &state.settings;
+    let address = state.control.gateway_address();
     json!({
         "name": s.app_name,
         "version": VERSION,
         "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
         "python": format!("rust ({VERSION})"),
         "ports": {
-            "gateway": s.gateway_port,
+            "gateway": address.port,
             "web": s.web_port,
             "proxy": s.proxy_port,
         },
@@ -98,7 +100,7 @@ pub async fn management_health(State(state): State<AdminState>) -> Json<Value> {
         "name": "WRouter",
         "version": VERSION,
         "apiVersion": "v1",
-        "gatewayPort": state.settings.gateway_port,
+        "gatewayPort": state.control.gateway_address().port,
         "webPort": state.settings.web_port,
     }))
 }
@@ -111,7 +113,10 @@ pub async fn get_capabilities(State(state): State<AdminState>) -> Json<Value> {
             .entry("ports")
             .or_insert_with(|| Value::Object(Default::default()));
         if let Some(p) = ports.as_object_mut() {
-            p.insert("gateway".into(), json!(state.settings.gateway_port));
+            p.insert(
+                "gateway".into(),
+                json!(state.control.gateway_address().port),
+            );
             p.insert("management".into(), json!(state.settings.web_port));
             p.insert("proxy".into(), json!(state.settings.proxy_port));
         }
@@ -520,7 +525,7 @@ pub async fn rest_status(State(state): State<AdminState>) -> Json<Value> {
         "ok": true,
         "name": s.app_name,
         "version": VERSION,
-        "ports": {"gateway": s.gateway_port, "web": s.web_port},
+        "ports": {"gateway": state.control.gateway_address().port, "web": s.web_port},
         "dataDir": s.data_dir.to_string_lossy(),
     }))
 }
@@ -569,12 +574,13 @@ pub async fn events_endpoint(State(state): State<AdminState>) -> Response {
     use tokio::time::{Duration, Instant, interval_at};
     let mut subscriber = state.deps.subscribe_event();
     let version = VERSION.to_owned();
-    let port = i64::from(state.settings.gateway_port);
+    let control = state.control.clone();
     // 停机信号:页面「停止服务」或外部停机信号都会置位。
     let mut stop_rx = state.control.stop_requested_rx();
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::convert::Infallible>>(16);
     tokio::spawn(async move {
         let heartbeat = || {
+            let port = i64::from(control.gateway_address().port);
             crate::gateway::events::gateway_status_event(true, &version, port, epoch_ms())
                 .to_sse_frame()
                 .into_bytes()

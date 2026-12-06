@@ -30,7 +30,7 @@ import { closeWindow } from "@/lib/tauri-window";
 import { useAppErrorText, useAppText } from "../../shared/index";
 import type { GatewayControlState, RuntimeControl } from "@/contracts/app";
 
-const settingsServiceContentWidthClassName = "mx-auto w-full max-w-[900px]";
+const settingsServiceContentWidthClassName = "w-full";
 
 type ExitMode = "exitApp" | "stopService";
 
@@ -50,6 +50,9 @@ function gatewayStateLabel(
   }
   if (state === "starting") {
     return t("Gateway starting");
+  }
+  if (state === "applying") {
+    return t("Gateway address switching");
   }
   if (state === "error") {
     return t("Gateway error");

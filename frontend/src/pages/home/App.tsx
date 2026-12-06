@@ -432,6 +432,7 @@ function AppCore() {
                     onOpenApiKeys: () => setActiveView("api-keys"),
                     onOpenCallLogs: () => setActiveView("call-logs"),
                     onOpenProviders: () => setActiveView("providers"),
+                    onOpenSettings: () => openSettingsView("general"),
                     providers: draftConfig.Providers,
                     running: gatewayStatus.state === "running"
                   },

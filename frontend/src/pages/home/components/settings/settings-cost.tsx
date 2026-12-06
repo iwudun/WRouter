@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { SelectControl } from "../../shared/index";
 import type { AppConfig } from "@/contracts/app";
 
-const settingsCostContentWidthClassName = "mx-auto w-full max-w-[900px]";
+const settingsCostContentWidthClassName = "w-full";
 
 const displayCurrencyOptions = [
   { value: "CNY" },

@@ -1,7 +1,7 @@
 // Smoke tests for the usage-stats view (rendered directly, bypassing App-level
 // lazy/AnimatePresence timing).
 //
-// 20261102_01 改版:总览卡 2×2(Token/请求 + 缓存命中率/输出速度)、活跃度热力图
+// 20261102_01 改版:总览卡 2×2(Token/请求 + 费用/缓存命中率)、活跃度热力图
 // 带卡片容器、原「Token 消耗分布 / 模型调用分布」两张卡合并为一张「用量趋势」
 // (Token/请求 指标 tab + 面积/柱状图标 tab + 右侧模型调用排行榜)。
 import { waitFor } from "@testing-library/react";
@@ -221,15 +221,15 @@ describe("UsageStatsView", () => {
     document.body.innerHTML = "";
   });
 
-  it("(1) 总览卡为 2×2：上排 Token/请求，下排缓存命中率/解码速度", async () => {
+  it("(1) 总览卡为 2×2：上排 Token/请求，下排费用/缓存命中率", async () => {
     const container = await waitForRender(mountView(), '[data-module="usage-trend"]');
     const overview = container.querySelector<HTMLElement>('[data-module="overview"]');
     expect(overview).not.toBeNull();
 
     const metrics = Array.from(overview!.querySelectorAll<HTMLElement>(".usage-stats-metric"));
     expect(metrics).toHaveLength(4);
-    // 顺序即视觉顺序:上排 Token/请求,下排 缓存命中率/解码速度。
-    expect(metrics.map((cell) => cell.querySelector("div")?.textContent)).toEqual(["Token", "请求", "缓存命中率", "解码速度"]);
+    // 顺序即视觉顺序:上排 Token/请求,下排 费用/缓存命中率。
+    expect(metrics.map((cell) => cell.querySelector("div")?.textContent)).toEqual(["Token", "请求", "费用", "缓存命中率"]);
     // (20261102) 健康度 5 行 → 4 行:面板高度 340 → 284,总览卡同步压缩。
     expect(overview!.style.height).toBe("284px");
     expect(container.querySelector<HTMLElement>('[data-module="health"]')!.style.height).toBe("284px");
@@ -242,19 +242,18 @@ describe("UsageStatsView", () => {
     expect(metrics[1].textContent).toContain("失败");
     expect(metrics[1].textContent).toContain("成功率");
     expect(metrics[1].querySelector(".text-destructive")).not.toBeNull();
-    // 缓存命中率 = 20%,带进度条。
+    // 费用块使用全局展示币种;缓存命中率 = 20%,带进度条。
+    expect(metrics[2].textContent).toContain("¥");
     expect(overview!.textContent).toContain("20%");
-    expect(metrics[2].querySelector('[class*="rounded-full"]')).not.toBeNull();
-    // 输出速度:avgDecodeTps=0 → 占位短横 + 无可计时提示。
-    expect(metrics[3].textContent).toContain("—");
-    expect(metrics[3].textContent).toContain("没有可测量的解码样本");
+    expect(metrics[3].querySelector('[class*="rounded-full"]')).not.toBeNull();
+    expect(overview!.textContent).not.toContain("解码速度");
 
     // 旧 8 格指标(压缩节省/响应缓存节省/总请求数等)已随 2×2 改版下线。
     expect(overview!.textContent).not.toContain("压缩节省");
     expect(overview!.textContent).not.toContain("总请求数");
   });
 
-  it("(1b) 阶段四 C-8:总览卡展示首字延迟与吞吐的 P50 / P95", async () => {
+  it("(1b) 总览卡保留首字延迟分位数,费用块不再展示解码速度", async () => {
     const snapshot: UsageStatsSnapshot = {
       ...richUsageSnapshot,
       totals: {
@@ -274,11 +273,10 @@ describe("UsageStatsView", () => {
     expect(overview!.textContent).toContain("首字延迟");
     expect(overview!.textContent).toContain("P50");
     expect(overview!.textContent).toContain("P95");
-    // 输出速度块:均值仍是主数值,分位数在说明行。
     const metrics = Array.from(overview!.querySelectorAll<HTMLElement>(".usage-stats-metric"));
-    expect(metrics[3].textContent).toContain("48");
-    expect(metrics[3].textContent).toContain("45");
-    expect(metrics[3].textContent).toContain("120");
+    expect(metrics[2].textContent).toContain("费用");
+    expect(metrics[2].textContent).not.toContain("tok/s");
+    expect(overview!.textContent).not.toContain("解码速度");
   });
 
   it("(2) 活跃度热力图带卡片容器（边框+背景），网格与图例保留", async () => {
@@ -426,16 +424,15 @@ describe("UsageStatsView", () => {
     expect(selected).toBe("provider-a/model-a");
   });
 
-  // 输出速度块的口径 tooltip:说明推理 Token 已被扣除(旧文案说的是
-  // "Output tokens",与新口径不符)。
-  it("输出速度 tooltip 说明推理 Token 已扣除", async () => {
+  // 缓存命中率块的口径 tooltip:说明分子是缓存命中 Token、分母是输入 Token。
+  it("缓存命中率 tooltip 说明计算口径", async () => {
     const container = await waitForRender(mountView(), ".overview-toolbar");
 
     const overview = container.querySelector<HTMLElement>('[data-module="overview"]')!;
     const metrics = Array.from(overview.querySelectorAll<HTMLElement>(".usage-stats-metric"));
     expect(metrics).toHaveLength(4);
-    const speedTitle = metrics[3].getAttribute("title") ?? "";
-    expect(speedTitle).toMatch(/思考 Token|reasoning tokens/i);
+    const cacheTitle = metrics[3].getAttribute("title") ?? "";
+    expect(cacheTitle).toMatch(/缓存命中 Token|Cached tokens/i);
   });
 
   // 20261104_01 阶段三 · B-1a + 20261106(B-1b):客户端用量不再单独成卡,

@@ -13,7 +13,7 @@ import {
 import { SettingsSwitchRow } from "./settings";
 import type { AppConfig, RouterCompressionTier } from "@/contracts/app";
 
-const settingsSavingsContentWidthClassName = "mx-auto w-full max-w-[900px]";
+const settingsSavingsContentWidthClassName = "w-full";
 
 export function SavingsSettingsSection({
   config,

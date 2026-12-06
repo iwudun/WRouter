@@ -16,8 +16,8 @@ import {
   AddApiKeyDraft, AnimatedDisclosure, AnimatedIconSwap, AnimatedListItem, apiKeyCostCurrency, apiKeyEffectiveStatus,
   ApiKeyEffectiveStatus, apiKeyExpirationOptions, apiKeyExpirationStatus, apiKeyMatchesQuery,
   apiKeyQuotaMeter, ApiKeyQuotaMetric, ApiKeyListItem, copyTextToClipboard, disclosureSpringTransition, Field,
-  FieldLabelHint, formatCompactTokenCount, formatQuotaWindowDuration, MEANINGFUL_CREATED_AT_MS, quotaWindowOptions,
-  QuotaWindowChoice, relativeTimeUnitLabel, relativeTimeValue, SegmentedControl, SelectControl, translateOptions,
+  FieldLabelHint, formatCompactTokenCount, formatQuotaWindowDuration, quotaWindowOptions,
+  QuotaWindowChoice, SegmentedControl, SelectControl, translateOptions,
   useAppNumberLocale,
   useAppText
 } from "../shared/index";
@@ -26,11 +26,10 @@ import { useCostFormatter } from "../shared/cost-display";
 import type { ApiKeyQuotaUsageEntry, AppConfig } from "@/contracts/app";
 
 // 内容列全部弹性(fr),窄窗口下一起收;只有操作列定宽,三个图标按钮不换行。
-// 首列(名称 + 掩码)占最大份额。2026-12-05:速率限制下线、额度并入 Token /
-// 成本列、过期并入状态列副行,9 列收成 8 列,最小宽从 1120 降到 1060
-// (1366 宽窗口实测不出横向滚动)。状态列下限 124px:副行要放得下
-// 「过期 12月12日」,否则日期会被截断。
-const KEY_LIST_GRID = "grid-cols-[minmax(210px,1.6fr)_minmax(124px,0.75fr)_minmax(76px,0.6fr)_minmax(108px,0.8fr)_minmax(130px,0.9fr)_minmax(96px,0.75fr)_minmax(96px,0.75fr)_104px]";
+// 2026-12-06:首列拆成「密钥名称」+「路由密钥」两列,模型计数跟随名称,
+// 复制 / 显示明文跟随密钥值。9 列最小宽 1070px,1366 宽窗口仍不出横向滚动。
+// 状态列下限 112px:副行要放得下「过期 12月12日」,否则日期会被截断。
+const KEY_LIST_GRID = "grid-cols-[minmax(140px,1.1fr)_minmax(210px,1.5fr)_minmax(112px,0.7fr)_minmax(64px,0.5fr)_minmax(96px,0.75fr)_minmax(112px,0.85fr)_minmax(80px,0.65fr)_minmax(80px,0.65fr)_96px]";
 
 type ApiKeyStatusFilter = "all" | ApiKeyEffectiveStatus;
 
@@ -286,8 +285,9 @@ export function ApiKeysView({
           ) : null}
           {visibleApiKeys.length > 0 ? (
             <div className="min-h-0 flex-1 overflow-auto">
-              <div className="min-w-[1060px] pb-2">
-                <div className={cn("sticky top-0 z-10 grid h-9 items-center gap-3 border-b border-border/60 bg-card/95 px-4 text-body text-muted-foreground backdrop-blur-md", KEY_LIST_GRID)}>
+              <div className="min-w-[1070px] pb-2">
+                <div className={cn("sticky top-0 z-10 grid h-9 items-center gap-2 border-b border-border/60 bg-card/95 px-4 text-body text-muted-foreground backdrop-blur-md", KEY_LIST_GRID)}>
+                  <div className="truncate">{t("Key name")}</div>
                   <div className="truncate">{t("Routing key")}</div>
                   <div className="truncate">{t("Status")}</div>
                   <div className="truncate" title={usageTitle}>{t("Calls")}</div>
@@ -304,10 +304,11 @@ export function ApiKeysView({
                     const usage = quotaUsage[id];
                     return (
                       <AnimatedListItem
-                        className={cn("grid h-14 items-center gap-3 px-4 transition-colors hover:bg-muted/35", KEY_LIST_GRID)}
+                        className={cn("grid h-14 items-center gap-2 px-4 transition-colors hover:bg-muted/35", KEY_LIST_GRID)}
                         key={`${id}-${apiKey.index}`}
                       >
-                        <KeyIdentityCell
+                        <KeyNameCell apiKey={apiKey} />
+                        <RoutingKeyCell
                           apiKey={apiKey}
                           copied={copiedId === id}
                           onCopy={() => void copyApiKey(apiKey)}
@@ -377,8 +378,24 @@ export function ApiKeysView({
   );
 }
 
-/** 首列:名称(限了模型时带计数标记)+ 掩码;复制 / 显示明文两个图标靠右。 */
-function KeyIdentityCell({
+/** 密钥名称列:名称 + 模型限制计数,不混入密钥值。 */
+function KeyNameCell({ apiKey }: { apiKey: ApiKeyListItem }) {
+  const t = useAppText();
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <span className="min-w-0 truncate text-data font-medium" title={apiKey.name}>{apiKey.name}</span>
+      {/* 模型限制是非常态配置:只在设了时出现,不占「全部模型」占位 */}
+      {apiKey.models.length ? (
+        <Badge className="shrink-0" title={apiKey.models.join("\n")} variant="outline">
+          {modelsCountLabel(apiKey.models.length, t)}
+        </Badge>
+      ) : null}
+    </div>
+  );
+}
+
+/** 路由密钥列:掩码 / 明文 + 复制 / 显示明文两个图标紧邻密钥值。 */
+function RoutingKeyCell({
   apiKey,
   copied,
   onCopy,
@@ -393,20 +410,12 @@ function KeyIdentityCell({
 }) {
   const t = useAppText();
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-data font-medium" title={apiKey.name}>{apiKey.name}</span>
-          {/* 模型限制是非常态配置:只在设了时出现,不占「全部模型」占位 */}
-          {apiKey.models.length ? (
-            <Badge className="shrink-0" title={apiKey.models.join("\n")} variant="outline">
-              {modelsCountLabel(apiKey.models.length, t)}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="min-w-0 truncate font-mono text-caption text-muted-foreground" title={revealed ? apiKey.keyValue : undefined}>
-          {revealed ? apiKey.keyValue : apiKey.masked}
-        </div>
+    <div className="flex min-w-0 items-center gap-1">
+      <div
+        className="min-w-0 truncate font-mono text-data font-medium text-foreground"
+        title={revealed ? apiKey.keyValue : undefined}
+      >
+        {revealed ? apiKey.keyValue : apiKey.masked}
       </div>
       <Button
         aria-label={t("Copy routing key")}
@@ -537,14 +546,21 @@ function QuotaCell({
 }
 
 function TimeCell({ locale, value }: { locale: Intl.LocalesArgument; value?: string }) {
-  const t = useAppText();
   const time = value ? new Date(value).getTime() : NaN;
-  if (!Number.isFinite(time) || time < MEANINGFUL_CREATED_AT_MS) {
-    return <div className="truncate text-data text-muted-foreground/50">-</div>;
+  if (!Number.isFinite(time) || time <= 0) {
+    return <div className="truncate text-caption text-muted-foreground/50">-</div>;
   }
-  const relative = relativeTimeValue(value);
-  const label = relative === "now" ? t("just now") : `${relative.value} ${t(relativeTimeUnitLabel(relative.unit, relative.value))}`;
-  return <div className="truncate text-data text-muted-foreground" title={new Date(time).toLocaleString(locale)}>{label}</div>;
+  const date = new Date(time);
+  return (
+    <div className="flex min-w-0 flex-col text-caption leading-4 text-muted-foreground" title={date.toLocaleString(locale)}>
+      <span className="truncate tabular-nums">
+        {date.toLocaleDateString(locale, { day: "numeric", month: "numeric", year: "numeric" })}
+      </span>
+      <span className="truncate tabular-nums">
+        {date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
+      </span>
+    </div>
+  );
 }
 
 function DeleteRoutingKeyDialog({

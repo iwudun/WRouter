@@ -403,7 +403,7 @@ export function ProvidersView({
           id="providers-tabpanel"
           role="tabpanel"
         >
-        <div className="flex w-[280px] min-w-0 shrink-0 flex-col border-r border-border/60">
+        <div className="flex w-[320px] min-w-0 shrink-0 flex-col border-r border-border/60">
           <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 z-[1] h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />

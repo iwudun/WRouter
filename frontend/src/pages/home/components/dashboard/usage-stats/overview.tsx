@@ -94,8 +94,8 @@ export function DataOverviewSection({
   if ((responseCache?.tokensSaved ?? 0) > 0) {
     savingsParts.push(`${t("Response cache savings")} ${formatCompactNumber(responseCache!.tokensSaved)}`);
   }
-  const speedValue = totals.avgDecodeTps > 0 ? `${Math.round(totals.avgDecodeTps)} tok/s` : "—";
   const cachePercent = Math.min(100, Math.max(0, totals.cacheRatio * 100));
+  const unpricedRequests = totals.unpricedRequests ?? 0;
 
   return (
     <section
@@ -106,17 +106,7 @@ export function DataOverviewSection({
     >
       <UsageStatsCardHeader
         badge={(
-          <>
-            <Badge variant="outline">{t("Range")}: {range}</Badge>
-            {/* 20261126_01 §7.4:费用徽标(展示币种);未定价条数内联显示
-                (目标 6:未定价可见,magpie GUI 同款直出条数)。 */}
-            <Badge variant="outline">
-              {t("Total cost")} {format(totals.costUsd)}
-              {(totals.unpricedRequests ?? 0) > 0
-                ? ` · ${t("Unpriced")} ${totals.unpricedRequests}`
-                : null}
-            </Badge>
-          </>
+          <Badge variant="outline">{t("Range")}: {range}</Badge>
         )}
         controls={totals.p95FirstByteMs != null && totals.p95FirstByteMs > 0 ? (
           // 阶段四 C-8:首字延迟的分位数(均值会被长尾污染,排障看 P95)。
@@ -151,6 +141,12 @@ export function DataOverviewSection({
           value={formatCompactNumber(totals.requestCount)}
         />
         <OverviewStatBlock
+          label={t("Cost metric")}
+          sub={unpricedRequests > 0 ? `${t("Unpriced")} ${unpricedRequests}` : undefined}
+          title={t("Total cost")}
+          value={format(totals.costUsd)}
+        />
+        <OverviewStatBlock
           extra={(
             <div className="mt-2 h-1 min-w-0 overflow-hidden rounded-full bg-muted">
               <span
@@ -162,19 +158,6 @@ export function DataOverviewSection({
           label={t("Cache hit rate")}
           title={t("Cached tokens divided by input tokens in the selected range")}
           value={formatPercent(totals.cacheRatio)}
-        />
-        <OverviewStatBlock
-          label={t("Decode speed")}
-          sub={totals.avgDecodeTps > 0 ? (
-            // 阶段四 C-8:吞吐的 P50 / P95(分桶上界;均值仍在上方大字)。
-            (totals.p50DecodeTps ?? 0) > 0 || (totals.p95DecodeTps ?? 0) > 0 ? (
-              <span className="whitespace-nowrap">
-                P50 {Math.round(totals.p50DecodeTps ?? 0)} · P95 {Math.round(totals.p95DecodeTps ?? 0)} tok/s
-              </span>
-            ) : null
-          ) : t("No timed stream responses")}
-          title={t("可见 Token ÷ 解码窗口实测时长；仅成功流式行，隐藏思考行剔除思考 Token 并用答案流；批量投递与短样本作废。统计只聚合新口径样本（旧行解码窗口口径不参与）。")}
-          value={speedValue}
         />
       </div>
     </section>

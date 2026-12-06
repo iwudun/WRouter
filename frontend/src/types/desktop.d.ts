@@ -6,6 +6,8 @@ import type {
   AppInfo,
   AppSaveConfigOptions,
   AppUpdateStatus,
+  ApplyGatewayAddressRequest,
+  ApplyGatewayAddressResult,
   ApiKeyConfig,
   ApiKeyQuotaUsageEntry,
   CallLogListFilter,
@@ -91,6 +93,8 @@ declare global {
       getRuntimeControl: () => Promise<RuntimeControl>;
       /** 20261102_01 P6:暂停 / 恢复网关面(管理面不受影响)。 */
       setGatewayEnabled: (enabled: boolean) => Promise<SetGatewayEnabledResult>;
+      /** 校验、保存并热切换网关数据面地址；管理面监听保持不变。 */
+      applyGatewayAddress: (request: ApplyGatewayAddressRequest) => Promise<ApplyGatewayAddressResult>;
       /** 20261102_01 P6:优雅停机整进程(仅独立进程 / systemd 托管可用)。 */
       stopService: () => Promise<StopServiceResult>;
       getProviderAccountSnapshots: (provider?: string, options?: ProviderAccountSnapshotRequestOptions) => Promise<ProviderAccountSnapshot[]>;

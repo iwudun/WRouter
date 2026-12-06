@@ -4,7 +4,7 @@
 //  - createGatewayEventsClient：断线指数退避重连状态机 + 重连成功回调（F2b.1）
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  createGatewayEventsClient, createSseFrameParser, EventInvalidationCoalescer
+  createGatewayEventsClient, createSseFrameParser, EventInvalidationCoalescer, eventInvalidationTargets
 } from "@/lib/gateway-events";
 
 beforeEach(() => {
@@ -44,6 +44,13 @@ describe("createSseFrameParser", () => {
 });
 
 describe("EventInvalidationCoalescer (F2b.6)", () => {
+  it("gateway-status 同时刷新网关状态与运行时控制", () => {
+    expect(eventInvalidationTargets("gateway-status")).toEqual([
+      { group: "status", prefix: ["status", "gateway"] },
+      { group: "status", prefix: ["status", "runtime-control"] }
+    ]);
+  });
+
   it("log-appended 事件风暴合并为一次失效", () => {
     const flushed: Array<ReadonlyArray<readonly unknown[]>> = [];
     const coalescer = new EventInvalidationCoalescer((prefixes) => flushed.push(prefixes));

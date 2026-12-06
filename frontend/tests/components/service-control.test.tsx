@@ -23,6 +23,7 @@ function makeControl(overrides: Partial<RuntimeControl> = {}): RuntimeControl {
     exitAction: "stopService",
     gatewayEnabled: true,
     gatewayEndpoint: "http://127.0.0.1:3460",
+    gatewayAddressSource: "config",
     gatewayState: "running",
     managedBy: "systemd",
     managementEndpoint: "http://127.0.0.1:3462",

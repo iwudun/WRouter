@@ -107,7 +107,8 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
         "protocols": ["openai.chat.completions","openai.responses","openai.embeddings","openai.decisions","anthropic.messages","systemone"],
         "managementRpc": ["getConfig","saveConfig","getStatus","getProviders","probeProvider",
             "getProviderHealth","getRequestLogDetail","getCallLogs","getUsageStats",
-            "getApiKeyLastUsed","getApiKeyQuotaUsage","getProfiles","applyProfile","stopProfile"],
+            "getApiKeyLastUsed","getApiKeyQuotaUsage","getProfiles","applyProfile","stopProfile",
+            "applyGatewayAddress"],
         "restEndpoints": [
             "GET /api/v1/health",
             "GET /api/v1/capabilities",
@@ -181,7 +182,10 @@ fn limit_max_body_bytes(settings: &settings::Settings) -> usize {
 
 /// 写 ready 文件(镜像 Python cli.py:pid/host/port/gatewayPort/
 /// apiVersion/authToken)。Electron 宿主据此连接后端。
-fn write_ready_file(settings: &settings::Settings) -> anyhow::Result<()> {
+pub(crate) fn write_ready_file(
+    settings: &settings::Settings,
+    gateway_port: u16,
+) -> anyhow::Result<()> {
     let Some(ready_file) = &settings.ready_file else {
         return Ok(());
     };
@@ -192,12 +196,56 @@ fn write_ready_file(settings: &settings::Settings) -> anyhow::Result<()> {
         "pid": std::process::id(),
         "host": settings.host,
         "port": settings.web_port,
-        "gatewayPort": settings.gateway_port,
+        "gatewayPort": gateway_port,
         "apiVersion": "v1",
         "authToken": settings.auth_token,
     });
     std::fs::write(ready_file, serde_json::to_string(&payload)?)?;
     Ok(())
+}
+
+/// 解析启动时的网关数据面地址：显式环境变量优先，其次持久化配置。
+/// 管理面仍使用 `Settings.host/web_port`，不随网关地址变化。
+fn resolve_gateway_address(
+    settings: &settings::Settings,
+    config: &wr_infra::config::AppConfig,
+) -> service_control::GatewayAddress {
+    use service_control::{GatewayAddress, GatewayAddressSource};
+
+    let env_host = std::env::var("WROUTER_HOST").ok();
+    let env_port = std::env::var("WROUTER_GATEWAY_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok());
+    // 测试或宿主可能在 Settings::from_env() 后覆盖字段；只有环境变量仍与
+    // 最终 Settings 一致时，才视为显式环境变量固定。
+    let env_override = (env_host.is_some() || env_port.is_some())
+        && env_host.as_deref().is_none_or(|host| host == settings.host)
+        && env_port.is_none_or(|port| port == settings.gateway_port);
+    if env_override {
+        return GatewayAddress {
+            host: settings.host.clone(),
+            port: settings.gateway_port,
+            source: GatewayAddressSource::Env,
+        };
+    }
+
+    if config.gateway_address_present {
+        let host = config.gateway_host().trim();
+        let port = config.gateway_port();
+        if !host.is_empty() && port > 0 {
+            return GatewayAddress {
+                host: host.to_owned(),
+                port,
+                source: GatewayAddressSource::Config,
+            };
+        }
+    }
+
+    GatewayAddress {
+        host: settings.host.clone(),
+        port: settings.gateway_port,
+        source: GatewayAddressSource::Default,
+    }
 }
 
 /// 管理面排空上限(秒):优雅停机等所有 in-flight 连接结束。
@@ -275,7 +323,6 @@ pub async fn run_serve_with_shutdown<S>(
 where
     S: std::future::Future<Output = ()> + Send + 'static,
 {
-    write_ready_file(&settings)?;
     let shared = Arc::new(settings.clone());
     let config_source = Arc::new(wr_infra::sqlite_config::SqliteConfigSource::new(
         &settings.data_dir,
@@ -288,7 +335,7 @@ where
     );
     // 首启种入默认路由密钥(dev-open 移除后避免空注册表锁死;幂等/D2)。
     // 必须在 GatewayDeps::new 与首个快照之前,确保快照即含该密钥。
-    first_run::ensure_default_routing_key(&store).await?;
+    first_run::ensure_default_routing_key(&store, &settings.host, settings.gateway_port).await?;
     let gateway_deps: SharedGatewayDeps = Arc::new(GatewayDeps::new(
         shared.clone(),
         config_source,
@@ -296,19 +343,39 @@ where
     ));
     // 熔断状态从库里恢复(镜像 Python CircuitBreaker::reload)。
     gateway_deps.breaker.reload().await;
-    gateway_deps.sync_runtime_config(&gateway_deps.snapshot().await.unwrap());
+    let snapshot = gateway_deps.snapshot().await.unwrap();
+    gateway_deps.sync_runtime_config(&snapshot);
+    let gateway_address = resolve_gateway_address(&settings, &snapshot.config);
+    write_ready_file(&settings, gateway_address.port)?;
+    // 服务控制通道必须在绑定前建立：启动解析出的地址要作为初始运行态。
+    let control = service_control::ServiceControl::new();
+    control.set_gateway_address(gateway_address.clone());
     // R4.11:日志保留/迁移后台任务(停机时 abort,已提交的清理自然落库)。
     let maintenance =
         gateway::maintenance::LogMaintenanceService::from_settings(store.clone(), &shared);
     let maintenance_task = tokio::spawn(maintenance.run_forever());
-    let mgmt_listener =
-        tokio::net::TcpListener::bind((settings.host.as_str(), settings.web_port)).await?;
+    let mgmt_listener = tokio::net::TcpListener::bind((settings.host.as_str(), settings.web_port))
+        .await
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "bind management {}:{} failed: {error}",
+                settings.host,
+                settings.web_port
+            )
+        })?;
     // 20261102_01 P6:网关面首次 bind 仍然「快速失败」(端口被占 → 启动失败,
     // 与改造前完全一致)。只有「暂停后再恢复」才允许 bind 失败 —— 那时记
     // error 状态、管理面继续服务(见 run_gateway_face)。
     let gw_listener =
-        tokio::net::TcpListener::bind((settings.host.as_str(), settings.gateway_port)).await?;
-    tracing::info!(target: "wrouter.cli", "WRouter {} 管理面 http://{}:{} 网关面 http://{}:{}", VERSION, settings.host, settings.web_port, settings.host, settings.gateway_port);
+        tokio::net::TcpListener::bind((gateway_address.host.as_str(), gateway_address.port))
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!(
+                    "bind gateway {} failed: {error}",
+                    gateway_address.endpoint_url()
+                )
+            })?;
+    tracing::info!(target: "wrouter.cli", "WRouter {} 管理面 http://{}:{} 网关面 {}", VERSION, settings.host, settings.web_port, gateway_address.endpoint_url());
     // 单一停机信号 → 广播给管理面/网关面两个 server(见函数文档)。
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     // 「网关面已收尾」信号 → 管理面据此收尾(**顺序停机**,见 mgmt_stop)。
@@ -319,8 +386,6 @@ where
     let stop_tx_guard = stop_tx.clone();
     // 停机状态读取端:管理面结束时要判断「这是正常停机收尾还是意外结束」。
     let stop_state_rx = stop_rx.clone();
-    // 20261102_01 P6:服务控制通道 —— 网关面启停 + 页面「停止服务」的内部停机请求。
-    let control = service_control::ServiceControl::new();
     let stop_task = tokio::spawn({
         let mut internal_stop = control.stop_requested_rx();
         let control = control.clone();
@@ -370,11 +435,10 @@ where
     let gateway_task = {
         let control = control.clone();
         let router = gateway_router(shared.clone(), gateway_deps.clone());
-        let host = shared.host.clone();
-        let port = shared.gateway_port;
+        let initial_address = gateway_address.clone();
         let global_stop = stop_rx.clone();
         tokio::spawn(async move {
-            run_gateway_face(router, host, port, gw_listener, control, global_stop).await
+            run_gateway_face(router, initial_address, gw_listener, control, global_stop).await
         })
     };
     let mgmt_server = axum::serve(
@@ -488,27 +552,30 @@ async fn wait_for_value(
     }
 }
 
-/// 网关面任务(20261102_01 P6):可暂停 / 可恢复。
+/// 网关面任务(20261102_01 P6):可暂停 / 可恢复 / 可热切换地址。
 ///
 /// - **暂停**:收到 `control` 的「停用」意图 → 优雅停机(等 in-flight 请求
-///   收尾)→ **释放 3460 监听** → 管理面继续服务(用户仍能看状态/改配置/恢复);
-/// - **恢复**:重新 bind 3460 并继续服务。若 bind 失败(端口被别人占走),
+///   收尾)→ 释放监听 → 管理面继续服务(用户仍能看状态/改配置/恢复);
+/// - **恢复**:重新 bind 当前地址并继续服务。若 bind 失败(端口被别人占走),
 ///   记 error 状态并重试,**不影响管理面**;
+/// - **热切换**:管理面先预绑定新 listener，本任务排空旧连接后切换到新 listener;
 /// - **整进程停机**:`global_stop` 到达 → 与管理面一起优雅退出。
-///
-/// 首次 bind 在调用方完成(启动即失败 → 整个启动失败,与改造前一致);
-/// 本函数只在「恢复」时自己 bind。
 async fn run_gateway_face(
     router: axum::Router,
-    host: String,
-    port: u16,
+    initial_address: service_control::GatewayAddress,
     initial_listener: tokio::net::TcpListener,
     control: service_control::ServiceControl,
     mut global_stop: tokio::sync::watch::Receiver<bool>,
 ) -> anyhow::Result<()> {
     let mut enabled_rx = control.gateway_enabled_rx();
+    let mut apply_rx = control
+        .take_gateway_apply_rx()
+        .expect("gateway apply receiver must be taken exactly once");
     // 首轮用调用方已 bind 好的 listener;恢复时自己 bind。
     let mut pending_listener = Some(initial_listener);
+    let mut pending_address = Some(initial_address.clone());
+    let mut current_address = initial_address;
+    let mut pending_apply: Option<tokio::sync::oneshot::Sender<Result<(), String>>> = None;
     loop {
         // 等待「启用」意图(初始为 true → 直接进入监听)。
         //
@@ -527,32 +594,53 @@ async fn run_gateway_face(
                     if stopped.is_err() {
                         return Ok(());
                     }
-                    tracing::info!(target: "wrouter.gateway", port, "网关面随进程停机(处于暂停态)");
+                    tracing::info!(target: "wrouter.gateway", address = %current_address.endpoint_url(), "网关面随进程停机(处于暂停态)");
                     control.set_gateway_running(false);
                     return Ok(());
                 }
             }
         }
+        let address = pending_address
+            .take()
+            .unwrap_or_else(|| current_address.clone());
         let listener = match pending_listener.take() {
             Some(listener) => listener,
-            None => match tokio::net::TcpListener::bind((host.as_str(), port)).await {
-                Ok(listener) => listener,
-                Err(error) => {
-                    tracing::warn!(
-                        target: "wrouter.gateway",
-                        %error,
-                        port,
-                        "网关面恢复失败(保持暂停,稍后重试)"
-                    );
-                    control.set_gateway_error(Some(format!("bind {host}:{port} failed: {error}")));
-                    control.set_gateway_running(false);
-                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                    continue;
+            None => {
+                match tokio::net::TcpListener::bind((address.host.as_str(), address.port)).await {
+                    Ok(listener) => listener,
+                    Err(error) => {
+                        tracing::warn!(
+                            target: "wrouter.gateway",
+                            %error,
+                            address = %address.endpoint_url(),
+                            "网关面恢复失败(保持暂停,稍后重试)"
+                        );
+                        control.set_gateway_error(Some(format!(
+                            "bind {} failed: {error}",
+                            address.endpoint_url()
+                        )));
+                        control.set_gateway_running(false);
+                        if let Some(respond) = pending_apply.take() {
+                            let _ = respond.send(Err(format!(
+                                "bind {} failed: {error}",
+                                address.endpoint_url()
+                            )));
+                        }
+                        control.set_gateway_applying(false);
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        continue;
+                    }
                 }
-            },
+            }
         };
+        current_address = address.clone();
+        control.set_gateway_address(address.clone());
         control.set_gateway_error(None);
+        control.set_gateway_applying(false);
         control.set_gateway_running(true);
+        if let Some(respond) = pending_apply.take() {
+            let _ = respond.send(Ok(()));
+        }
         let (pause_tx, pause_rx) = tokio::sync::oneshot::channel::<()>();
         // axum 0.8:`with_graceful_shutdown` 返回 IntoFuture,需显式
         // `.into_future()` 才能在 select! 里 await。
@@ -569,27 +657,54 @@ async fn run_gateway_face(
                     tracing::warn!(target: "wrouter.gateway", %error, "网关面异常结束");
                     control.set_gateway_error(Some(format!("gateway server error: {error}")));
                 }
+                if let Some(respond) = pending_apply.take() {
+                    let _ = respond.send(Err("gateway server stopped before address apply completed".to_owned()));
+                }
                 control.set_gateway_running(false);
+                control.set_gateway_applying(false);
                 return Ok(());
             }
             changed = wait_for_value(&mut enabled_rx, false) => {
                 if changed.is_err() {
                     break;
                 }
-                tracing::info!(target: "wrouter.gateway", port, "网关面已暂停(管理面继续服务)");
+                tracing::info!(target: "wrouter.gateway", address = %current_address.endpoint_url(), "网关面已暂停(管理面继续服务)");
                 // 触发优雅停机 → 等 in-flight 收尾 → 释放监听。
                 let _ = pause_tx.send(());
-                drain_gateway(&mut server, port).await;
+                drain_gateway(&mut server, current_address.port).await;
+                control.set_gateway_running(false);
+            }
+            apply = apply_rx.recv() => {
+                let Some(request) = apply else {
+                    break;
+                };
+                tracing::info!(
+                    target: "wrouter.gateway",
+                    from = %current_address.endpoint_url(),
+                    to = %request.address.endpoint_url(),
+                    "网关面地址切换已受理,排空旧连接"
+                );
+                pending_listener = Some(request.listener);
+                pending_address = Some(request.address);
+                pending_apply = Some(request.respond);
+                control.set_gateway_applying(true);
+                control.set_gateway_error(None);
+                let _ = pause_tx.send(());
+                drain_gateway(&mut server, current_address.port).await;
                 control.set_gateway_running(false);
             }
             stopped = wait_for_value(&mut global_stop, true) => {
                 if stopped.is_err() {
                     break;
                 }
-                tracing::info!(target: "wrouter.gateway", port, "网关面随进程停机");
+                tracing::info!(target: "wrouter.gateway", address = %current_address.endpoint_url(), "网关面随进程停机");
+                if let Some(respond) = pending_apply.take() {
+                    let _ = respond.send(Err("service is stopping".to_owned()));
+                }
                 let _ = pause_tx.send(());
-                drain_gateway(&mut server, port).await;
+                drain_gateway(&mut server, current_address.port).await;
                 control.set_gateway_running(false);
+                control.set_gateway_applying(false);
                 return Ok(());
             }
         }

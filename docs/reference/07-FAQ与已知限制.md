@@ -1,6 +1,6 @@
 # 07 · FAQ 与已知限制
 
-> 最后核验:2026-11-07。排障速查 + 已接受限制登记。Python 时代的历史 bug 记录已随重写消失,只保留仍适用的根因模式(完整历史见 git 与方案归档)。
+> 最后核验:2026-12-06。排障速查 + 已接受限制登记。Python 时代的历史 bug 记录已随重写消失,只保留仍适用的根因模式(完整历史见 git 与方案归档)。
 
 ## 1. 常见问题
 
@@ -68,6 +68,25 @@ AppImage 已下线(纯后端无对应形态);安装包为 `wrouter-<ver>-1.el8.x
 - **页面报「WRouter web API failed with HTTP 502」(2026-11-04 修复)**:这是管理面(3462)连不上了 —— 502 来自前端的反代(vite dev proxy / nginx),不是后端业务报错。已定位过一次真实原因:管理面的「排空上限 5s」被套在了整个服务生命周期外面,于是管理面启动 5 秒后就被掐断,而网关面与进程还活着 → 页面全挂、进程看似正常。现已改为「上限只在优雅停机开始后计时」,并加了回归测试(`backend/crates/wr-server/tests/mgmt_lifetime.rs`)。桌面壳端也补了:后端线程一死,壳会弹窗告知并退出,不再留一个所有请求都 502 的空窗口。
   - **自查**:若又见到 502,先确认 3462 是否在监听(`Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -eq 3462 }`)。**不在监听 = 管理面已死**,这时页面必然全部无数据;网关面(3460)还在不代表管理面活着。
 
+### 1.5.2 怎么修改路由地址
+
+管理面 **设置 → 通用 → 路由地址** 可修改网关数据面的 Host/Port,点击「应用地址」后生效:
+
+- 只改输入框不会自动保存,也不会触发配置项的 400ms 自动保存;必须显式应用。
+- 应用时先校验地址与端口(不能使用管理面或代理保留端口),再预绑定新端口、保存配置、排空旧连接并切换;**管理面地址和监听保持不变**,页面不会断线。
+- 新地址立即写入配置,重启后继续使用;快速使用页、状态接口与 SSE 心跳都会读取新地址。
+- 地址来源为「环境变量」时输入框只读,需修改 `WROUTER_HOST` / `WROUTER_GATEWAY_PORT` 后重启;网关暂停时需先恢复再修改。
+- 端口占用、绑定失败或切换失败会显示错误并保留输入;后端恢复旧配置,不会把旧监听提前关闭。
+- 非回环 Host 会让网关监听局域网/网卡地址。管理面仍有自己的 token 鉴权,但数据面路由密钥与暴露面也要按网络安全策略管理。
+
+手工调用示例:
+
+```bash
+curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
+  -H "x-wrouter-web-auth: $TOKEN" -H "content-type: application/json" \
+  -d '{"method":"applyGatewayAddress","params":{"host":"127.0.0.1","port":3466}}'
+```
+
 ### 1.6 Tauri 桌面壳(Windows)
 
 - **怎么起**:`npm run dev`(vite dev server + Tauri 壳 + **同进程后端**);纯逻辑单测 `cd desktop/src-tauri && cargo test --target x86_64-pc-windows-msvc --test pure_logic`;实机冒烟 `powershell -ExecutionPolicy Bypass -File packaging/smoke-test-tauri.ps1`;服务控制冒烟 `packaging/smoke-test-service-control.ps1`;安装包实测 `packaging/verify-installer.ps1`。
@@ -89,7 +108,7 @@ AppImage 已下线(纯后端无对应形态);安装包为 `wrouter-<ver>-1.el8.x
 1. **壳起来了吗** —— 看终端 `[tauri]` 前缀输出；`cargo run` 自己报错就是壳层问题（编译/依赖/端口）。
 2. **后端起来了吗** —— 后端**同进程**跑在壳内的独立线程 + 独立 tokio runtime，没有独立后端进程。`curl http://127.0.0.1:3462/api/v1/health`（免认证）探活；起不来时终端打印「后端启动失败」或「后端启动超时(60s)」。
 3. **桥接层注入了吗** —— DevTools 看 `window.wr` 是否存在、`window.wr.runtime === "desktop"`。`window.wr` 由 `desktop/src-tauri/src/bridge_core.rs::init_script()` 在页面脚本**之前**注入。
-4. **业务方法补齐了吗** —— `window.wr` 只有 **8 个桌面方法**；业务方法由 `frontend/src/web-client-bridge.ts` **就地补齐 28 个**。某方法 `undefined` 是前端桥没补，不是后端问题。
+4. **业务方法补齐了吗** —— `window.wr` 只有 **8 个桌面方法**；业务方法由 `frontend/src/web-client-bridge.ts` **就地补齐 33 个**。某方法 `undefined` 是前端桥没补，不是后端问题。
 5. **鉴权头对吗** —— 管理面除 `/api/v1/health`、`/api/v1/capabilities` 外都要求 `x-wrouter-web-auth`；token 在 `<data_dir>/auth_token`，或被 `WROUTER_WEB_AUTH_TOKEN` 覆盖（见 §1.1）。
 6. **端口被占了吗** —— 壳独占 3462/3460，别同时跑第二个实例；`netstat -ano | findstr 3462`（见 §1.6）。
 7. **白屏 / 404（仅安装态）** —— 后端 `frontend_dir` 默认指向源码树，干净机器上没有 → 壳必须把 `WROUTER_FRONTEND_DIR` / `WROUTER_CAPABILITIES_FILE` 指到随包资源（见 §1.4、06 §7）。

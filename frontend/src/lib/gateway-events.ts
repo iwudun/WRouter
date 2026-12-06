@@ -107,7 +107,8 @@ export function eventInvalidationTargets(type: string): InvalidationTarget[] {
     case "gateway-status":
       // 1s 心跳也走这里——由 status 组 3s 节流约束（见 Coalescer）。
       return [
-        { group: "status", prefix: queryKeys.gatewayStatus }
+        { group: "status", prefix: queryKeys.gatewayStatus },
+        { group: "status", prefix: queryKeys.runtimeControl }
       ];
     case SERVICE_STOPPING_EVENT:
       // 停机通告:没有需要失效的查询 —— 客户端据此切「正在停止」态并取消重连。

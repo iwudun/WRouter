@@ -24,19 +24,51 @@ const DEFAULT_KEY_NAME: &str = "Default Routing Key";
 ///
 /// 与 admin `persist_snapshot` 同款写路径:明文 payload → `save_payload`
 /// (路由密钥明文入 `app_config.payload`,与既有 `saveApiKeys` 行为一致)。
-pub async fn ensure_default_routing_key(store: &SqliteStore) -> anyhow::Result<()> {
-    // 已种过 → 尊重用户后续删除,直接短路(D2)。
-    if store.get_metadata(SEEDED_FLAG).await?.as_deref() == Some("true") {
-        return Ok(());
-    }
+pub async fn ensure_default_routing_key(
+    store: &SqliteStore,
+    host: &str,
+    gateway_port: u16,
+) -> anyhow::Result<()> {
+    let already_seeded = store.get_metadata(SEEDED_FLAG).await?.as_deref() == Some("true");
     let payload = store.load_payload().await?;
     let mut config = AppConfig::from_json(&payload).unwrap_or_default();
+    let mut changed = false;
+    // 首启/老库升级时把实际启动地址写入配置，避免默认 3460 覆盖宿主
+    // 通过 Settings 注入的自定义端口。即使密钥已种过，也要补齐地址字段，
+    // 但绝不能重新种入用户删掉的密钥(D2)。
+    if !config.gateway_address_present {
+        config.host = host.to_owned();
+        config.port = i64::from(gateway_port);
+        config.gateway.insert("host".to_owned(), json!(host));
+        config
+            .gateway
+            .insert("port".to_owned(), json!(gateway_port));
+        config.router_endpoint = crate::service_control::GatewayAddress {
+            host: host.to_owned(),
+            port: gateway_port,
+            source: crate::service_control::GatewayAddressSource::Default,
+        }
+        .endpoint_url();
+        config.gateway_address_present = true;
+        changed = true;
+    }
+    if already_seeded {
+        if changed {
+            let text = config.to_payload_text(true);
+            let value: Value = serde_json::from_str(&text)?;
+            store.save_payload(&value).await?;
+        }
+        return Ok(());
+    }
     if config.api_keys.is_empty() {
         config.api_keys.push(generate_default_routing_key());
+        changed = true;
+        tracing::info!(target: "wrouter.cli", "首次使用:已创建默认路由密钥");
+    }
+    if changed {
         let text = config.to_payload_text(true);
         let value: Value = serde_json::from_str(&text)?;
         store.save_payload(&value).await?;
-        tracing::info!(target: "wrouter.cli", "首次使用:已创建默认路由密钥");
     }
     // 无论是否生成,都置标志(覆盖全新安装与老库升级;此后不再自动创建)。
     store.set_metadata(SEEDED_FLAG, "true").await?;

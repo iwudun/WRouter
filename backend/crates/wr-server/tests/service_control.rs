@@ -35,6 +35,9 @@ fn test_settings(tag: &str) -> (Settings, u16, u16) {
     settings.host = "127.0.0.1".to_owned();
     settings.gateway_port = free_port();
     settings.web_port = free_port();
+    while settings.web_port == settings.gateway_port {
+        settings.web_port = free_port();
+    }
     settings.data_dir = data_dir.clone();
     settings.config_dir = data_dir.join("config");
     settings.auth_token = "test-service-control-token".to_owned();
@@ -136,10 +139,14 @@ fn spawn_server(
             .build()
             .expect("构建 tokio runtime 失败");
         runtime.block_on(async move {
-            wr_server::run_serve_with_shutdown(settings, async move {
+            let result = wr_server::run_serve_with_shutdown(settings, async move {
                 let _ = stop_rx.await;
             })
-            .await
+            .await;
+            if let Err(error) = &result {
+                eprintln!("run_serve_with_shutdown failed: {error:?}");
+            }
+            result
         })
     });
     (stop_tx, handle)
@@ -180,8 +187,13 @@ fn pause_and_resume_gateway_face() {
         wait_for_health(web_port, Duration::from_secs(10)),
         "暂停网关后管理面不可用(port={web_port})"
     );
-    let status = rpc_call(web_port, "test-service-control-token", "getGatewayStatus", "[]")
-        .expect("getGatewayStatus 请求失败");
+    let status = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "getGatewayStatus",
+        "[]",
+    )
+    .expect("getGatewayStatus 请求失败");
     assert!(
         status.contains("\"state\":\"stopped\""),
         "getGatewayStatus 应报告 stopped: {status}"
@@ -203,6 +215,121 @@ fn pause_and_resume_gateway_face() {
     let _ = stop_tx.send(());
     let result = handle.join().expect("后端线程 panic");
     assert!(result.is_ok(), "run_serve_with_shutdown 返回错误: {result:?}");
+}
+
+#[test]
+fn apply_gateway_address_rebinds_and_persists() {
+    let (settings, web_port, old_port) = test_settings("apply-address");
+    let mut restart_settings = settings.clone();
+    let mut new_port = free_port();
+    while new_port == old_port || new_port == web_port {
+        new_port = free_port();
+    }
+    let (stop_tx, handle) = spawn_server(settings);
+
+    assert!(
+        wait_for_health(web_port, Duration::from_secs(60)),
+        "管理面未就绪(port={web_port})"
+    );
+    assert!(
+        wait_for_gateway(old_port, Duration::from_secs(30)),
+        "旧网关端口未监听(port={old_port})"
+    );
+
+    let args = format!("[{{\"host\":\"127.0.0.1\",\"port\":{new_port}}}]");
+    let response = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "applyGatewayAddress",
+        &args,
+    )
+    .expect("applyGatewayAddress 请求失败");
+    assert!(
+        response.starts_with("HTTP/1.1 200"),
+        "applyGatewayAddress 未返回 200: {response}"
+    );
+    assert!(
+        response.contains(&format!(
+            "\"gatewayEndpoint\":\"http://127.0.0.1:{new_port}\""
+        )),
+        "回执未报告新网关地址: {response}"
+    );
+    assert!(
+        wait_for_gateway_closed(old_port, Duration::from_secs(15)),
+        "旧网关端口仍被占用(port={old_port})"
+    );
+    assert!(
+        wait_for_gateway(new_port, Duration::from_secs(15)),
+        "新网关端口未监听(port={new_port})"
+    );
+    assert!(
+        wait_for_health(web_port, Duration::from_secs(10)),
+        "地址切换后管理面不可用(port={web_port})"
+    );
+
+    let status = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "getGatewayStatus",
+        "[]",
+    )
+    .expect("getGatewayStatus 请求失败");
+    assert!(
+        status.contains(&format!("\"endpoint\":\"http://127.0.0.1:{new_port}\"")),
+        "getGatewayStatus 未报告新地址: {status}"
+    );
+    let config = rpc_call(web_port, "test-service-control-token", "getConfig", "[]")
+        .expect("getConfig 请求失败");
+    assert!(
+        config.contains(&format!("\"PORT\":{new_port}")),
+        "新端口未持久化: {config}"
+    );
+
+    // 保留端口必须拒绝，且不影响已经切换的新监听。
+    let reserved = format!("[{{\"host\":\"127.0.0.1\",\"port\":{web_port}}}]");
+    let rejected = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "applyGatewayAddress",
+        &reserved,
+    )
+    .expect("applyGatewayAddress 保留端口请求失败");
+    assert!(
+        rejected.starts_with("HTTP/1.1 400"),
+        "管理面端口应被拒绝: {rejected}"
+    );
+    assert!(
+        wait_for_gateway(new_port, Duration::from_secs(10)),
+        "拒绝保留端口后新网关不可用(port={new_port})"
+    );
+
+    let _ = stop_tx.send(());
+    let result = handle.join().expect("后端线程 panic");
+    assert!(
+        result.is_ok(),
+        "run_serve_with_shutdown 返回错误: {result:?}"
+    );
+
+    // 重启后必须读取持久化的新地址，而不是 Settings 里的旧启动端口。
+    restart_settings.gateway_port = free_port();
+    while restart_settings.gateway_port == new_port || restart_settings.gateway_port == web_port {
+        restart_settings.gateway_port = free_port();
+    }
+    let (restart_stop, restart_handle) = spawn_server(restart_settings);
+    assert!(
+        wait_for_health(web_port, Duration::from_secs(60)),
+        "重启后管理面未就绪(port={web_port})"
+    );
+    assert!(
+        wait_for_gateway(new_port, Duration::from_secs(30)),
+        "重启后未恢复持久化网关地址(port={new_port})"
+    );
+    let _ = restart_stop.send(());
+    let restart_result = restart_handle.join().expect("重启后端线程 panic");
+    assert!(
+        restart_result.is_ok(),
+        "重启 run_serve_with_shutdown 返回错误: {restart_result:?}"
+    );
 }
 
 #[test]

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity, Database, FileText, LoaderCircle, Power
 } from "lucide-react";
@@ -7,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { api, hasBridge } from "@/lib/api";
+import { queryKeys } from "@/lib/queryKeys";
+import type { ApplyGatewayAddressRequest, RuntimeControl } from "@/contracts/app";
 import {
-  AppConfig, AppCopy, AppInfo, AppLanguagePreference, endpointFromHostPort, Field, formatAppError,  formatSystemOption,
+  AppConfig, AppCopy, AppInfo, AppLanguagePreference, Field, formatAppError,  formatSystemOption,
        languageDisplayName,
-        numberValue,
    ResolvedLanguage, ResolvedTheme, SelectControl,
   SettingsPageId, themeDisplayName,
 } from "../../shared/index";
@@ -23,7 +25,7 @@ import { CostSettingsSection } from "./settings-cost";
 // 20261102_01 P6:服务控制分区(暂停 / 恢复 / 退出服务)独立成文件。
 import { ServiceControlSection } from "./settings-service";
 
-const settingsPageContentWidthClassName = "mx-auto w-full max-w-[900px]";
+const settingsPageContentWidthClassName = "w-full";
 
 export function SettingsView({
   appInfo,
@@ -70,7 +72,7 @@ export function SettingsView({
 }) {
   return (
     // 与其它视图一样占满 main 区域(滚动由本视图自管,见 viewUsesInternalScroll)。
-    <section className="h-full min-h-0 overflow-y-auto p-5 max-[720px]:p-3">
+    <section className="h-full min-h-0 overflow-y-auto py-5 max-[720px]:py-3">
       <div className={settingsPageContentWidthClassName}>
         {page === "general" ? (
           <GeneralSettingsPage
@@ -182,7 +184,7 @@ function GeneralSettingsPage({
 }) {
   return (
     <div className={cn(settingsPageContentWidthClassName, "grid grid-cols-1 gap-5")}>
-      <ServerSettingsSection config={config} copy={copy} updateConfig={updateConfig} />
+      <ServerSettingsSection config={config} copy={copy} notify={notify} />
       {launchAtLoginSupported ? (
         <SettingsSwitchRow
           checked={launchAtLogin}
@@ -207,50 +209,171 @@ function GeneralSettingsPage({
   );
 }
 
-function ServerSettingsSection({
+export function ServerSettingsSection({
   config,
   copy,
-  updateConfig
+  notify
 }: {
   config: AppConfig;
   copy: AppCopy;
-  updateConfig: (mutator: (config: AppConfig) => AppConfig) => void;
+  notify?: (message: string) => void;
 }) {
   const t = (value: string) => copy.text[value] ?? value;
+  const queryClient = useQueryClient();
+  const [hostDraft, setHostDraft] = useState(config.HOST);
+  const [portDraft, setPortDraft] = useState(String(config.PORT));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const dirty = hostDraft !== config.HOST || portDraft !== String(config.PORT);
+
+  useEffect(() => {
+    if (!dirty) {
+      setHostDraft(config.HOST);
+      setPortDraft(String(config.PORT));
+    }
+  }, [config.HOST, config.PORT, dirty]);
+
+  const runtimeControlQuery = useQuery({
+    queryKey: queryKeys.runtimeControl,
+    queryFn: () => api.getRuntimeControl(),
+    enabled: hasBridge(),
+    retry: false
+  });
+  const control: RuntimeControl | undefined = runtimeControlQuery.data;
+  const normalizedHost = hostDraft.trim();
+  const parsedPort = Number(portDraft);
+  const validHost = Boolean(normalizedHost)
+    && !normalizedHost.includes("://")
+    && !normalizedHost.includes("/")
+    && !normalizedHost.includes(" ");
+  const validPort = Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535;
+  const unchanged = normalizedHost === config.HOST && parsedPort === config.PORT;
+  const envLocked = control?.gatewayAddressSource === "env";
+  const paused = control ? !control.gatewayEnabled : false;
+  const applying = control?.gatewayState === "applying";
+  const applyDisabled = busy || !control || envLocked || paused || applying || !validHost || !validPort || unchanged;
+  const sourceLabel = control?.gatewayAddressSource === "env"
+    ? t("Environment variable")
+    : control?.gatewayAddressSource === "config"
+      ? t("Saved configuration")
+      : t("Default");
+  const stateLabel = control?.gatewayState === "applying"
+    ? t("Gateway address switching")
+    : control?.gatewayState === "starting"
+      ? t("Gateway starting")
+      : control?.gatewayState === "error"
+        ? t("Gateway error")
+        : control?.gatewayState === "stopped"
+          ? t("Paused")
+          : t("Running");
+  const nonLoopback = Boolean(normalizedHost)
+    && normalizedHost !== "localhost"
+    && normalizedHost !== "127.0.0.1"
+    && normalizedHost !== "::1";
+
+  async function applyAddress() {
+    if (applyDisabled) {
+      return;
+    }
+    const request: ApplyGatewayAddressRequest = { host: normalizedHost, port: parsedPort };
+    setBusy(true);
+    setError("");
+    try {
+      await api.applyGatewayAddress(request);
+      setHostDraft(request.host);
+      setPortDraft(String(request.port));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.config }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.runtimeControl }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.gatewayStatus })
+      ]);
+      notify?.(t("Router address applied"));
+    } catch (applyError) {
+      setError(formatAppError(copy, applyError));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <section className="grid grid-cols-1 gap-3">
       <h4 className="text-body-lg font-semibold text-foreground">{t("Router address")}</h4>
-      <div className="grid grid-cols-1 gap-3 rounded-md border border-border/70 bg-card/70 p-3 md:grid-cols-2">
-        <Field label={t("Host")}>
-          <Input
-            value={config.HOST}
-            onChange={(event) => updateConfig((next) => {
-              const host = event.target.value;
-              return {
-                ...next,
-                HOST: host,
-                gateway: { ...next.gateway, host },
-                routerEndpoint: endpointFromHostPort(host, next.PORT)
-              };
-            })}
-          />
-        </Field>
-        <Field label={t("Port")}>
-          <Input
-            type="number"
-            value={String(config.PORT)}
-            onChange={(event) => updateConfig((next) => {
-              const port = numberValue(event.target.value);
-              return {
-                ...next,
-                PORT: port,
-                gateway: { ...next.gateway, port },
-                routerEndpoint: endpointFromHostPort(next.HOST, port)
-              };
-            })}
-          />
-        </Field>
+      <div className="grid grid-cols-1 gap-3 rounded-md border border-border/70 bg-card/70 p-3">
+        <div className="grid gap-1 rounded-md bg-muted/20 px-2 py-2 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
+          <div className="text-caption font-medium text-muted-foreground">{t("Current gateway address")}</div>
+          <div className="min-w-0 break-all font-mono text-caption text-foreground">
+            {control?.gatewayEndpoint || "-"}
+          </div>
+        </div>
+        <div className="grid gap-1 rounded-md bg-muted/20 px-2 py-2 sm:grid-cols-[160px_minmax(0,1fr)] sm:items-center">
+          <div className="text-caption font-medium text-muted-foreground">{t("Address source")}</div>
+          <div className="min-w-0 text-caption text-foreground">
+            {control ? `${sourceLabel} · ${stateLabel}` : "-"}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label={t("Host")}>
+            <Input
+              disabled={busy || envLocked}
+              onChange={(event) => setHostDraft(event.target.value)}
+              value={hostDraft}
+            />
+          </Field>
+          <Field label={t("Port")}>
+            <Input
+              disabled={busy || envLocked}
+              max={65535}
+              min={1}
+              onChange={(event) => setPortDraft(event.target.value)}
+              type="number"
+              value={portDraft}
+            />
+          </Field>
+        </div>
+        {nonLoopback ? (
+          <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-caption text-amber-700 dark:text-amber-300">
+            {t("Gateway will listen on a non-loopback address")}
+          </div>
+        ) : null}
+        {envLocked ? (
+          <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-caption text-muted-foreground">
+            {t("Gateway address is fixed by environment variables")}
+          </div>
+        ) : null}
+        {paused ? (
+          <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-caption text-muted-foreground">
+            {t("Resume the gateway before changing its address")}
+          </div>
+        ) : null}
+        {runtimeControlQuery.error ? (
+          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-caption text-destructive">
+            {t("Service control is unavailable")}
+          </div>
+        ) : null}
+        {error ? (
+          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-caption text-destructive" role="alert">
+            {error}
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            disabled={busy || !dirty}
+            onClick={() => {
+              setHostDraft(config.HOST);
+              setPortDraft(String(config.PORT));
+              setError("");
+            }}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("Reset")}
+          </Button>
+          <Button disabled={applyDisabled} onClick={() => void applyAddress()} size="sm" type="button">
+            {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
+            {busy ? t("Applying gateway address") : t("Apply address")}
+          </Button>
+        </div>
       </div>
     </section>
   );

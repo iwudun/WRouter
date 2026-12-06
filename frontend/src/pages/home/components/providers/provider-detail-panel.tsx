@@ -344,10 +344,9 @@ export function ProviderDetailPanel({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {/* 2026-09-10:头部行内层与下方内容列同 max-w 居中,全屏时左右边缘
-          对齐中间内容区域,而不是拉伸到面板两端。 */}
+      {/* 头部与正文铺满详情面板，保持左右边缘与内容区对齐。 */}
       <div className="h-12 shrink-0 border-b border-border/60 px-4">
-        <div className="mx-auto flex h-full w-full max-w-[860px] items-center gap-2">
+        <div className="flex h-full w-full items-center gap-2">
         {/* 2026-09-26:标题 = 图标 + 供应商名 + 「供应商」徽章(对齐聚合面板);
             名称编辑统一收进内容区顶部的「供应商名称」输入框,头部编辑按钮移除。
             头部图标用条目族(品牌预设图标,Box 兜底),与侧栏行一致。 */}
@@ -372,8 +371,7 @@ export function ProviderDetailPanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {/* 2026-09-10:内容列 720 → 860,全屏下表格/密钥行更舒展。 */}
-        <div className="mx-auto max-w-[860px] space-y-4">
+        <div className="w-full space-y-4">
           {/* 2026-09-26:供应商名称统一在内容区修改(与添加供应商表单同款字段)。 */}
           <Field label={t("Provider name")} labelClassName={sectionLabelClassName}>
             <Input

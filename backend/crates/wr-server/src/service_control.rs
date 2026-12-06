@@ -9,9 +9,10 @@
 //! 约束:后端 `Cargo.toml` / `Cargo.lock` **零变更**(方案硬约束)——
 //! 这里只用已在依赖里的 `tokio::sync::watch`,不引入任何新 crate。
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use tokio::sync::watch;
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, oneshot, watch};
 
 /// 后端的托管方式(20261102_01 P6)。
 ///
@@ -86,15 +87,78 @@ impl ManagedBy {
     }
 }
 
+/// 网关地址来源：显式环境变量优先，其次持久化配置，最后启动默认值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GatewayAddressSource {
+    Env,
+    Config,
+    Default,
+}
+
+impl GatewayAddressSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Env => "env",
+            Self::Config => "config",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// 网关数据面的实际监听地址。管理面地址不随它变化。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GatewayAddress {
+    pub host: String,
+    pub port: u16,
+    pub source: GatewayAddressSource,
+}
+
+impl Default for GatewayAddress {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".to_owned(),
+            port: 3460,
+            source: GatewayAddressSource::Default,
+        }
+    }
+}
+
+impl GatewayAddress {
+    pub fn endpoint_url(&self) -> String {
+        if self.host.contains(':') && !self.host.starts_with('[') {
+            format!("http://[{}]:{}", self.host, self.port)
+        } else {
+            format!("http://{}:{}", self.host, self.port)
+        }
+    }
+}
+
+/// 网关任务收到的热切换请求。listener 已由管理面预绑定，切换到它不会
+/// 因为端口竞争失败；respond 在新的监听真正生效后回执。
+pub struct GatewayAddressApply {
+    pub address: GatewayAddress,
+    pub listener: TcpListener,
+    pub respond: oneshot::Sender<Result<(), String>>,
+}
+
 /// 服务控制通道(可克隆;克隆体共享同一组广播)。
 #[derive(Clone)]
 pub struct ServiceControl {
     /// 网关面**启停意图**:true = 应在运行,false = 应暂停。
     gateway_enabled: watch::Sender<bool>,
-    /// 网关面**实际监听态**:true = 3460 正在监听。
+    /// 网关面**实际监听态**:true = 当前地址正在监听。
     gateway_running: watch::Sender<bool>,
     /// 网关面最近一次错误(bind 失败等);`None` = 无错误。
     gateway_error: watch::Sender<Option<String>>,
+    /// 当前实际生效的网关地址。
+    gateway_address: watch::Sender<GatewayAddress>,
+    /// 是否正在排空旧监听并切换地址。
+    gateway_applying: watch::Sender<bool>,
+    /// 热切换请求队列；receiver 由网关任务启动时取走。
+    gateway_apply_tx: mpsc::UnboundedSender<GatewayAddressApply>,
+    gateway_apply_rx: Arc<Mutex<Option<mpsc::UnboundedReceiver<GatewayAddressApply>>>>,
+    /// 串行化「保存配置 → 预绑定 → 热切换 → 失败回滚」，避免并发请求交叉覆盖。
+    gateway_apply_lock: Arc<tokio::sync::Mutex<()>>,
     /// 整进程停机请求(页面「停止服务」)。
     stop_requested: watch::Sender<bool>,
     /// 停机**已受理**(页面已点「停止服务」,但进程尚未开始退出)。
@@ -117,12 +181,20 @@ impl ServiceControl {
         let (gateway_enabled, _) = watch::channel(true);
         let (gateway_running, _) = watch::channel(false);
         let (gateway_error, _) = watch::channel(None::<String>);
+        let (gateway_address, _) = watch::channel(GatewayAddress::default());
+        let (gateway_applying, _) = watch::channel(false);
+        let (gateway_apply_tx, gateway_apply_rx) = mpsc::unbounded_channel();
         let (stop_requested, _) = watch::channel(false);
         let (stop_accepted, _) = watch::channel(false);
         Self {
             gateway_enabled,
             gateway_running,
             gateway_error,
+            gateway_address,
+            gateway_applying,
+            gateway_apply_tx,
+            gateway_apply_rx: Arc::new(Mutex::new(Some(gateway_apply_rx))),
+            gateway_apply_lock: Arc::new(tokio::sync::Mutex::new(())),
             stop_requested,
             stop_accepted,
         }
@@ -161,6 +233,54 @@ impl ServiceControl {
     /// 设置网关面最近一次错误。
     pub fn set_gateway_error(&self, error: Option<String>) {
         self.gateway_error.send_replace(error);
+    }
+
+    /// 当前实际生效的网关地址。
+    pub fn gateway_address(&self) -> GatewayAddress {
+        self.gateway_address.borrow().clone()
+    }
+
+    /// 更新实际生效的网关地址（仅网关任务在新监听生效后调用）。
+    pub fn set_gateway_address(&self, address: GatewayAddress) {
+        self.gateway_address.send_replace(address);
+    }
+
+    pub fn gateway_applying(&self) -> bool {
+        *self.gateway_applying.borrow()
+    }
+
+    pub fn set_gateway_applying(&self, applying: bool) {
+        self.gateway_applying.send_replace(applying);
+    }
+
+    /// 地址切换全程锁；管理面同时只允许一个切换事务。
+    pub fn gateway_apply_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.gateway_apply_lock
+    }
+
+    /// 网关任务启动时取走热切换请求队列。每个进程只取一次。
+    pub fn take_gateway_apply_rx(&self) -> Option<mpsc::UnboundedReceiver<GatewayAddressApply>> {
+        self.gateway_apply_rx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    }
+
+    /// 提交已预绑定的新 listener，返回新监听生效后的回执。
+    pub fn apply_gateway_address(
+        &self,
+        address: GatewayAddress,
+        listener: TcpListener,
+    ) -> Result<oneshot::Receiver<Result<(), String>>, String> {
+        let (respond, receiver) = oneshot::channel();
+        self.gateway_apply_tx
+            .send(GatewayAddressApply {
+                address,
+                listener,
+                respond,
+            })
+            .map_err(|_| "网关面任务已停止，无法应用新地址".to_owned())?;
+        Ok(receiver)
     }
 
     /// 请求整进程停机(页面「停止服务」)。
@@ -211,6 +331,9 @@ impl ServiceControl {
         if self.gateway_error().is_some() {
             return "error";
         }
+        if self.gateway_applying() {
+            return "applying";
+        }
         if !self.gateway_enabled() {
             return "stopped";
         }
@@ -232,7 +355,7 @@ pub type SharedServiceControl = Arc<ServiceControl>;
 
 #[cfg(test)]
 mod tests {
-    use super::{ManagedBy, ServiceControl};
+    use super::{GatewayAddress, GatewayAddressSource, ManagedBy, ServiceControl};
 
     #[test]
     fn managed_by_parse_is_case_insensitive_and_rejects_garbage() {
@@ -261,6 +384,34 @@ mod tests {
         assert_eq!(control.gateway_state_intent(), "stopped");
         control.set_gateway_error(Some("bind failed".to_owned()));
         assert_eq!(control.gateway_state_intent(), "error");
+    }
+
+    #[test]
+    fn gateway_state_includes_address_apply() {
+        let control = ServiceControl::new();
+        control.set_gateway_running(true);
+        control.set_gateway_applying(true);
+        assert_eq!(control.gateway_state_intent(), "applying");
+        control.set_gateway_applying(false);
+        assert_eq!(control.gateway_state_intent(), "running");
+    }
+
+    #[test]
+    fn gateway_address_is_shared_and_formats_ipv6() {
+        let control = ServiceControl::new();
+        assert_eq!(
+            control.gateway_address().endpoint_url(),
+            "http://127.0.0.1:3460"
+        );
+        control.set_gateway_address(GatewayAddress {
+            host: "::1".to_owned(),
+            port: 3461,
+            source: GatewayAddressSource::Config,
+        });
+        assert_eq!(
+            control.gateway_address().endpoint_url(),
+            "http://[::1]:3461"
+        );
     }
 
     #[test]

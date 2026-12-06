@@ -838,6 +838,15 @@ pub struct AppConfig {
     /// 永远读不回来 → Electron 壳的「开机自启」开关与 Tauri 壳的
     /// `tauri-plugin-autostart` 同步都会拿到 `false`。
     pub launch_at_login: bool,
+    /// 网关数据面地址。`HOST` / `PORT` 是兼容主字段，`gateway` 保留
+    /// `host` / `port` / `enabled` / `generatedConfigFile` 等完整结构。
+    pub host: String,
+    pub port: i64,
+    pub gateway: Map<String, Value>,
+    /// 前端展示用端点；与实际监听地址分开保存，兼容旧配置。
+    pub router_endpoint: String,
+    /// 配置中是否真实出现过网关地址字段（默认值不算，供启动优先级判断）。
+    pub gateway_address_present: bool,
     pub proxy: Map<String, Value>,
     pub observability: Map<String, Value>,
     pub router_fallback: Map<String, Value>,
@@ -857,6 +866,11 @@ impl Default for AppConfig {
             model_groups: Vec::new(),
             theme: "system".to_owned(),
             launch_at_login: false,
+            host: "127.0.0.1".to_owned(),
+            port: 3460,
+            gateway: Map::new(),
+            router_endpoint: String::new(),
+            gateway_address_present: false,
             proxy: Map::new(),
             observability: Map::new(),
             router_fallback: Map::new(),
@@ -937,6 +951,34 @@ impl AppConfig {
             _ => false,
         };
 
+        // 网关数据面地址：兼容主字段 HOST/PORT + 结构化 gateway 并存。
+        let host = root
+            .get("HOST")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("127.0.0.1")
+            .to_owned();
+        let port = root
+            .get("PORT")
+            .and_then(py_int)
+            .filter(|value| (1..=65_535).contains(value))
+            .unwrap_or(3460);
+        let gateway = root
+            .get("gateway")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let router_endpoint = root
+            .get("routerEndpoint")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let gateway_address_present = root.contains_key("HOST")
+            || root.contains_key("PORT")
+            || gateway.get("host").is_some()
+            || gateway.get("port").is_some();
+
         warn_retired_config_keys(root, provider_items);
 
         Ok(Self {
@@ -953,10 +995,34 @@ impl AppConfig {
             model_groups,
             theme,
             launch_at_login,
+            host,
+            port,
+            gateway,
+            router_endpoint,
+            gateway_address_present,
             proxy,
             observability,
             router_fallback,
         })
+    }
+
+    /// 结构化 `gateway.host` 优先，缺失时回退兼容字段 `HOST`。
+    pub fn gateway_host(&self) -> &str {
+        self.gateway
+            .get("host")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&self.host)
+    }
+
+    /// 结构化 `gateway.port` 优先，缺失时回退兼容字段 `PORT`。
+    pub fn gateway_port(&self) -> u16 {
+        self.gateway
+            .get("port")
+            .and_then(py_int)
+            .filter(|value| (1..=65_535).contains(value))
+            .unwrap_or(self.port) as u16
     }
 
     /// 序列化回配置 payload(镜像 `AppConfig.to_dict(include_secrets)`,R1
@@ -1014,6 +1080,12 @@ impl AppConfig {
         root.insert("theme".to_owned(), json!(self.theme));
         // 20261102_01 P4-3:开机自启开关(此前无此键 → 开关不落盘)。
         root.insert("launchAtLogin".to_owned(), json!(self.launch_at_login));
+        if self.gateway_address_present {
+            root.insert("HOST".to_owned(), json!(self.host));
+            root.insert("PORT".to_owned(), json!(self.port));
+            root.insert("routerEndpoint".to_owned(), json!(self.router_endpoint));
+        }
+        root.insert("gateway".to_owned(), Value::Object(self.gateway.clone()));
         root.insert("proxy".to_owned(), Value::Object(self.proxy.clone()));
         root.insert(
             "observability".to_owned(),

@@ -77,6 +77,7 @@ fn is_known(m: &str) -> bool {
             // 通用能力,所有运行时都走同一条 RPC 面。
             | "getRuntimeControl"
             | "setGatewayEnabled"
+            | "applyGatewayAddress"
             | "stopService"
     )
 }
@@ -127,6 +128,16 @@ pub async fn rpc_dispatch(State(state): State<AdminState>, Json(body): Json<Valu
         // Python:handler 内未捕获异常 → FastAPI 500 纯文本。
         Err(message) => {
             tracing::error!(target: "wrouter.rpc", %method, %message, "rpc_handler_failed");
+            if method == "applyGatewayAddress" {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"detail": {
+                        "ok": false,
+                        "error": {"code": "BAD_REQUEST", "message": message, "method": method},
+                    }})),
+                )
+                    .into_response();
+            }
             plain_500()
         }
     }
@@ -144,6 +155,9 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
         // 20261102_01 P6:服务控制三件套(暂停 / 恢复 / 退出服务)。
         "getRuntimeControl" => Ok(super::service_control::svc_runtime_control(state)),
         "setGatewayEnabled" => super::service_control::svc_set_gateway_enabled(state, args),
+        "applyGatewayAddress" => {
+            super::service_control::svc_apply_gateway_address(state, args).await
+        }
         "stopService" => super::service_control::svc_stop_service(state),
         "getUsageStats" => usage::svc_usage_stats(&state.store, args).await,
         "checkProviderConnectivity" => {
@@ -335,7 +349,7 @@ pub async fn get_config(state: &AdminState) -> Value {
 /// 保存路径共用:AppConfig → 明文 payload(三态在 store 侧判定)→ save
 /// → 快照失效 → config-changed 事件(`scope` 镜像 Python 补丁:
 /// saveConfig→"config"、saveApiKeys→"api-keys")。
-async fn persist_and_reload(
+pub(super) async fn persist_and_reload(
     state: &AdminState,
     config: &AppConfig,
     scope: &str,
@@ -390,7 +404,7 @@ fn validate_persist_config(
     config: &AppConfig,
     raw: &Value,
 ) -> Result<(), String> {
-    wr_infra::config::validate_proxy_presets(&config.proxy, state.settings.gateway_port)
+    wr_infra::config::validate_proxy_presets(&config.proxy, state.control.gateway_address().port)
         .map_err(|e| e.to_string())?;
     validate_cost_raw(raw.get("cost"))?;
     for (index, record) in config.providers.iter().enumerate() {
