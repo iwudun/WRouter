@@ -124,8 +124,8 @@ export type GatewayProviderConfig = {
   modelContextWindow?: Record<string, number>;
   modelDescriptions?: Record<string, string>;
   modelDisplayNames?: Record<string, string>;
-  /** 模型输入类型(2026-09-10):子集 of ["text","image","video","pdf"];缺省
-   *  = ["text"]。仅前端消费(如 image → 列表「视觉」徽标),后端 raw dict
+  /** 模型输入类型(2026-09-10):子集 of ["text","image","video"];缺省
+   *  = ["text"]。仅前端消费(如 image → 列表模态图标),后端 raw dict
    *  原样保留未知键;等于默认值时前端直接摘键不落库。 */
   modelInputTypes?: Record<string, ProviderModelInputType[]>;
   modelMaxOutputTokens?: Record<string, number>;
@@ -184,7 +184,7 @@ export type ProviderModelPrice = {
 
 /** 模型输入类型(2026-09-10):「文本」恒选(表单里锁定),勾选「图片」即
  *  视为视觉模型。 */
-export type ProviderModelInputType = "text" | "image" | "video" | "pdf";
+export type ProviderModelInputType = "text" | "image" | "video";
 
 /** 模型输出模态；缺省 ["text"]。仅描述产物，不决定请求操作或路由。 */
 export type ProviderModelOutputType = "text" | "image" | "video" | "audio" | "vector";

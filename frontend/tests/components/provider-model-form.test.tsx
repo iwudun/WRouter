@@ -63,6 +63,12 @@ function labelWithText(text: string, parent: ParentNode = container!): HTMLLabel
   );
 }
 
+function labelsWithText(text: string): HTMLLabelElement[] {
+  return Array.from(container!.querySelectorAll("label")).filter(
+    (label) => label.textContent?.trim() === text
+  );
+}
+
 function sectionWithText(text: string): HTMLElement | undefined {
   return Array.from(container!.querySelectorAll<HTMLElement>('section:not([role="dialog"])')).find(
     (section) => section.textContent?.includes(text)
@@ -198,6 +204,26 @@ describe("ModelFormDialog", () => {
       outputTypes: ["image"],
       price: undefined
     });
+  });
+
+  it("输入类型不再提供 PDF，输入输出选项显示对应模态图标", async () => {
+    await mountDialog();
+    expect(labelWithText("PDF")).toBeUndefined();
+
+    const expectedIcons: Record<string, string> = {
+      Text: "lucide-type",
+      Image: "lucide-image",
+      Video: "lucide-video",
+      Audio: "lucide-audio-lines",
+      Vector: "lucide-waypoints"
+    };
+    for (const [label, iconClass] of Object.entries(expectedIcons)) {
+      const labels = labelsWithText(label);
+      expect(labels.length).toBeGreaterThan(0);
+      for (const option of labels) {
+        expect(option.querySelector(`svg.${iconClass}`)).toBeTruthy();
+      }
+    }
   });
 
   it("输出类型至少选一项，能力可多选并随模型保存", async () => {

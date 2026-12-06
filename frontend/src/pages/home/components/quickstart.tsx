@@ -9,10 +9,13 @@ import { cn } from "@/lib/utils";
 import {
   apiKeyExpirationStatus,
   copyTextToClipboard,
+  providerDisplayIcon,
   useAppText,
   type ApiKeyListItem,
   type GatewayProviderConfig,
 } from "../shared/index";
+import { ProviderPresetIcon } from "./providers/providers-deep-link";
+import { ProviderModelCardMetadata } from "./providers/provider-model-card-metadata";
 
 const quickstartContentClassName = "grid w-full grid-cols-1 gap-4";
 
@@ -40,6 +43,7 @@ export function QuickstartView({
 }) {
   const t = useAppText();
   const [tab, setTab] = useState<InfoTab>("endpoint");
+  const [selectedProviderName, setSelectedProviderName] = useState("");
   const [copiedId, setCopiedId] = useState("");
   const copyResetTimer = useRef<number>();
   const baseUrl = endpoint.trim().replace(/\/+$/, "");
@@ -87,6 +91,12 @@ export function QuickstartView({
     }
     return names;
   }, [providers]);
+  const providersWithModels = useMemo(
+    () => providers.filter((provider) => (provider.models?.length ?? 0) > 0),
+    [providers]
+  );
+  const selectedProvider = providersWithModels.find((provider) => provider.name === selectedProviderName)
+    ?? providersWithModels[0];
 
   async function copyValue(id: string, value: string) {
     if (!value) {
@@ -157,15 +167,9 @@ export function QuickstartView({
 
   const keysPanel = (
     <div className="grid gap-2">
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-caption font-medium text-foreground">
-          {t("Routing keys")} · {apiKeys.length}
-        </span>
-        <Button onClick={onOpenApiKeys} size="sm" type="button" variant="outline">
-          {t("Open routing keys")}
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      <span className="min-w-0 truncate text-caption font-medium text-foreground">
+        {t("Routing keys")} · {apiKeys.length}
+      </span>
       {apiKeys.length === 0 ? (
         <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-6 text-center">
           <div className="text-body text-muted-foreground">{t("No routing keys configured")}</div>
@@ -184,7 +188,7 @@ export function QuickstartView({
                   ? { label: t("Expired"), variant: "danger" as const }
                   : { label: t("Enabled"), variant: "success" as const };
               return (
-                <div className="grid min-w-0 grid-cols-[minmax(120px,1fr)_minmax(0,1.5fr)_auto] items-center gap-2 px-3 py-2" key={apiKey.key.id || apiKey.masked}>
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-2 px-3 py-2" key={apiKey.key.id || apiKey.masked}>
                   <span className="min-w-0 truncate text-body font-medium text-foreground" title={apiKey.name}>{apiKey.name}</span>
                   <div className="flex min-w-0 items-center justify-center gap-1">
                     <span className="min-w-0 truncate font-mono text-body text-foreground" title={apiKey.masked}>{apiKey.masked}</span>
@@ -194,7 +198,7 @@ export function QuickstartView({
                       onClick={() => void copyValue(`key:${apiKey.key.id || apiKey.index}`, apiKey.keyValue)}
                     />
                   </div>
-                  <Badge className="shrink-0" variant={state.variant}>{state.label}</Badge>
+                  <Badge className="shrink-0 justify-self-end" variant={state.variant}>{state.label}</Badge>
                 </div>
               );
             })}
@@ -206,28 +210,10 @@ export function QuickstartView({
 
   const modelsPanel = (
     <div className="grid gap-2">
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-caption font-medium text-foreground">
-          {t("Models")} · {modelNames.length}
-        </span>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            disabled={modelNames.length === 0}
-            onClick={() => void copyValue("all-models", modelNames.join("\n"))}
-            size="sm"
-            type="button"
-            variant="outline"
-          >
-            {copiedId === "all-models" ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            {t("Copy all")}
-          </Button>
-          <Button onClick={onOpenProviders} size="sm" type="button" variant="outline">
-            {t("Open model management")}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      </div>
-      {modelNames.length === 0 ? (
+      <span className="min-w-0 truncate text-caption font-medium text-foreground">
+        {t("Models")} · {modelNames.length}
+      </span>
+      {!selectedProvider ? (
         <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-6 text-center">
           <div className="text-body text-muted-foreground">{t("No models configured")}</div>
           <Button className="mt-2" onClick={onOpenProviders} size="sm" type="button" variant="outline">
@@ -235,18 +221,56 @@ export function QuickstartView({
           </Button>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-md border border-border/60">
-          <div className="divide-y divide-border/50">
-            {modelNames.map((fullName) => (
-              <div className="flex min-w-0 items-center gap-1 px-3 py-2" key={fullName}>
-                <span className="min-w-0 truncate font-mono text-caption text-foreground" title={fullName}>{fullName}</span>
-                <CopyIconButton
-                  copied={copiedId === `model:${fullName}`}
-                  label={t("Copy")}
-                  onClick={() => void copyValue(`model:${fullName}`, fullName)}
-                />
-              </div>
-            ))}
+        <div className="grid min-h-[220px] grid-cols-1 overflow-hidden rounded-md border border-border/60 sm:grid-cols-[240px_minmax(0,1fr)]">
+          <div aria-label={t("Providers")} className="border-b border-border/60 bg-muted/20 p-2 sm:border-r sm:border-b-0">
+            <div className="grid gap-1">
+              {providersWithModels.map((provider) => {
+                const active = provider.name === selectedProvider.name;
+                return (
+                  <button
+                    aria-pressed={active}
+                    className={cn(
+                      "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-body transition-colors",
+                      active
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    )}
+                    key={provider.id || provider.name}
+                    onClick={() => setSelectedProviderName(provider.name)}
+                    type="button"
+                  >
+                    <ProviderPresetIcon className="h-6 w-6 rounded-md" iconUrl={providerDisplayIcon(provider)} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{provider.name}</span>
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption leading-none text-muted-foreground">
+                      {provider.models.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="@container min-w-0 p-3">
+            <div className="grid grid-cols-1 gap-2 @min-[520px]:grid-cols-2">
+              {selectedProvider.models.map((model) => {
+                const fullName = `${selectedProvider.name}/${model}`;
+                return (
+                  <div
+                    className="flex min-h-[76px] flex-col justify-center gap-2 rounded-md border border-border/60 bg-background/70 px-3 py-2"
+                    key={fullName}
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-1">
+                      <span className="min-w-0 truncate text-body font-medium text-foreground" title={fullName}>{fullName}</span>
+                      <CopyIconButton
+                        copied={copiedId === `model:${fullName}`}
+                        label={t("Copy")}
+                        onClick={() => void copyValue(`model:${fullName}`, fullName)}
+                      />
+                    </div>
+                    <ProviderModelCardMetadata model={model} provider={selectedProvider} />
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

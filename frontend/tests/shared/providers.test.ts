@@ -15,6 +15,7 @@ import {
   isReservedProviderName,
   providerKeyMode,
   markClearedProviderApiKeys,
+  normalizeModelInputTypes,
   providerCredentialAccounts,
   providerNameSlug,
   providerProbeCandidates,
@@ -23,6 +24,16 @@ import {
 } from "@/pages/home/shared/providers";
 import { configuredProviderChatWires, providerDecisionScope } from "@/pages/home/shared/provider-endpoints";
 import type { GatewayProviderConfig } from "@/contracts/app";
+
+describe("模型输入类型", () => {
+  it("忽略已下线的 PDF，并保留文本与其他合法类型", () => {
+    expect(normalizeModelInputTypes(["text", "pdf", "image", "video"])).toEqual(["text", "image", "video"]);
+  });
+
+  it("仅包含已下线 PDF 时回退为默认文本", () => {
+    expect(normalizeModelInputTypes(["pdf"])).toBeUndefined();
+  });
+});
 
 describe("providerWireProtocol 与端点分组", () => {
   it("Gemini 返回独立家族，不落入 OpenAI", () => {

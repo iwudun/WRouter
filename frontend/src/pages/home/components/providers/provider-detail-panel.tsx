@@ -16,12 +16,9 @@ import {
   ProviderProxyOverride, ProviderUrlMode, ProxyPreset,
   copyTextToClipboard,
   fetchProviderModelsForProvider,
-  formatContextWindow,
   RefreshButton, createProviderAccount, nextProviderAccountLabel,
   providerApiKey, providerBaseUrl, providerCredentialAccounts, providerDisplayIcon, providerIsEnabled, providerKeyMode,
-  providerModelSupportsVision,
   providerDecisionScope,
-  providerProtocolShortLabel,
   clientFingerprintOverrideFromSelection, clientFingerprintSelectionFromOverride,
   normalizeProviderProxy, probeProxyPayload, proxyOverrideFromSelection, proxySelectionFromOverride,
   SelectControl, toProviderProtocol, translateProbeProtocolMessage, translateProbeWarning, useAppText,
@@ -42,6 +39,7 @@ import {
 } from "./provider-advanced-settings";
 import { ProviderProxyField } from "./provider-proxy-field";
 import { ProviderSpeedTestDialog } from "./provider-speedtest";
+import { ProviderModelCardMetadata } from "./provider-model-card-metadata";
 
 // F4.3: 从 providers-list.tsx 拆出 —— 右侧详情表单 + 行级 memo 的模型行 +
 // 启停状态徽标。
@@ -588,8 +586,8 @@ export function ProviderDetailPanel({
             {provider.models.length === 0 ? (
               <div className="rounded-md border border-dashed border-border bg-muted/20 px-3 py-5 text-center text-body text-muted-foreground">{t("No models configured")}</div>
             ) : (
-              <div className="overflow-hidden rounded-md border border-border/60 bg-background/60">
-                <div className="divide-y divide-border/50">
+              <div className="@container rounded-md border border-border/60 bg-muted/10 p-2">
+                <div className="grid grid-cols-1 gap-2 @min-[760px]:grid-cols-2">
                   {provider.models.map((model) => (
                     <ProviderModelRow
                       checkMode={checkMode}
@@ -681,7 +679,10 @@ export function providerModelRowEqual(
     a.provider.name === b.provider.name &&
     // 视觉徽标数据源:输入类型映射引用变化必须重绘(2026-09-10)。
     a.provider.modelInputTypes === b.provider.modelInputTypes &&
+    // 输出类型保存在 metadata 中,变化时模态转换展示必须重绘。
+    a.provider.modelMetadata === b.provider.modelMetadata &&
     a.provider.modelContextWindow === b.provider.modelContextWindow &&
+    a.provider.modelMaxOutputTokens === b.provider.modelMaxOutputTokens &&
     // 20261126_01 §7.2:价格徽标数据源(漏了改价后徽标不重渲染)。
     a.provider.modelPrices === b.provider.modelPrices &&
     a.provider.models === b.provider.models &&
@@ -708,35 +709,6 @@ type ProviderModelRowProps = {
   provider: GatewayProviderConfig;
   removeModel: (providerIndex: number, model: string) => void;
 };
-
-/** 20261126_01 §7.2:模型行价格徽标 —— 有价按录入币种显示「输入 / 输出」
- *  (tooltip 给四价与分档),无价显示弱色「未定价」。 */
-function ProviderModelPriceBadge({ model, provider }: { model: string; provider: GatewayProviderConfig }) {
-  const t = useAppText();
-  const price = provider.modelPrices?.[model];
-  if (!price || typeof price.inputPerMillion !== "number" || typeof price.outputPerMillion !== "number") {
-    return (
-      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption leading-none text-muted-foreground/70">{t("Unpriced")}</span>
-    );
-  }
-  const symbol = price.currency === "USD" ? "$" : "¥";
-  const amount = (value: number) => `${symbol}${Number(value.toFixed(2))}`;
-  const tierHint = (price.tiers ?? [])
-    .map((tier) => `>${tier.aboveTokens}: ${amount(tier.inputPerMillion ?? price.inputPerMillion)}/${amount(tier.outputPerMillion ?? price.outputPerMillion)}`)
-    .join(", ");
-  const title = [
-    `${t("Input price")} ${amount(price.inputPerMillion)}`,
-    `${t("Output price")} ${amount(price.outputPerMillion)}`,
-    price.cacheReadPerMillion !== undefined ? `${t("Cache read price")} ${amount(price.cacheReadPerMillion)}` : `${t("Cache read price")} ${t("= input price")}`,
-    price.cacheWritePerMillion !== undefined ? `${t("Cache write price")} ${amount(price.cacheWritePerMillion)}` : `${t("Cache write price")} ${t("= input price")}`,
-    tierHint || undefined
-  ].filter(Boolean).join("\n");
-  return (
-    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground" title={title}>
-      {amount(price.inputPerMillion)} / {amount(price.outputPerMillion)}
-    </span>
-  );
-}
 
 /** 20261201:模型行「可用/不可用」徽标 —— 悬停显示上次检测时间与结果。 */
 function ProviderModelCheckBadge({ record }: { record: ModelCheckRecord }) {
@@ -767,13 +739,7 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   removeModel
 }: ProviderModelRowProps) {
   const t = useAppText();
-  // 2026-09-10:直接展示可调用的全称「供应商/模型名」,名称右侧紧跟复制按钮。
   const fullName = `${provider.name}/${model}`;
-  const boundWire = provider.modelWires?.[model];
-  const boundDecisionWire = provider.decisionModelWires?.[model];
-  const inDecisionScope = providerDecisionScope(provider, model).explicit;
-  const supportsVision = providerModelSupportsVision(provider, model);
-  const contextWindow = provider.modelContextWindow?.[model];
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
@@ -789,90 +755,68 @@ export const ProviderModelRow = memo(function ProviderModelRow({
   return (
     <div
       className={cn(
-        "flex min-h-[46px] items-center gap-2 px-3 py-2",
-        checkMode && "cursor-pointer transition-colors hover:bg-accent/40"
+        "flex min-h-[76px] flex-col justify-center gap-2 rounded-md border border-border/60 bg-background/70 px-3 py-2 transition-colors",
+        checkMode && "cursor-pointer hover:border-primary/40 hover:bg-accent/40",
+        checkMode && checked && "border-primary/60 bg-primary/5"
       )}
       onClick={checkMode ? onToggleCheck : undefined}
     >
-      {checkMode ? (
-        <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
-          <Checkbox checked={checked} onCheckedChange={onToggleCheck} />
-        </span>
-      ) : null}
-      <div className="flex min-w-0 flex-1 items-center gap-1">
-        <span className="min-w-0 truncate font-mono text-body" title={fullName}>
-          {fullName}
-        </span>
-        {!checkMode ? (
-          <Button
-            aria-label={copied ? t("Copied") : `${t("Copy model name")} ${fullName}`}
-            className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
-            onClick={copyFullName}
-            size="iconSm"
-            title={copied ? t("Copied") : t("Copy model name")}
-            type="button"
-            variant="ghost"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-          </Button>
+      <div className="flex min-w-0 items-center gap-1.5">
+        {checkMode ? (
+          <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
+            <Checkbox checked={checked} onCheckedChange={onToggleCheck} />
+          </span>
         ) : null}
-        {checkRecord ? <ProviderModelCheckBadge record={checkRecord} /> : null}
-      </div>
-      {supportsVision ? (
-        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-caption font-medium leading-none text-primary">{t("Vision")}</span>
-      ) : null}
-      {contextWindow ? (
-        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-caption font-medium leading-none text-muted-foreground">{formatContextWindow(contextWindow)}</span>
-      ) : null}
-      {!checkMode && boundWire ? (
-        <Badge
-          className="shrink-0 px-1.5 py-0"
-          title={t("Protocol binding")}
-          variant="outline"
-        >
-          {t(providerProtocolShortLabel(boundWire))}
-        </Badge>
-      ) : null}
-      {!checkMode && (boundDecisionWire || inDecisionScope) ? (
-        <Badge
-          className="shrink-0 px-1.5 py-0"
-          title={boundDecisionWire ? t("Decision protocol binding") : t("Included in a decision endpoint model scope")}
-          variant={boundDecisionWire ? "outline" : "secondary"}
-        >
-          {boundDecisionWire ? t(providerProtocolShortLabel(boundDecisionWire)) : t("Decision")}
-        </Badge>
-      ) : null}
-      {/* 20261126_01 §7.2:价格徽标(按录入币种显示输入/输出;未定价弱色)。 */}
-      <ProviderModelPriceBadge model={model} provider={provider} />
-      {!checkMode ? (
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            aria-label={`${t("Edit model")} ${fullName}`}
-            className="h-7 w-7 p-0"
-            onClick={() => onEditModel(provider, index, model)}
-            size="iconSm"
-            title={t("Edit model")}
-            type="button"
-            variant="ghost"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            aria-label={`${t("Remove")} ${fullName}`}
-            className="h-7 w-7 p-0 hover:bg-destructive/20 hover:text-destructive"
-            onClick={() => {
-              removeModel(index, model);
-              notify(`${t("Removed")} ${fullName}`);
-            }}
-            size="iconSm"
-            title={t("Remove model")}
-            type="button"
-            variant="ghost"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <span className="min-w-0 truncate text-body font-medium text-foreground" title={fullName}>
+            {fullName}
+          </span>
+          {!checkMode ? (
+            <Button
+              aria-label={copied ? t("Copied") : `${t("Copy model name")} ${fullName}`}
+              className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+              onClick={copyFullName}
+              size="iconSm"
+              title={copied ? t("Copied") : t("Copy model name")}
+              type="button"
+              variant="ghost"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            </Button>
+          ) : null}
+          {checkRecord ? <ProviderModelCheckBadge record={checkRecord} /> : null}
         </div>
-      ) : null}
+        {!checkMode ? (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+              aria-label={`${t("Edit model")} ${fullName}`}
+              className="h-7 w-7 p-0"
+              onClick={() => onEditModel(provider, index, model)}
+              size="iconSm"
+              title={t("Edit model")}
+              type="button"
+              variant="ghost"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              aria-label={`${t("Remove")} ${fullName}`}
+              className="h-7 w-7 p-0 hover:bg-destructive/20 hover:text-destructive"
+              onClick={() => {
+                removeModel(index, model);
+                notify(`${t("Removed")} ${fullName}`);
+              }}
+              size="iconSm"
+              title={t("Remove model")}
+              type="button"
+              variant="ghost"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      <ProviderModelCardMetadata model={model} provider={provider} showRouting={!checkMode} />
     </div>
   );
 }, providerModelRowEqual);

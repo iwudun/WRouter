@@ -321,7 +321,7 @@ export function modelContextWindowForModels(
 // 配置里只保留与默认不同的模型,避免每个模型都落一条噪声。
 export const DEFAULT_MODEL_INPUT_TYPES: ProviderModelInputType[] = ["text"];
 
-const MODEL_INPUT_TYPE_VALUES: readonly ProviderModelInputType[] = ["text", "image", "video", "pdf"];
+const MODEL_INPUT_TYPE_VALUES: readonly ProviderModelInputType[] = ["text", "image", "video"];
 
 // 归一:「文本」恒选(去重保序补回 text),与默认完全一致时返回 undefined
 // (调用方据此摘键,配置里只留与默认不同的模型)。
@@ -355,10 +355,6 @@ export function providerModelInputTypes(provider: GatewayProviderConfig, model: 
     return DEFAULT_MODEL_INPUT_TYPES;
   }
   return normalizeModelInputTypes(types) ?? DEFAULT_MODEL_INPUT_TYPES;
-}
-
-export function providerModelSupportsVision(provider: GatewayProviderConfig, model: string): boolean {
-  return providerModelInputTypes(provider, model).includes("image");
 }
 
 export const DEFAULT_MODEL_OUTPUT_TYPES: ProviderModelOutputType[] = ["text"];

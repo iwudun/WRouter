@@ -599,7 +599,6 @@ export const copyEn: AppCopy = {
     "Text": "Text",
     "Image": "Image",
     "Video": "Video",
-    "PDF": "PDF",
     "Vision": "Vision",
     "Default proxy configuration": "Default proxy configuration",
     "Use custom proxy": "Use custom proxy",

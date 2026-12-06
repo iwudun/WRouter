@@ -979,7 +979,6 @@ export const copyZh: AppCopy = {
     "Text": "文本",
     "Image": "图片",
     "Video": "视频",
-    "PDF": "PDF",
     "Vision": "视觉",
     "Choose a configured gateway model for image understanding.": "选择已配置的网关模型作为图片理解模型。",
     "Web search configuration": "Web Search 配置",

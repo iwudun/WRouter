@@ -15,6 +15,7 @@ import type {
   ProviderModelPrice,
 } from "@/contracts/app";
 import { cn } from "@/lib/utils";
+import { ModelModalityIcon, MODEL_MODALITY_META } from "./model-modality";
 import {
   Field,
   FieldLabelHint,
@@ -427,21 +428,18 @@ export function ModelFormDialog({
           </Field>
           <Field labelClassName="text-body font-semibold text-foreground" label={t("Input types")}>
             <div className="flex flex-wrap gap-2">
-              <InputTypeChip checked disabled label={t("Text")} locked />
+              <InputTypeChip checked disabled icon={<ModelModalityIcon className="h-3.5 w-3.5" type="text" />} label={t("Text")} locked />
               <InputTypeChip
                 checked={inputTypes.includes("image")}
+                icon={<ModelModalityIcon className="h-3.5 w-3.5" type="image" />}
                 label={t("Image")}
                 onCheckedChange={(checked) => toggleInputType("image", checked)}
               />
               <InputTypeChip
                 checked={inputTypes.includes("video")}
+                icon={<ModelModalityIcon className="h-3.5 w-3.5" type="video" />}
                 label={t("Video")}
                 onCheckedChange={(checked) => toggleInputType("video", checked)}
-              />
-              <InputTypeChip
-                checked={inputTypes.includes("pdf")}
-                label={t("PDF")}
-                onCheckedChange={(checked) => toggleInputType("pdf", checked)}
               />
             </div>
           </Field>
@@ -454,8 +452,9 @@ export function ModelFormDialog({
               {(["text", "image", "video", "audio", "vector"] as const).map((type) => (
                 <InputTypeChip
                   checked={outputTypes.includes(type)}
+                  icon={<ModelModalityIcon className="h-3.5 w-3.5" type={type} />}
                   key={type}
-                  label={t(type === "text" ? "Text" : type === "image" ? "Image" : type === "video" ? "Video" : type === "audio" ? "Audio" : "Vector")}
+                  label={t(MODEL_MODALITY_META[type].labelKey)}
                   onCheckedChange={(checked) => toggleOutputType(type, checked)}
                 />
               ))}
@@ -733,12 +732,14 @@ function PriceCurrencyChip({
 function InputTypeChip({
   checked,
   disabled,
+  icon,
   label,
   locked,
   onCheckedChange
 }: {
   checked: boolean;
   disabled?: boolean;
+  icon?: ReactNode;
   label: string;
   locked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
@@ -755,6 +756,7 @@ function InputTypeChip({
         disabled={disabled}
         onCheckedChange={onCheckedChange}
       />
+      {icon}
       <span>{label}</span>
       {locked ? <Lock aria-hidden="true" className="h-3 w-3 text-muted-foreground" /> : null}
     </label>
