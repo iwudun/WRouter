@@ -20,10 +20,9 @@ import {
 
 
 // 2026-09-10:「设置」从独立弹窗改为主内容区常规视图(与其它页同一导航)。
-// 2026-11-01:「模型指纹」从设置分区升级为主导航独立视图。
 // 20261101_02 T3:「路由规则」视图下线(规则域删除,全局 savings 迁设置页)。
 // 20261101_03:「快速开始」接入指引页 —— 应用默认第一页。
-export type ViewId = "quickstart" | "usage-stats" | "api-keys" | "call-logs" | "call-log-detail" | "providers" | "model-fingerprints" | "settings";
+export type ViewId = "quickstart" | "usage-stats" | "api-keys" | "call-logs" | "call-log-detail" | "providers" | "settings";
 export type NavigationId = ViewId;
 export type ProviderPricingTarget = {
   providerId?: string;

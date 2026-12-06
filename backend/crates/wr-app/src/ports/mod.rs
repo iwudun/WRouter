@@ -17,7 +17,6 @@
 pub mod breaker_health_store;
 pub mod config_store;
 pub mod error;
-pub mod fingerprint_store;
 pub mod gateway_store;
 pub mod idempotency_store;
 pub mod request_log_store;
@@ -29,7 +28,6 @@ pub use breaker_health_store::{
 };
 pub use config_store::ConfigStore;
 pub use error::PortError;
-pub use fingerprint_store::{FingerprintStore, KIND_ANCHOR, KIND_GLOBAL};
 pub use gateway_store::GatewayStore;
 pub use idempotency_store::{IdempotencyRow, IdempotencyStore};
 pub use request_log_store::{

@@ -37,8 +37,6 @@ const UsageStatsView = lazy(() => import("./dashboard").then((m) => ({ default: 
 const ApiKeysView = lazy(() => import("./api-keys").then((m) => ({ default: m.ApiKeysView })));
 const CallLogsView = lazy(() => import("./call-logs").then((m) => ({ default: m.CallLogsView })));
 const CallLogDetailView = lazy(() => import("./call-log-detail").then((m) => ({ default: m.CallLogDetailView })));
-// 2026-11-01:模型指纹从设置分区升级为独立视图。
-const ModelFingerprintsView = lazy(() => import("./model-fingerprints").then((m) => ({ default: m.ModelFingerprintsView })));
 const ProvidersView = lazy(() => import("./providers").then((m) => ({ default: m.ProvidersView })));
 // 2026-09-10:设置视图化 —— 与其它视图同池懒加载。
 const SettingsView = lazy(() => import("./settings").then((m) => ({ default: m.SettingsView })));
@@ -47,7 +45,6 @@ type MainViewProps = {
   apiKeys: ComponentProps<typeof ApiKeysView>;
   callLogDetail: ComponentProps<typeof CallLogDetailView>;
   callLogs: ComponentProps<typeof CallLogsView>;
-  modelFingerprints: ComponentProps<typeof ModelFingerprintsView>;
   providers: ComponentProps<typeof ProvidersView>;
   quickstart: ComponentProps<typeof QuickstartView>;
   settings: ComponentProps<typeof SettingsView>;
@@ -506,7 +503,6 @@ function MainViewSwitch({
     { id: "api-keys", node: <ApiKeysView {...viewProps.apiKeys} /> },
     { id: "call-logs", node: <CallLogsView {...viewProps.callLogs} /> },
     { id: "call-log-detail", node: <CallLogDetailView {...viewProps.callLogDetail} /> },
-    { id: "model-fingerprints", node: <ModelFingerprintsView {...viewProps.modelFingerprints} /> },
     { id: "providers", node: <ProvidersView {...viewProps.providers} /> },
     { id: "settings", node: <SettingsView {...viewProps.settings} /> }
   ];

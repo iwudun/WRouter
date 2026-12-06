@@ -160,7 +160,7 @@ function normalizeExternalHttpUrl(value: string): string {
 /**
  * 业务方法(桌面 / Web 共用同一套 RPC 逻辑)。
  *
- * 集合与后端 `managementRpc` 一致(28 项)——
+ * 集合为后端 `managementRpc` 的浏览器业务子集——
  * `exportData` / `getUpdateStatus` 虽在后端 `managementRpc` 里,但它们同时
  * 是**桌面方法**(由壳层提供),故不在此列。
  */
@@ -190,13 +190,6 @@ const businessBridge: Partial<WrApi> = {
   probeProviderCandidates: (request) => rpc("probeProviderCandidates", [request]) as ReturnType<WrApi["probeProviderCandidates"]>,
   // 20261017_01:添加模型弹窗「获取模型」；headers/clientFingerprint 随请求透传。
   fetchProviderModels: (request) => rpc("fetchProviderModels", [request]) as ReturnType<WrApi["fetchProviderModels"]>,
-  // 20261030_01:模型指纹检测与指纹库管理。
-  detectModelFingerprint: (request) => rpc("detectModelFingerprint", [request]) as ReturnType<WrApi["detectModelFingerprint"]>,
-  listModelFingerprints: (request) => rpc("listModelFingerprints", [request]) as ReturnType<WrApi["listModelFingerprints"]>,
-  enrollModelFingerprint: (request) => rpc("enrollModelFingerprint", [request]) as ReturnType<WrApi["enrollModelFingerprint"]>,
-  deleteModelFingerprint: (request) => rpc("deleteModelFingerprint", [request]) as ReturnType<WrApi["deleteModelFingerprint"]>,
-  exportModelFingerprints: (request) => rpc("exportModelFingerprints", [request]) as ReturnType<WrApi["exportModelFingerprints"]>,
-  importModelFingerprint: (request) => rpc("importModelFingerprint", [request]) as ReturnType<WrApi["importModelFingerprint"]>,
   saveApiKeys: (apiKeys) => rpc("saveApiKeys", [apiKeys]) as ReturnType<WrApi["saveApiKeys"]>,
   saveConfig: (config, options) => rpc("saveConfig", [config, options]) as ReturnType<WrApi["saveConfig"]>,
   testApiEndpoints: (request) => rpc("testApiEndpoints", [request]) as ReturnType<WrApi["testApiEndpoints"]>,

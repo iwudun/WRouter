@@ -1,6 +1,6 @@
 //! 管理面生命周期回归(2026-11-04)。
 //!
-//! 回归现象:页面(调用日志 / 模型指纹 / 用量统计……)全部报
+//! 回归现象:页面(调用日志 / 用量统计……)全部报
 //! 「WRouter web API failed with HTTP 502」,且没有任何数据。
 //!
 //! 根因(20261103 的 395280b 引入):「管理面排空上限」的 `timeout` 被**套在
@@ -167,8 +167,8 @@ fn management_face_stays_online_past_the_drain_timeout() {
         );
     }
 
-    // 不只是健康端点:业务 RPC 也必须能通(调用日志 / 模型指纹走的就是它)。
-    for method in ["getRuntimeControl", "getCallLogs", "listModelFingerprints"] {
+    // 不只是健康端点:业务 RPC 也必须能通(调用日志走的就是它)。
+    for method in ["getRuntimeControl", "getCallLogs"] {
         let response = rpc_call(web_port, TOKEN, method, "[]")
             .unwrap_or_else(|| panic!("管理面 RPC {method} 不可达(port={web_port})"));
         assert!(

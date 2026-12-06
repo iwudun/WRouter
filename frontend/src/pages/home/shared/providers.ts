@@ -871,9 +871,8 @@ export function providerMatchesQuery(provider: GatewayProviderConfig, query: str
 }
 
 export function viewUsesInternalScroll(view: ViewId): boolean {
-  // 2026-11-01:「模型指纹」独立视图工具行裸排 + 库内容内部滚动,与其它视图同款。
   // 20261101_03:「快速开始」页自管滚动。
-  return view === "api-keys" || view === "call-log-detail" || view === "model-fingerprints" || view === "providers" || view === "settings" || view === "quickstart";
+  return view === "api-keys" || view === "call-log-detail" || view === "providers" || view === "settings" || view === "quickstart";
 }
 
 export function uniqueProviderName(providers: GatewayProviderConfig[], baseName = "provider"): string {

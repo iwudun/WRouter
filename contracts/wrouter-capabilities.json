@@ -17,11 +17,7 @@
     "checkProviderConnectivity",
     "detectProviderEndpoints",
     "clearCredentialCooldown",
-    "deleteModelFingerprint",
-    "detectModelFingerprint",
-    "enrollModelFingerprint",
     "exportData",
-    "exportModelFingerprints",
     "fetchProviderModels",
     "getApiKeyLastUsed",
     "getApiKeyQuotaUsage",
@@ -36,8 +32,6 @@
     "getRuntimeControl",
     "getUpdateStatus",
     "getUsageStats",
-    "importModelFingerprint",
-    "listModelFingerprints",
     "probeProviderCandidates",
     "saveApiKeys",
     "saveConfig",
@@ -92,24 +86,6 @@
       "kind": "ready"
     },
     "fetchProviderModels": {
-      "kind": "ready"
-    },
-    "detectModelFingerprint": {
-      "kind": "ready"
-    },
-    "listModelFingerprints": {
-      "kind": "ready"
-    },
-    "enrollModelFingerprint": {
-      "kind": "ready"
-    },
-    "deleteModelFingerprint": {
-      "kind": "ready"
-    },
-    "exportModelFingerprints": {
-      "kind": "ready"
-    },
-    "importModelFingerprint": {
       "kind": "ready"
     },
     "updateCheck": {

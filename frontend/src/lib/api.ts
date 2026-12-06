@@ -25,18 +25,6 @@ import type {
   GatewayProviderModelsFetchResult,
   ClearCredentialCooldownRequest,
   ClearCredentialCooldownResult,
-  FingerprintDeleteRequest,
-  FingerprintDeleteResponse,
-  FingerprintDetectRequest,
-  FingerprintDetectResponse,
-  FingerprintEnrollRequest,
-  FingerprintEnrollResponse,
-  FingerprintExportRequest,
-  FingerprintExportResponse,
-  FingerprintImportRequest,
-  FingerprintImportResponse,
-  FingerprintListRequest,
-  FingerprintListResponse,
   ProviderCredentialStats,
   ProviderCredentialStatsRequest,
   ProviderAccountSnapshot,
@@ -111,20 +99,6 @@ export const api = {
   // 20260906_01 B5:用给定预设(含未保存的编辑值)探测固定目标。
   testProxyPreset: (request: ProxyPresetTestRequest) =>
     call<ProxyPresetTestResult>("testProxyPreset", request),
-
-  // 20261030_01:模型指纹检测与指纹库管理(6 个管理 RPC)。
-  detectModelFingerprint: (request: FingerprintDetectRequest) =>
-    call<FingerprintDetectResponse>("detectModelFingerprint", request),
-  listModelFingerprints: (request: FingerprintListRequest) =>
-    call<FingerprintListResponse>("listModelFingerprints", request),
-  enrollModelFingerprint: (request: FingerprintEnrollRequest) =>
-    call<FingerprintEnrollResponse>("enrollModelFingerprint", request),
-  deleteModelFingerprint: (request: FingerprintDeleteRequest) =>
-    call<FingerprintDeleteResponse>("deleteModelFingerprint", request),
-  exportModelFingerprints: (request: FingerprintExportRequest) =>
-    call<FingerprintExportResponse>("exportModelFingerprints", request),
-  importModelFingerprint: (request: FingerprintImportRequest) =>
-    call<FingerprintImportResponse>("importModelFingerprint", request),
 
   getCallLogs: (filter?: CallLogListFilter) => call<CallLogPage>("getCallLogs", filter),
   getRequestLogDetail: (request: RequestLogDetailRequest) =>

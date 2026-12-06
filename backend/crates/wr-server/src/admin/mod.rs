@@ -16,11 +16,6 @@ mod account_snapshot;
 pub mod config;
 pub mod connectivity_probe;
 pub mod credential_stats;
-// 2026-11-01:模型指纹按职责拆三文件 —— 主模块(四个库 RPC) + 探针执行 +
-// 导入导出(此前 1700 行单文件混四职责)。
-pub mod model_fingerprint;
-pub mod model_fingerprint_probe;
-pub mod model_fingerprint_transfer;
 pub mod service_control;
 pub mod speedtest;
 pub mod static_assets;

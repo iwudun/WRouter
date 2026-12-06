@@ -14,5 +14,3 @@ export * from "./providers";
 export * from "./config";
 export * from "./logs";
 export * from "./runtime";
-// 20261030_01 阶段二:模型指纹检测与指纹库管理(方案 §3.1 新契约文件)。
-export * from "./fingerprint";

@@ -1,5 +1,5 @@
 import {
-  BarChart3, Fingerprint, KeyRound, Layers3, Rocket, ScrollText, type LucideIcon
+  BarChart3, KeyRound, Layers3, Rocket, ScrollText, type LucideIcon
 } from "lucide-react";
 import type {
   CallLogStatusFilter,
@@ -61,7 +61,7 @@ export const routerFallbackModeOptions: Array<{ label: string; value: RouterFall
 // 20261101_03:侧栏分章(小标题分隔)。「设置」不在章内 ——
 // 入口在侧栏左下角设置区,点按后设置分区菜单覆盖首页菜单。NavigationId
 // 仍含 "settings"(copy.navigation Record 与 openSettingsView 深链需要)。
-// 章节:开始(接入指引)/概览(用量)/接入(上游供应商+下游密钥)/观测(日志+指纹)。
+// 章节:开始(接入指引)/概览(用量)/接入(上游供应商+下游密钥)/观测(日志)。
 export const navigationGroups: Array<{ items: Array<{ icon: LucideIcon; id: NavigationId }>; label: string }> = [
   {
     items: [{ icon: Rocket, id: "quickstart" }],
@@ -80,9 +80,7 @@ export const navigationGroups: Array<{ items: Array<{ icon: LucideIcon; id: Navi
   },
   {
     items: [
-      { icon: ScrollText, id: "call-logs" },
-      // 2026-11-01:模型指纹从设置分区升级为独立视图。
-      { icon: Fingerprint, id: "model-fingerprints" }
+      { icon: ScrollText, id: "call-logs" }
     ],
     label: "Observability"
   }

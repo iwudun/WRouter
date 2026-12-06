@@ -63,15 +63,6 @@ fn is_known(m: &str) -> bool {
             | "getProviderCredentialStats"
             | "clearCredentialCooldown"
             | "testProxyPreset"
-            // 方案 20261030_01:模型指纹检测与指纹库管理。
-            | "detectModelFingerprint"
-            | "listModelFingerprints"
-            | "enrollModelFingerprint"
-            | "deleteModelFingerprint"
-            // 方案 §3.7「导入/导出」区块:§3.8 的 RPC 表未分配这两个方法,
-            // 补齐后前端才能真正落地导入导出。
-            | "exportModelFingerprints"
-            | "importModelFingerprint"
             // 20261102_01 P6:服务控制(暂停 / 恢复 / 退出服务)——
             // 通用能力,所有运行时都走同一条 RPC 面。
             | "getRuntimeControl"
@@ -241,27 +232,6 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
         }
         "clearCredentialCooldown" => {
             super::credential_stats::svc_clear_credential_cooldown(state, args).await
-        }
-        // 节省度量(方案 20260905_03 S8;Rust 新增,无 Python 镜像)。
-        // 方案 20261030_01:模型指纹检测与指纹库管理(4 个管理 RPC + 导入导出 2 个;
-        // 导入导出实现在 model_fingerprint_transfer,探针执行在 model_fingerprint_probe)。
-        "detectModelFingerprint" => {
-            super::model_fingerprint::detect_model_fingerprint(state, args).await
-        }
-        "listModelFingerprints" => {
-            super::model_fingerprint::list_model_fingerprints(state, args).await
-        }
-        "enrollModelFingerprint" => {
-            super::model_fingerprint::enroll_model_fingerprint(state, args).await
-        }
-        "deleteModelFingerprint" => {
-            super::model_fingerprint::delete_model_fingerprint(state, args).await
-        }
-        "exportModelFingerprints" => {
-            super::model_fingerprint_transfer::export_model_fingerprints(state, args).await
-        }
-        "importModelFingerprint" => {
-            super::model_fingerprint_transfer::import_model_fingerprints(state, args).await
         }
         other => Err(format!(
             "method '{other}' reached dispatch but is not wired"

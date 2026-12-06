@@ -24,18 +24,6 @@ import type {
   GatewayProviderModelsFetchResult,
   ClearCredentialCooldownRequest,
   ClearCredentialCooldownResult,
-  FingerprintDeleteRequest,
-  FingerprintDeleteResponse,
-  FingerprintDetectRequest,
-  FingerprintDetectResponse,
-  FingerprintEnrollRequest,
-  FingerprintEnrollResponse,
-  FingerprintExportRequest,
-  FingerprintExportResponse,
-  FingerprintImportRequest,
-  FingerprintImportResponse,
-  FingerprintListRequest,
-  FingerprintListResponse,
   ProviderCredentialStats,
   ProviderCredentialStatsRequest,
   GatewayStatus,
@@ -111,18 +99,6 @@ declare global {
       /** 20261017_01:添加模型弹窗「获取模型」——按协议拉上游模型列表；
        *  20261202:携带 headers/clientFingerprint，Gemini query key 与转发一致。 */
       fetchProviderModels: (request: GatewayProviderModelsFetchRequest) => Promise<GatewayProviderModelsFetchResult | undefined>;
-      /** 20261030_01:模型指纹检测 —— 对指定供应商的模型发起指纹检测。 */
-      detectModelFingerprint: (request: FingerprintDetectRequest) => Promise<FingerprintDetectResponse>;
-      /** 20261030_01:列出用户自建库条目。 */
-      listModelFingerprints: (request: FingerprintListRequest) => Promise<FingerprintListResponse>;
-      /** 20261030_01:采集并入库(新增指纹)。 */
-      enrollModelFingerprint: (request: FingerprintEnrollRequest) => Promise<FingerprintEnrollResponse>;
-      /** 20261030_01:删除用户自建条目(内置库只读)。 */
-      deleteModelFingerprint: (request: FingerprintDeleteRequest) => Promise<FingerprintDeleteResponse>;
-      /** 20261030_01:导出用户自建库。 */
-      exportModelFingerprints: (request: FingerprintExportRequest) => Promise<FingerprintExportResponse>;
-      /** 20261030_01:导入指纹库文件。 */
-      importModelFingerprint: (request: FingerprintImportRequest) => Promise<FingerprintImportResponse>;
       saveApiKeys: (apiKeys: ApiKeyConfig[]) => Promise<AppConfig>;
       saveConfig: (config: AppConfig, options?: AppSaveConfigOptions) => Promise<AppConfig>;
       setAppLanguage?: (language: "en" | "zh") => Promise<void>;

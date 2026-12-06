@@ -89,11 +89,6 @@ Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` /
 - **Usage & cost** — daily buckets, decode/output throughput reported separately, savings against a configurable baseline, activity heatmap.
 - **Per-model health** — success rate and latency per provider/model, so a degrading channel shows up before you notice it in your editor.
 
-### MODEL FINGERPRINT (OPTIONAL)
-
-- Probe a provider with a fixed random-number challenge and compare the response distribution against a library you build yourself.
-- Useful when you buy a cheap channel claiming to serve a specific model; skip it if you only use official endpoints.
-
 ### SECURITY & DATA
 
 - **Loopback only** — the gateway binds `127.0.0.1`.

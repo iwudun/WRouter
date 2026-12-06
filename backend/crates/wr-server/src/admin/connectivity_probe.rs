@@ -388,8 +388,6 @@ fn probe_body(client_protocol: &str, model: &str) -> Value {
 }
 
 /// 输出文本抽取(`_response_output_text`;三种响应形态)。
-///
-/// 20261030_01 R12:指纹探针复用同一抽取逻辑(三种响应形态一致)。
 pub(crate) fn response_output_text(client_protocol: &str, data: &Value) -> String {
     let Some(map) = data.as_object() else {
         return String::new();

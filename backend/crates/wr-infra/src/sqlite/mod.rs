@@ -23,7 +23,6 @@
 pub mod breaker_health_store;
 pub mod config_store;
 pub mod engine;
-pub mod fingerprint_store;
 pub mod idempotency_store;
 pub mod request_log_store;
 pub mod schema;

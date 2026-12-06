@@ -22,8 +22,6 @@ uuid = { workspace = true }
 # R5.3 探针/账号快照引擎的直连 HTTP(独立于网关 upstream 客户端池)。
 reqwest = { workspace = true }
 regex = { workspace = true }
-# 内置模型指纹参考库的 gzip 解压与摘要校验(方案 20261030_01 R9)。
-
 serde = { workspace = true }
 
 [dev-dependencies]

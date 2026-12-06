@@ -70,13 +70,6 @@ pub const SCHEMA_STATEMENTS: &[&str] = &[
     // 20261108_01 §13:旧表由 `upgrade_usage_derived` 从原始行重建。
     USAGE_ROLLUP_HIST_DDL,
     USAGE_ROLLUP_HIST_INDEX_DDL,
-    // 20261030_01 R11:用户自建模型指纹库(L2 全局候选库 / L3 供应商锚点)。
-    // 样本单独成表 —— 重拟合需要
-    // 原始样本(方案 §3.5 的全量重拟合语义)。
-    "CREATE TABLE IF NOT EXISTS model_fingerprint (id TEXT PRIMARY KEY, kind TEXT NOT NULL, provider_id TEXT, model_name TEXT NOT NULL, family TEXT, label TEXT NOT NULL DEFAULT '', probe_suite TEXT NOT NULL, sample_count INTEGER NOT NULL DEFAULT 0, probe_seed TEXT, probe_env TEXT, cv_accuracy REAL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
-    "CREATE TABLE IF NOT EXISTS model_fingerprint_samples (entry_id TEXT NOT NULL, ordinal INTEGER NOT NULL, challenge_id TEXT NOT NULL, condition_id TEXT NOT NULL, expected_count INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT '', PRIMARY KEY (entry_id, ordinal))",
-    "CREATE INDEX IF NOT EXISTS idx_model_fingerprint_kind ON model_fingerprint(kind)",
-    "CREATE INDEX IF NOT EXISTS idx_model_fingerprint_provider ON model_fingerprint(provider_id)",
 ];
 
 /// 全部表名(R4.2 兼容性测试与 R4.12 dump 工具用它核对表集合)。
@@ -86,8 +79,6 @@ pub const TABLES: &[&str] = &[
     "circuit_breaker_state",
     "idempotency_entries",
     "metadata",
-    "model_fingerprint",
-    "model_fingerprint_samples",
     "provider_accounts",
     "provider_health",
     "request_log_attempts",
@@ -234,9 +225,72 @@ mod tests {
         rows.map(|row| row.unwrap()).collect()
     }
 
+    fn object_names(connection: &Connection) -> Vec<String> {
+        let mut statement = connection
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type IN ('table', 'index') ORDER BY name",
+            )
+            .unwrap();
+        let rows = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap();
+        rows.map(|row| row.unwrap()).collect()
+    }
+
+    #[test]
+    fn bootstrap_omits_retired_model_fingerprint_objects() {
+        let connection = Connection::open_in_memory().unwrap();
+        bootstrap(&connection, r#"{"version": 2}"#).unwrap();
+        let names = object_names(&connection);
+        for retired in [
+            "model_fingerprint",
+            "model_fingerprint_samples",
+            "idx_model_fingerprint_kind",
+            "idx_model_fingerprint_provider",
+        ] {
+            assert!(
+                !names.iter().any(|name| name == retired),
+                "new database must not create retired object {retired}"
+            );
+        }
+    }
+
+    #[test]
+    fn bootstrap_preserves_legacy_model_fingerprint_data() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE model_fingerprint (id TEXT PRIMARY KEY, model_name TEXT NOT NULL);
+                 CREATE TABLE model_fingerprint_samples (entry_id TEXT NOT NULL, text TEXT NOT NULL);
+                 CREATE INDEX idx_model_fingerprint_kind ON model_fingerprint(model_name);
+                 INSERT INTO model_fingerprint VALUES ('legacy', 'example-model');
+                 INSERT INTO model_fingerprint_samples VALUES ('legacy', 'legacy-sample');",
+            )
+            .unwrap();
+
+        bootstrap(&connection, r#"{"version": 2}"#).unwrap();
+
+        let sample: String = connection
+            .query_row(
+                "SELECT text FROM model_fingerprint_samples WHERE entry_id='legacy'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(sample, "legacy-sample");
+        let names = object_names(&connection);
+        assert!(names.iter().any(|name| name == "model_fingerprint"));
+        assert!(names.iter().any(|name| name == "model_fingerprint_samples"));
+        assert!(
+            names
+                .iter()
+                .any(|name| name == "idx_model_fingerprint_kind")
+        );
+    }
+
     /// R4.2:C5 零迁移——真实旧库夹具(`testdata/golden/sqlite-snapshot/
     /// schema.sql`)建出来的库,Rust bootstrap 必须原样接受(全部
-    /// IF NOT EXISTS,不加列、不改表),且表集合与快照一致。
+    /// IF NOT EXISTS,不加列、不改表),且当前必需表都存在。
     #[test]
     fn bootstrap_accepts_legacy_snapshot_db_verbatim() {
         let connection = open_temp("legacy");

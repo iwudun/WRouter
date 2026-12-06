@@ -48,12 +48,6 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # ---- 正则(协议路径表 / Claude Desktop 模型名解码,纯函数) ----
 regex = "1"
 
-# ---- 内置模型指纹参考库解压(方案 20261030_01 R9) ----
-# 只在 wr-server 的资产加载器一处使用(内置库是编译期打包的 gzip 资产)。
-# 版本已在 Cargo.lock 锁定为 1.1.10 且 registry 缓存中存在 → 离线可解,
-# 不需要联网拉取;wr-domain 纯度守护不涉及本依赖(域层不碰资产)。
-flate2 = "1.1.10"
-
 # ---- SHA-256(R3 provider_runtime_id 派生,镜像 Python hashlib;纯计算,不违反 domain 纯度守护) ----
 sha2 = "0.10"
 
