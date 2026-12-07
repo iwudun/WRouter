@@ -28,6 +28,7 @@ function makeRow(provider: GatewayProviderConfig, patch: Record<string, unknown>
     modelCount: 1,
     provider,
     proxyLabel: "跟随全局默认",
+    reorderValue: provider.id || provider.name,
     selected: false,
     showDragHandle: true,
     onDragStart: () => {},
@@ -43,10 +44,15 @@ describe("providerListRowEqual(侧栏行 memo)", () => {
     expect(providerListRowEqual(row, { ...row, onSelect: () => {} })).toBe(true);
   });
 
-  it("不同引用但展示面(名称/图标/启停)等价时命中 memo", () => {
+  it("不同引用但展示面与 reorderValue 等价时命中 memo", () => {
     const row = makeRow(makeProvider());
     const refetched = { ...row, provider: makeProvider() };
     expect(providerListRowEqual(row, refetched)).toBe(true);
+  });
+
+  it("reorderValue 变化时重渲染，避免 Motion 排序身份失配", () => {
+    const row = makeRow(makeProvider());
+    expect(providerListRowEqual(row, { ...row, reorderValue: "other-provider" })).toBe(false);
   });
 
   it("名称、启停或选中态变化时重渲染", () => {

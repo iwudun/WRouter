@@ -32,6 +32,9 @@ export function providerListRowEqual(
   if (a.showDragHandle !== b.showDragHandle) {
     return false;
   }
+  if (a.reorderValue !== b.reorderValue) {
+    return false;
+  }
   // 20260906_01:代理摘要变了也要重绘(否则徽标停留在旧出口)。
   if (a.proxyLabel !== b.proxyLabel || a.proxyOverride !== b.proxyOverride) {
     return false;
@@ -60,6 +63,8 @@ export type ProviderListRowProps = {
   /** 行内代理小图标的解析形态(2026-09-13:显式覆盖用其自身,跟随全局默认
    *  解析默认策略,恒有图标)。 */
   proxyOverride?: "direct" | "preset";
+  /** Motion Reorder 的稳定身份;配置克隆后仍须与 Group.values 一致。 */
+  reorderValue: string;
   selected: boolean;
   /** 搜索过滤时隐藏手柄(过滤子集与全量 values 的重排映射有歧义)。 */
   showDragHandle: boolean;
@@ -96,6 +101,7 @@ export const ProviderListRow = memo(function ProviderListRow({
   provider,
   proxyLabel,
   proxyOverride,
+  reorderValue,
   selected,
   showDragHandle,
   onDragStart,
@@ -107,7 +113,7 @@ export const ProviderListRow = memo(function ProviderListRow({
   return (
     <Reorder.Item
       as="div"
-      value={provider}
+      value={reorderValue}
       className={cn(
         "flex w-full items-center gap-0.5 rounded-md transition-colors",
         selected ? "bg-accent/60 text-accent-foreground" : "hover:bg-muted/60",
@@ -170,6 +176,7 @@ export const ProviderListRow = memo(function ProviderListRow({
 export type ModelGroupListRowProps = {
   dragging: boolean;
   group: ModelGroupConfig;
+  reorderValue: string;
   selected: boolean;
   /** 搜索过滤时隐藏手柄(过滤子集与全量 values 的重排映射有歧义)。 */
   showDragHandle: boolean;
@@ -180,12 +187,13 @@ export type ModelGroupListRowProps = {
 
 function modelGroupRowEqual(a: ModelGroupListRowProps, b: ModelGroupListRowProps): boolean {
   return a.selected === b.selected && a.dragging === b.dragging
-    && a.showDragHandle === b.showDragHandle && a.group === b.group;
+    && a.showDragHandle === b.showDragHandle && a.reorderValue === b.reorderValue && a.group === b.group;
 }
 
 export const ModelGroupListRow = memo(function ModelGroupListRow({
   dragging,
   group,
+  reorderValue,
   selected,
   showDragHandle,
   onDragStart,
@@ -211,7 +219,7 @@ export const ModelGroupListRow = memo(function ModelGroupListRow({
   return (
     <Reorder.Item
       as="div"
-      value={group}
+      value={reorderValue}
       className={cn(
         "flex w-full items-center gap-0.5 rounded-md transition-colors",
         selected ? "bg-accent/60 text-accent-foreground" : "hover:bg-muted/60",

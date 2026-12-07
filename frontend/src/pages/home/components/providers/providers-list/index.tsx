@@ -33,6 +33,18 @@ export type { ModelGroupDraftView } from "./rows";
 
 type ProvidersTab = "providers" | "groups";
 
+// Reorder 以 value 的严格相等匹配条目;配置保存会克隆对象,因此排序身份
+// 必须使用稳定 key,不能沿用 provider/group 引用。
+const providerReorderKey = (provider: GatewayProviderConfig) => provider.id || provider.name;
+
+function reorderItemsByKey<T>(items: T[], keys: string[], keyOf: (item: T) => string): T[] {
+  const byKey = new Map(items.map((item) => [keyOf(item), item]));
+  return keys.flatMap((key) => {
+    const item = byKey.get(key);
+    return item === undefined ? [] : [item];
+  });
+}
+
 export function ProvidersView({
   addModel, addModels, addModelGroup, addProvider, checkProviderConnectivity, notify,
   providers, providerCreatedIndex, setProviderCreatedIndex,
@@ -150,6 +162,8 @@ export function ProvidersView({
   const providerItems = useMemo(() => providers.map(({ provider }) => provider), [providers]);
   const providerList = providerOrder ?? providerItems;
   const groupList = groupOrder ?? modelGroups;
+  const providerReorderValues = useMemo(() => providerList.map(providerReorderKey), [providerList]);
+  const groupReorderValues = useMemo(() => groupList.map((group) => group.id), [groupList]);
   // 拖拽期间行仍按原始 index 高亮/选中(视觉重排不改 index,避免选中态跳动)。
   const providerIndexById = useMemo(() => {
     const map = new Map<GatewayProviderConfig, number>();
@@ -470,8 +484,8 @@ export function ProvidersView({
                     axis="y"
                     as="div"
                     className="space-y-0.5"
-                    onReorder={setProviderOrder}
-                    values={providerList}
+                    onReorder={(keys) => setProviderOrder(reorderItemsByKey(providerItems, keys, providerReorderKey))}
+                    values={providerReorderValues}
                   >
                     {visibleProviders.map(({ provider, index }) => {
                       // 生效覆盖:预设已被删时归一为 undefined(= 跟随全局默认),
@@ -493,6 +507,7 @@ export function ProvidersView({
                               : `${summary} · ${globalProxySummary(proxyUpstream, proxyPresets, t)}`
                           }
                           proxyOverride={resolvedProxyIconMode(override, proxyUpstream, proxyPresets)}
+                          reorderValue={providerReorderKey(provider)}
                           selected={selectedProvider === index}
                           showDragHandle={!queryActive}
                           onDragStart={() => setDraggingProvider(provider)}
@@ -527,14 +542,15 @@ export function ProvidersView({
                   axis="y"
                   as="div"
                   className="space-y-0.5"
-                  onReorder={setGroupOrder}
-                  values={groupList}
+                  onReorder={(keys) => setGroupOrder(reorderItemsByKey(modelGroups, keys, (group) => group.id))}
+                  values={groupReorderValues}
                 >
                   {visibleGroups.map((group) => (
                     <ModelGroupListRow
                       dragging={draggingGroup === group}
                       group={group}
                       key={group.id}
+                      reorderValue={group.id}
                       selected={modelGroupDraft.editId === group.id}
                       showDragHandle={!queryActive}
                       onDragStart={() => setDraggingGroup(group)}

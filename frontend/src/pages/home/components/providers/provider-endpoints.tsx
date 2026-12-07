@@ -746,7 +746,7 @@ export function ProviderEndpointsSection({
     if (providerEndpointDescriptor(wire).kind === "decision") {
       setModelScopeTarget({
         wire,
-        models: [],
+        models: undefined,
         requireSelection: true,
         onSave: commit,
         onClose: cancelEdit

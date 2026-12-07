@@ -336,7 +336,7 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(setProviderEndpointModels).toHaveBeenCalledWith(0, "openai_decisions", ["m2"]);
   });
 
-  it("直接填写新决策端点，选择模型后才写入", async () => {
+  it("直接填写新决策端点，默认全部模型且无需选择即可写入", async () => {
     mockWindowWr();
     await mountSection(makeProvider());
     await act(async () => fireEvent.click(tab("decision")));
@@ -347,12 +347,31 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
 
     expect(document.body.textContent).toContain("Model scope - OpenAI Decisions");
-    expect(findButtonByText("Save", document.body).disabled).toBe(true);
-    await act(async () => fireEvent.click(checkboxFor("m1")));
+    expect(checkboxFor("All models").checked).toBe(true);
+    expect(findButtonByText("Save", document.body).disabled).toBe(false);
     await act(async () => fireEvent.click(findButtonByText("Save", document.body)));
-    expect(setProviderEndpoints).toHaveBeenCalledWith(0, expect.objectContaining({
-      openai_decisions: expect.objectContaining({ models: ["m1"], urlMode: "base" })
-    }));
+    expect(setProviderEndpoints).toHaveBeenCalledWith(0, {
+      openai_decisions: { api_base_url: "https://example.test/decisions", urlMode: "base" }
+    });
+    expect(setProviderEndpoints.mock.calls[0]![1].openai_decisions).not.toHaveProperty("models");
+  });
+
+  it("供应商尚未添加模型时也能直接保存不限范围的决策端点", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({ models: [] }));
+    await act(async () => fireEvent.click(tab("decision")));
+    const row = endpointRow("OpenAI Decisions (/decisions)");
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Endpoint address"]')!));
+    const input = row.querySelector<HTMLInputElement>('input[aria-label="Endpoint address"]')!;
+    await act(async () => fireEvent.change(input, { target: { value: "https://example.test/decisions" } }));
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+
+    expect(document.body.textContent).toContain("No models configured");
+    expect(findButtonByText("Save", document.body).disabled).toBe(false);
+    await act(async () => fireEvent.click(findButtonByText("Save", document.body)));
+    expect(setProviderEndpoints).toHaveBeenCalledWith(0, {
+      openai_decisions: { api_base_url: "https://example.test/decisions", urlMode: "base" }
+    });
   });
 
   it("聊天端点菜单统一，默认端点禁用不可用操作，提升白名单端点前二次确认", async () => {
