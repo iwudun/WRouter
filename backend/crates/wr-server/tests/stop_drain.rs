@@ -14,9 +14,10 @@
 //! 因此这里用「结果通道 + `recv_timeout`」而不是直接 `join()` ——
 //! 回归时测试会**失败并给出超时信息**,而不是把整个测试进程挂死。
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::net::TcpStream;
-use std::sync::mpsc;
+use std::net::{TcpListener, TcpStream};
+use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use wr_server::settings::Settings;
@@ -25,12 +26,20 @@ use wr_server::settings::Settings;
 /// 取值要大于后端的排空上限(管理面 8s + 网关面 20s),但远小于测试超时。
 const EXIT_BUDGET: Duration = Duration::from_secs(45);
 
-/// 借一个空闲端口(绑定 0 → 读回端口 → 释放)。
+// 绑定端口 0 后释放存在竞态:并行测试可能拿到同一个临时端口。
+// 测试进程内已分配的端口不再回收,确保后续服务启动时不会自相冲突。
+static USED_PORTS: LazyLock<Mutex<HashSet<u16>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// 借一个本测试进程未使用过的空闲端口(绑定 0 → 读回端口 → 释放)。
 fn free_port() -> u16 {
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    port
+    loop {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        if USED_PORTS.lock().unwrap().insert(port) {
+            return port;
+        }
+    }
 }
 
 fn test_settings(tag: &str) -> (Settings, u16, u16) {
