@@ -136,7 +136,7 @@ export function providerWireProtocol(protocol: GatewayProviderProtocol): "anthro
   if (protocol === "anthropic_messages") {
     return "anthropic";
   }
-  if (protocol === "gemini_generate_content") {
+  if (protocol === "gemini_generate_content" || protocol === "gemini_interactions") {
     return "gemini";
   }
   return protocol === "openai_responses" ? "openai_responses" : "openai";
@@ -656,7 +656,7 @@ export async function fetchProviderModelsForProvider(provider: GatewayProviderCo
     headers: provider.headers,
     protocol,
     proxy: probeProxyPayload(provider.proxy),
-    urlMode: protocol === "gemini_generate_content" ? undefined : provider.urlMode === "full" ? "full" : undefined
+    urlMode: providerEndpointDescriptor(protocol).supportsFullUrl && provider.urlMode === "full" ? "full" : undefined
   });
 }
 

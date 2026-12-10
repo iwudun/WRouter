@@ -76,6 +76,10 @@ pub const SENSITIVE_FIELDS: &[&str] = &[
     "openai-api-key",
     "x-codex-access-token",
     "x-codex-refresh-token",
+    "continuation_token",
+    "previous_interaction_id",
+    "webhook_config",
+    "secret",
     "cookie",
     "set-cookie",
 ];

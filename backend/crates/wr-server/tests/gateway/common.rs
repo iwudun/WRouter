@@ -2,7 +2,12 @@
 
 use super::*;
 
-pub(super) fn seed_config(data_dir: &std::path::Path, providers: Value, api_keys: Value, model_groups: Value) {
+pub(super) fn seed_config(
+    data_dir: &std::path::Path,
+    providers: Value,
+    api_keys: Value,
+    model_groups: Value,
+) {
     let payload = json!({
         "version": 2,
         "Providers": providers,
@@ -275,7 +280,11 @@ pub(super) fn ok_sse() -> &'static str {
 }
 
 /// 发一条流式 chat 请求,返回 (HTTP 状态, SSE 正文)。
-pub(super) async fn send_stream(app: axum::Router, model: &str, api_key: &str) -> (StatusCode, String) {
+pub(super) async fn send_stream(
+    app: axum::Router,
+    model: &str,
+    api_key: &str,
+) -> (StatusCode, String) {
     let request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
@@ -296,9 +305,17 @@ pub(super) async fn send_stream_body(
     app: axum::Router,
     body: Value,
 ) -> (StatusCode, axum::http::HeaderMap, String) {
+    send_stream_body_path(app, "/v1/chat/completions", body).await
+}
+
+pub(super) async fn send_stream_body_path(
+    app: axum::Router,
+    path: &str,
+    body: Value,
+) -> (StatusCode, axum::http::HeaderMap, String) {
     let request = Request::builder()
         .method("POST")
-        .uri("/v1/chat/completions")
+        .uri(path)
         .header("content-type", "application/json")
         .header(INTERNAL_AUTH.0, INTERNAL_AUTH.1)
         .body(Body::from(body.to_string()))

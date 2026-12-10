@@ -163,6 +163,8 @@ class Case:
     expected_response_contains: list[str] = field(default_factory=list)
     expected_upstream_paths: list[str] | None = None
     expected_upstream_headers: list[dict[str, str]] = field(default_factory=list)
+    # 独立于 golden 的请求体契约(采集前逐请求断言,防止录下错误转换)。
+    expected_upstream_bodies: list[dict | None] | None = None
     forbidden_upstream_headers: tuple[str, ...] = ()
     extra_volatile_keys: list[str] = field(default_factory=list)
 
@@ -317,6 +319,156 @@ def _case_openai_stream(name: str, fixture: str, description: str) -> Case:
         providers=_one_provider(name),
         upstream_sse=_sse_lines(fixture),
     )
+
+
+def _native_interaction_request(**extra: object) -> dict:
+    body = {
+        "model": "m-golden",
+        "input": "Say hi",
+        "stream": False,
+        "store": True,
+    }
+    body.update(extra)
+    return body
+
+
+def _interactions_sse(name: str, stream: str, *, opaque: bool = False) -> list[str]:
+    fixture = _load_fixture(name)[stream]
+    lines: list[str] = []
+    for event_id in fixture["order"]:
+        event = fixture["events"][event_id]
+        lines.append(f"event: {event['event_type']}")
+        lines.append("data: " + json.dumps(event, ensure_ascii=False, separators=(",", ":")))
+        if opaque and event_id == fixture["order"][-2]:
+            unknown = fixture["unknown_opaque_event"]
+            lines.append(f"event: {unknown['event_type']}")
+            lines.append("data: " + json.dumps(unknown, ensure_ascii=False, separators=(",", ":")))
+    return lines
+
+
+def _interactions_provider(case_id: str, *, main_suffix: str = "") -> ProviderCfg:
+    return ProviderCfg(
+        id=f"prov-{case_id}",
+        base_url=_mock_base(case_id, main_suffix),
+        protocol="gemini",
+        wire="gemini_interactions",
+    )
+
+
+def _interactions_conversion_case(
+    case_id: str,
+    client_protocol: str,
+    fixture_name: str,
+    fixture_id: str,
+    *,
+    stream: bool,
+) -> Case:
+    fixture_case = next(c for c in _load_fixture(fixture_name)["cases"] if c["id"] == fixture_id)
+    request = dict(fixture_case["source_request"])
+    request["model"] = "m-golden"
+    request["stream"] = stream
+    expected = dict(fixture_case["expected_interactions_request"])
+    expected["model"] = "m-golden"
+    expected["stream"] = stream
+    upstream = dict(fixture_case["upstream_interaction"])
+    # 官方 requires_action 终态原样回放：requires_action + function_call
+    # 是工具调用终态，转换后 Chat 侧 finish_reason=tool_calls、Responses
+    # 侧 response.completed + function_call item，不做 status 改写。
+    if stream:
+        # Official tool-stream payloads exercise ordered tool deltas/terminal status.
+        events = _interactions_sse("gemini_interactions_native_stream.json", "tool_stream")
+        return Case(
+            id=case_id,
+            description=f"{client_protocol} → Interactions SSE: text/tool deltas and terminal status.",
+            client_protocol=client_protocol,
+            request=request,
+            providers=[_interactions_provider(case_id)],
+            upstream_routes=[MockRoute(path=f"/{case_id}/interactions", response=MockResponse(sse=events))],
+            expected_status=200,
+            expected_response_contains=(
+                ["get_weather", "response.completed"]
+                if client_protocol == "openai_responses"
+                else ["get_weather", '"finish_reason": "tool_calls"']
+            ),
+            expected_upstream_paths=[f"/{case_id}/interactions"],
+            expected_upstream_bodies=[expected],
+        )
+    return Case(
+        id=case_id,
+        description=f"{client_protocol} → Interactions JSON: ordered text/tool output and usage.",
+        client_protocol=client_protocol,
+        request=request,
+        providers=[_interactions_provider(case_id)],
+        upstream_json=upstream,
+        expected_status=200,
+        expected_response_contains=(["function_call", "get_weather"] if client_protocol == "openai_responses" else ["get_weather", "tool_calls"]),
+        expected_upstream_paths=[f"/{case_id}/interactions"],
+        expected_upstream_bodies=[expected],
+    )
+
+
+def _interactions_negative_cases() -> list[Case]:
+    """参数化负例:每个独立语义只录一个 case,不为 client/wire 组合复制。"""
+    cases = [
+        Case(
+            id="gemini-interactions-background-rejected",
+            description="Native Interactions background=true is rejected before contacting upstream.",
+            client_protocol="gemini_interactions",
+            request=_native_interaction_request(background=True),
+            providers=[_interactions_provider("gemini-interactions-background-rejected")],
+            expected_status=400,
+            expected_response_contains=["background"],
+            expected_upstream_paths=[],
+        ),
+        Case(
+            id="gemini-interactions-json-stream-mismatch",
+            description="A JSON Interaction cannot satisfy stream=true: representation mismatch fails with 502.",
+            client_protocol="gemini_interactions",
+            request=_native_interaction_request(stream=True),
+            providers=[_interactions_provider("gemini-interactions-json-stream-mismatch")],
+            upstream_json=_load_fixture("gemini_interactions_native_json.json")["interaction"],
+            expected_status=502,
+            expected_upstream_paths=["/gemini-interactions-json-stream-mismatch/interactions"],
+            expected_upstream_bodies=[_native_interaction_request(stream=True)],
+        ),
+        Case(
+            id="gemini-interactions-stream-json-mismatch",
+            description="An SSE Interaction cannot satisfy stream=false: representation mismatch fails with 502.",
+            client_protocol="gemini_interactions",
+            request=_native_interaction_request(),
+            providers=[_interactions_provider("gemini-interactions-stream-json-mismatch")],
+            upstream_sse=_interactions_sse("gemini_interactions_native_stream.json", "single_hop"),
+            expected_status=502,
+            expected_upstream_paths=["/gemini-interactions-stream-json-mismatch/interactions"],
+            expected_upstream_bodies=[_native_interaction_request()],
+        ),
+        Case(
+            id="gemini-interactions-invalid-argument",
+            description="Native Google INVALID_ARGUMENT HTTP error remains a raw Google RPC error.",
+            client_protocol="gemini_interactions",
+            request=_native_interaction_request(input=""),
+            providers=[_interactions_provider("gemini-interactions-invalid-argument")],
+            upstream_status=400,
+            upstream_json=next(e["body"] for e in _load_fixture("gemini_errors.json")["http_errors"] if e["id"] == "invalid_argument"),
+            expected_status=400,
+            expected_response_contains=["INVALID_ARGUMENT", "fieldViolations"],
+            expected_upstream_paths=["/gemini-interactions-invalid-argument/interactions"],
+            expected_upstream_bodies=[_native_interaction_request(input="")],
+        ),
+        Case(
+            id="gemini-interactions-stream-error",
+            description="Native Interactions in-stream error event is relayed as an official error event, not success.",
+            client_protocol="gemini_interactions",
+            request=_native_interaction_request(stream=True),
+            providers=[_interactions_provider("gemini-interactions-stream-error")],
+            upstream_sse=_interactions_sse("gemini_interactions_native_stream.json", "error_stream"),
+            expected_status=200,
+            expected_response_contains=['"error"', "The upstream stream failed after creation."],
+            expected_upstream_paths=["/gemini-interactions-stream-error/interactions"],
+            expected_upstream_bodies=[_native_interaction_request(stream=True)],
+        ),
+    ]
+    return cases
 
 
 # ---------------------------------------------------------------------------
@@ -516,24 +668,97 @@ ALL_CASES: list[Case] = [
         providers=[ProviderCfg(id="prov-gemini-native-stream", base_url=_mock_base("gemini-native-stream"), protocol="gemini")],
         upstream_sse=_sse_lines("gemini_stream_generate_content.json"),
     ),
-    # --- gemini interactions (R0 inventory gap: protocol face uncovered;
-    #     captured at R3 per 内部盘点记录 r0-inventory §1.1 note) ---
+    # --- Google Interactions: native JSON/SSE, config routing, OpenAI conversions ---
     Case(
         id="gemini-interactions-basic",
-        description="Gemini Interactions client → gemini provider (R3-added coverage for the gemini.interactions protocol face).",
+        description="Native Interactions JSON: /interactions passthrough changes only the model value; native steps/usage/opaque fields survive (old object/output envelope was invalid and replaced).",
         client_protocol="gemini_interactions",
-        request={"model": "m-golden", "input": "Say hi"},
-        providers=[ProviderCfg(id="prov-gemini-interactions-basic", base_url=_mock_base("gemini-interactions-basic"), protocol="gemini")],
-        upstream_json={
-            "id": "int-up-1",
-            "status": "completed",
-            "steps": [
-                {"type": "message", "text": "hello from interaction"},
-                {"type": "function_call", "id": "call-1", "name": "lookup", "arguments": {"q": "hi"}},
-            ],
-            "usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 3, "totalTokenCount": 5},
-        },
+        request=_native_interaction_request(input=[{"type": "user_input", "content": [{"type": "text", "text": "Say hello in Chinese."}]}]),
+        providers=[_interactions_provider("gemini-interactions-basic")],
+        upstream_json=_load_fixture("gemini_interactions_native_json.json")["interaction"],
+        expected_status=200,
+        expected_response_contains=["model_output", "future_server_field"],
+        expected_upstream_paths=["/gemini-interactions-basic/interactions"],
+        expected_upstream_bodies=[_native_interaction_request(input=[{"type": "user_input", "content": [{"type": "text", "text": "Say hello in Chinese."}]}])],
+        note="Replaced the 2026-11-05 sample after manual review: it incorrectly used Gemini contents/parts upstream and object=response/output downstream.",
     ),
+    Case(
+        id="gemini-interactions-native-sse",
+        description="Native Interactions SSE: official text/thought stream plus an unknown opaque event are relayed without rebuilding.",
+        client_protocol="gemini_interactions",
+        request=_native_interaction_request(stream=True),
+        providers=[_interactions_provider("gemini-interactions-native-sse")],
+        upstream_sse=_interactions_sse("gemini_interactions_native_stream.json", "single_hop", opaque=True),
+        expected_status=200,
+        expected_response_contains=["future.opaque", "model_output", "completed"],
+        expected_upstream_paths=["/gemini-interactions-native-sse/interactions"],
+        expected_upstream_bodies=[_native_interaction_request(stream=True)],
+    ),
+    Case(
+        id="gemini-interactions-attached-endpoint",
+        description="Native Interactions client selects an attached gemini_interactions endpoint over the main Gemini endpoint.",
+        client_protocol="gemini_interactions",
+        request=_native_interaction_request(),
+        providers=[
+            ProviderCfg(
+                id="prov-gemini-interactions-attached-endpoint",
+                base_url=_mock_base("gemini-interactions-attached-endpoint", "-main"),
+                protocol="gemini",
+                wire="gemini_generate_content",
+                endpoints={"gemini_interactions": {
+                    "api_base_url": _mock_base("gemini-interactions-attached-endpoint", "-interactions"),
+                    "urlMode": "base",
+                    "models": ["m-golden"],
+                }},
+            )
+        ],
+        upstream_routes=[
+            MockRoute(path="/gemini-interactions-attached-endpoint-main/interactions", response=MockResponse(status=503, json={"error": {"message": "wrong endpoint"}})),
+            MockRoute(path="/gemini-interactions-attached-endpoint-interactions/interactions", response=MockResponse(json=_load_fixture("gemini_interactions_native_json.json")["interaction"])),
+        ],
+        expected_status=200,
+        expected_response_contains=["model_output"],
+        expected_upstream_paths=["/gemini-interactions-attached-endpoint-interactions/interactions"],
+        expected_upstream_bodies=[_native_interaction_request()],
+    ),
+    Case(
+        id="openai-chat-bound-interactions-endpoint",
+        description="OpenAI Chat client + modelWires selects the attached Interactions endpoint and converts the request/response.",
+        client_protocol="openai",
+        request={"model": "m-golden", "messages": [{"role": "user", "content": "hi"}]},
+        providers=[
+            ProviderCfg(
+                id="prov-openai-chat-bound-interactions-endpoint",
+                base_url=_mock_base("openai-chat-bound-interactions-endpoint", "-main"),
+                protocol="gemini",
+                wire="gemini_generate_content",
+                endpoints={"gemini_interactions": {
+                    "api_base_url": _mock_base("openai-chat-bound-interactions-endpoint", "-interactions"),
+                    "urlMode": "base",
+                    "models": ["m-golden"],
+                }},
+                model_wires={"m-golden": "gemini_interactions"},
+            )
+        ],
+        upstream_routes=[
+            MockRoute(path="/openai-chat-bound-interactions-endpoint-main/interactions", response=MockResponse(status=503, json={"error": {"message": "wrong endpoint"}})),
+            MockRoute(path="/openai-chat-bound-interactions-endpoint-interactions/interactions", response=MockResponse(json=_load_fixture("openai_chat_to_interactions.json")["cases"][1]["upstream_interaction"])),
+        ],
+        expected_status=200,
+        expected_response_contains=["Shanghai", "chat.completion"],
+        expected_upstream_paths=["/openai-chat-bound-interactions-endpoint-interactions/interactions"],
+        expected_upstream_bodies=[{
+            "model": "m-golden",
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": "hi"}]}],
+            "store": False,
+            "stream": False,
+        }],
+    ),
+    _interactions_conversion_case("openai-chat-interactions-json", "openai", "openai_chat_to_interactions.json", "chat_interleaved", stream=False),
+    _interactions_conversion_case("openai-chat-interactions-sse", "openai", "openai_chat_to_interactions.json", "chat_tools", stream=True),
+    _interactions_conversion_case("openai-responses-interactions-json", "openai_responses", "openai_responses_to_interactions.json", "responses_interleaved", stream=False),
+    _interactions_conversion_case("openai-responses-interactions-sse", "openai_responses", "openai_responses_to_interactions.json", "responses_tools", stream=True),
+    *_interactions_negative_cases(),
     Case(
         id="decisions-anthropic-main-openai-auth",
         description="Decision endpoint on an Anthropic-main provider still uses OpenAI Bearer authentication.",
@@ -730,7 +955,19 @@ SPEC_REFS: dict[str, str] = {
     "gemini-client-attached-gemini-endpoint": "20261202_01 §6.2/§13.2 · Gemini 客户端 → 附加 Gemini 端点",
     "openai-client-bound-gemini-endpoint": "20261202_01 §6.2/§13.2 · modelWires 绑定 Gemini 跨协议请求",
     "gemini-native-stream": "20261012_01 §1.4 流式 relay · gemini × gemini",
-    "gemini-interactions-basic": "20261012_01 §1.2 请求侧 · gemini_interactions × gemini",
+    "gemini-interactions-basic": "20261209_01 P0/P2 · gemini_interactions × gemini_interactions JSON",
+    "gemini-interactions-native-sse": "20261209_01 P0/P2 · gemini_interactions × gemini_interactions SSE",
+    "gemini-interactions-attached-endpoint": "20261209_01 P3 · 附加 Interactions 端点选择",
+    "openai-chat-bound-interactions-endpoint": "20261209_01 P3 · modelWires 绑定 Interactions",
+    "openai-chat-interactions-json": "20261209_01 P4 · openai × gemini_interactions JSON",
+    "openai-chat-interactions-sse": "20261209_01 P4 · openai × gemini_interactions SSE",
+    "openai-responses-interactions-json": "20261209_01 P4 · openai_responses × gemini_interactions JSON",
+    "openai-responses-interactions-sse": "20261209_01 P4 · openai_responses × gemini_interactions SSE",
+    "gemini-interactions-background-rejected": "20261209_01 P1/P4b · background 拒绝",
+    "gemini-interactions-json-stream-mismatch": "20261209_01 P4b · JSON/stream 表示不匹配",
+    "gemini-interactions-stream-json-mismatch": "20261209_01 P4b · SSE/non-stream 表示不匹配",
+    "gemini-interactions-invalid-argument": "20261209_01 P4b · Google HTTP 错误",
+    "gemini-interactions-stream-error": "20261209_01 P4b · Google 流内错误",
     "decisions-anthropic-main-openai-auth": "20261202_01 D17/§7.1/§13.2 · 非 OpenAI 主协议的决策 OpenAI 认证",
     # --- reasoning / thinking ---
     "thinking-openai-to-anthropic": "20261012_01 §3.2 reasoning / thinking · openai → anthropic thinking 映射",

@@ -1,0 +1,78 @@
+{
+  "_contract": {
+    "sdk": "@google/genai",
+    "version": "3.8.0",
+    "source_repository": "https://github.com/googleapis/js-genai",
+    "source_tag": "v3.8.0",
+    "source_commit": "8d0d9a2f29f1e8aff310adc769bfee5a67d57444"
+  },
+  "description": "Google-style HTTP error envelopes plus the official Interactions in-stream error event. HTTP error bodies are raw-error fixtures, not Interaction resources.",
+  "http_errors": [
+    {
+      "id": "invalid_argument",
+      "http_status": 400,
+      "content_type": "application/json",
+      "body": {
+        "error": {
+          "code": 400,
+          "message": "Request contains an invalid argument.",
+          "status": "INVALID_ARGUMENT",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.BadRequest",
+              "fieldViolations": [
+                {
+                  "field": "input",
+                  "description": "Input must not be empty."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "resource_exhausted",
+      "http_status": 429,
+      "content_type": "application/json",
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "Quota exceeded for this project.",
+          "status": "RESOURCE_EXHAUSTED",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "reason": "RATE_LIMIT_EXCEEDED",
+              "domain": "generativelanguage.googleapis.com"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "internal",
+      "http_status": 500,
+      "content_type": "application/json",
+      "body": {
+        "error": {
+          "code": 500,
+          "message": "Internal service error.",
+          "status": "INTERNAL"
+        }
+      }
+    }
+  ],
+  "stream_error": {
+    "http_status": 200,
+    "content_type": "text/event-stream",
+    "event": {
+      "event_id": "stream_error_001",
+      "event_type": "error",
+      "error": {
+        "code": "UNAVAILABLE",
+        "message": "The stream became unavailable."
+      }
+    }
+  }
+}

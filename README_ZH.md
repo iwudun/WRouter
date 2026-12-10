@@ -18,7 +18,7 @@
 
 WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropic、Gemini 三种协议，按请求路由、在供应商之间自动切换，并把真实发生的事记下来。
 
-- **一个端点，三种协议** —— `/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/embeddings`、`/v1beta/models/{action}`。
+- **一个端点，三种协议家族** —— `/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/embeddings`、`/v1beta/models/{action}`，以及 `/v1/interactions`、`/v1beta/interactions` 的 Google Interactions。
 - **看得见的路由** —— 模型分组、优先级与粘性选择、自动故障切换，每次决策都写进调用日志。
 - **供应商管理** —— 界面里增删、探测、切换；API Key 存在 SQLite，接口只返回脱敏值。
 - **算得清的用量** —— Token 总量、解码/输出速度、逐模型健康度、相对基线的成本节省。
@@ -79,7 +79,9 @@ systemctl --user enable --now wrouter
 ### 路由与供应商
 
 - **模型分组** —— 一个模型名后面挂多家供应商，支持优先级、粘性选择，遇 5xx、超时或空流自动切换。
-- **协议转换** —— OpenAI ⇄ Anthropic ⇄ Gemini，覆盖流式、工具调用与思考块。
+- **协议转换** —— OpenAI Chat/Responses、Anthropic 与 Gemini GenerateContent 在已开放的组合间互转，覆盖流式、工具调用与思考块。
+- **Google Interactions** —— 原生 JSON + SSE Relay 只 Patch `model`，响应体与完整 SSE frame 原字节返回；OpenAI Chat/Responses → Interactions 支持 JSON + SSE 转换。Interactions → OpenAI（P5）与 Anthropic/Gemini → Interactions（P6）尚未实施。
+- **Interactions 安全默认** —— 只接受显式 `供应商/模型`；禁聚合、`background:true`、自动重试、跨供应商 fallback 与幂等重放。原生流在终态后继续排空完整尾随 frame，直到 EOF 或 500ms；EOF 残片记 `stream_incomplete`。
 - **连通性探测** —— 五重判定，区分「密钥失效」「端点被拦」「模型不存在」。
 - **客户端指纹预设** —— 可选的头与请求体形态，让按客户端身份设卡的渠道放行。
 

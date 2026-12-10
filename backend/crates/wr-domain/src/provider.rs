@@ -344,12 +344,13 @@ pub fn provider_api_key(raw: &Map<String, Value>) -> Option<String> {
     raw_alias_str(raw, &["api_key"])
 }
 
-/// 附加端点线格式（键值域；四种聊天可选路，决策两条仅附加）。
+/// 附加端点线格式（键值域；五种聊天可选路，决策两条仅附加）。
 pub mod endpoint_wire {
     pub const OPENAI_CHAT: &str = "openai_chat_completions";
     pub const OPENAI_RESPONSES: &str = "openai_responses";
     pub const ANTHROPIC_MESSAGES: &str = "anthropic_messages";
     pub const GEMINI_GENERATE_CONTENT: &str = "gemini_generate_content";
+    pub const GEMINI_INTERACTIONS: &str = "gemini_interactions";
     pub const OPENAI_DECISIONS: &str = "openai_decisions";
     pub const SYSTEMONE: &str = "systemone";
 
@@ -360,6 +361,7 @@ pub mod endpoint_wire {
                 | OPENAI_RESPONSES
                 | ANTHROPIC_MESSAGES
                 | GEMINI_GENERATE_CONTENT
+                | GEMINI_INTERACTIONS
                 | OPENAI_DECISIONS
                 | SYSTEMONE
         )
@@ -369,7 +371,11 @@ pub mod endpoint_wire {
     pub fn is_chat_wire(value: &str) -> bool {
         matches!(
             value,
-            OPENAI_CHAT | OPENAI_RESPONSES | ANTHROPIC_MESSAGES | GEMINI_GENERATE_CONTENT
+            OPENAI_CHAT
+                | OPENAI_RESPONSES
+                | ANTHROPIC_MESSAGES
+                | GEMINI_GENERATE_CONTENT
+                | GEMINI_INTERACTIONS
         )
     }
 
@@ -377,6 +383,36 @@ pub mod endpoint_wire {
     pub fn is_decision_wire(value: &str) -> bool {
         matches!(value, OPENAI_DECISIONS | SYSTEMONE)
     }
+}
+
+/// Interactions Full URL 的唯一领域校验：保存、检测与运行时共用。
+/// 路径必须精确以 `/interactions` 结尾；query 允许，fragment 禁止。
+pub fn validate_interactions_full_url(value: &str) -> Result<(), String> {
+    let value = value.trim();
+    if value.contains('#') {
+        return Err("gemini_interactions full URL must not contain a fragment".to_owned());
+    }
+    if value.chars().any(char::is_whitespace) {
+        return Err("gemini_interactions full URL must not contain whitespace".to_owned());
+    }
+    let Some(scheme_end) = value.find("://") else {
+        return Err("gemini_interactions full URL must start with http:// or https://".to_owned());
+    };
+    let scheme = &value[..scheme_end];
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return Err("gemini_interactions full URL must start with http:// or https://".to_owned());
+    }
+    let rest = &value[scheme_end + 3..];
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    if authority_end == 0 {
+        return Err("gemini_interactions full URL must include a host".to_owned());
+    }
+    let path_and_query = &rest[authority_end..];
+    let path = path_and_query.split('?').next().unwrap_or_default();
+    if !path.ends_with("/interactions") {
+        return Err("gemini_interactions full URL path must end with /interactions".to_owned());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -483,7 +519,7 @@ fn canonical_wire_for(protocol: ProviderProtocol, style: Option<&str>) -> &'stat
         ProviderProtocol::Anthropic => endpoint_wire::ANTHROPIC_MESSAGES,
         ProviderProtocol::Gemini => match style {
             Some("gemini_stream_generate_content") => "gemini_stream_generate_content",
-            Some("gemini_interactions") => "gemini_interactions",
+            Some("gemini_interactions") => endpoint_wire::GEMINI_INTERACTIONS,
             _ => endpoint_wire::GEMINI_GENERATE_CONTENT,
         },
     }
@@ -495,7 +531,9 @@ fn wire_family(key: &str) -> Option<ProviderProtocol> {
             Some(ProviderProtocol::OpenAi)
         }
         endpoint_wire::ANTHROPIC_MESSAGES => Some(ProviderProtocol::Anthropic),
-        endpoint_wire::GEMINI_GENERATE_CONTENT => Some(ProviderProtocol::Gemini),
+        endpoint_wire::GEMINI_GENERATE_CONTENT | endpoint_wire::GEMINI_INTERACTIONS => {
+            Some(ProviderProtocol::Gemini)
+        }
         _ => None,
     }
 }
@@ -558,6 +596,10 @@ fn parse_endpoints(
             return Err(format!(
                 "provider endpoint {key} api_base_url must start with http:// or https://"
             ));
+        }
+        if key == endpoint_wire::GEMINI_INTERACTIONS && url_mode.is_full() {
+            validate_interactions_full_url(&base_url)
+                .map_err(|error| format!("provider endpoint {key} {error}"))?;
         }
         let models = match endpoint.get("models") {
             None => None,
@@ -904,6 +946,15 @@ impl Provider {
             Some(_) => return Err("provider type must be a string".to_owned()),
         };
         let main_wire = canonical_wire_for(protocol, protocol_style.as_deref());
+        if protocol_style.as_deref() == Some(endpoint_wire::GEMINI_INTERACTIONS)
+            && protocol != ProviderProtocol::Gemini
+        {
+            return Err("provider type gemini_interactions requires protocol gemini".to_owned());
+        }
+        if main_wire == endpoint_wire::GEMINI_INTERACTIONS && url_mode.is_full() {
+            validate_interactions_full_url(&base_url)
+                .map_err(|error| format!("provider main endpoint {error}"))?;
+        }
         let endpoints = parse_endpoints(raw, main_wire, &models)?;
         let model_wires = parse_model_wires(raw, &models, main_wire, &endpoints)?;
         let decision_model_wires = parse_decision_model_wires(raw, &models, &endpoints)?;
@@ -1034,6 +1085,7 @@ impl Provider {
             client_protocol::GEMINI | client_protocol::GEMINI_STREAM => {
                 endpoint_wire::GEMINI_GENERATE_CONTENT
             }
+            client_protocol::GEMINI_INTERACTIONS => endpoint_wire::GEMINI_INTERACTIONS,
             _ => self.canonical_wire_protocol(),
         };
         let explicit_wire = self.model_wires.get(model).map(String::as_str);

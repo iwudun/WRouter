@@ -69,6 +69,9 @@ fn inner_for_protocol(client_protocol: &str) -> ClientStreamInner {
         ClientStreamInner::Responses(ResponsesTargetClient::new())
     } else if client_protocol == client_protocol::ANTHROPIC {
         ClientStreamInner::Anthropic(AnthropicClient::new())
+    } else if client_protocol == client_protocol::GEMINI_INTERACTIONS {
+        // 原生 Interactions 走 Raw Record；P5 再替换为 InteractionsClientStream。
+        ClientStreamInner::Passthrough
     } else if client_protocol::is_gemini(client_protocol) {
         ClientStreamInner::Gemini(GeminiClient::default())
     } else if client_protocol == client_protocol::OPENAI {
@@ -596,7 +599,7 @@ struct FlowMeter {
     total: usize,
     /// 推进点(毫秒,累计字节);同一毫秒只留一条。
     marks: Vec<(u64, usize)>,
-/// 推进点过多 → 本次不可测(`flowMost` 上限)。
+    /// 推进点过多 → 本次不可测(`flowMost` 上限)。
     overflow: bool,
 }
 
@@ -660,7 +663,7 @@ impl FlowMeter {
         if span == 0 {
             return None;
         }
-// ×10/8:把「中间 80% 的跨度」折算成「全量跨度」。
+        // ×10/8:把「中间 80% 的跨度」折算成「全量跨度」。
         Some((span as f64 * 10.0 / 8.0).max(1.0))
     }
 }

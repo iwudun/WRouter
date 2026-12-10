@@ -1,0 +1,19 @@
+{
+  "case_id": "gemini-interactions-native-sse",
+  "spec_ref": "20261209_01 P0/P2 · gemini_interactions × gemini_interactions SSE",
+  "captured_at": "2026-12-09T14:39:24",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "gemini-interactions-native-sse",
+      "path": "/gemini-interactions-native-sse/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 64,
+      "body_sha256": "84b69adc2d277a8f26c666010334dba7fcb5e0b5a21cab9ff9745ea537114cc9",
+      "body": "{\"model\":\"m-golden\",\"input\":\"Say hi\",\"stream\":true,\"store\":true}"
+    }
+  ]
+}

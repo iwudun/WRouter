@@ -1,0 +1,19 @@
+{
+  "case_id": "gemini-interactions-json-stream-mismatch",
+  "spec_ref": "20261209_01 P4b · JSON/stream 表示不匹配",
+  "captured_at": "2026-12-09T14:41:47",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "gemini-interactions-json-stream-mismatch",
+      "path": "/gemini-interactions-json-stream-mismatch/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 64,
+      "body_sha256": "84b69adc2d277a8f26c666010334dba7fcb5e0b5a21cab9ff9745ea537114cc9",
+      "body": "{\"model\":\"m-golden\",\"input\":\"Say hi\",\"stream\":true,\"store\":true}"
+    }
+  ]
+}

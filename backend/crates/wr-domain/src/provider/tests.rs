@@ -179,9 +179,11 @@ fn decision_endpoint_with_blank_address_is_unavailable() {
         .get_mut(endpoint_wire::OPENAI_DECISIONS)
         .unwrap()
         .base_url = " \t ".to_owned();
-    assert!(parsed
-        .select_decision_endpoint(endpoint_wire::OPENAI_DECISIONS, "m")
-        .is_none());
+    assert!(
+        parsed
+            .select_decision_endpoint(endpoint_wire::OPENAI_DECISIONS, "m")
+            .is_none()
+    );
 }
 
 #[test]
@@ -969,4 +971,72 @@ fn client_fingerprint_invalid_shapes_normalize_to_off() {
         .unwrap();
         assert_eq!(parsed.client_fingerprint, None, "junk={junk}");
     }
+}
+
+#[test]
+fn interactions_endpoint_and_model_wire_roundtrip() {
+    let parsed = provider(json!({
+        "id": "prov-x",
+        "api_base_url": "https://main.example/v1",
+        "protocol": "openai",
+        "models": ["gemini-model"],
+        "endpoints": {
+            "gemini_interactions": {
+                "api_base_url": "https://relay.example/v1beta/interactions?tenant=a",
+                "urlMode": "full"
+            }
+        },
+        "modelWires": {"gemini-model": "gemini_interactions"}
+    }))
+    .unwrap();
+    let selected = parsed
+        .select_endpoint(client_protocol::OPENAI, "gemini-model")
+        .unwrap();
+    assert_eq!(selected.source, EndpointSource::Attached);
+    assert_eq!(selected.key, endpoint_wire::GEMINI_INTERACTIONS);
+    assert_eq!(selected.family, ProviderProtocol::Gemini);
+    assert_eq!(selected.url_mode, UrlMode::Full);
+    assert_eq!(
+        parsed.to_dict(true)["endpoints"]["gemini_interactions"]["api_base_url"],
+        json!("https://relay.example/v1beta/interactions?tenant=a")
+    );
+}
+
+#[test]
+fn interactions_full_url_validation_rejects_bad_paths_and_fragments() {
+    for url in [
+        "https://relay.example/v1beta/not-interactions",
+        "https://relay.example/v1beta/interactions/#frag",
+        "https://relay.example/v1beta/interactions#frag",
+    ] {
+        let error = provider(json!({
+            "id": "prov-x",
+            "api_base_url": "https://main.example/v1",
+            "protocol": "openai",
+            "models": ["m"],
+            "endpoints": {
+                "gemini_interactions": {"api_base_url": url, "urlMode": "full"}
+            }
+        }))
+        .unwrap_err();
+        assert!(error.contains("gemini_interactions"), "{error}");
+    }
+    assert!(
+        validate_interactions_full_url("https://relay.example/custom/interactions?tenant=a")
+            .is_ok()
+    );
+}
+
+#[test]
+fn interactions_main_type_requires_gemini_family() {
+    assert!(
+        provider(json!({
+            "id": "prov-x",
+            "api_base_url": "https://relay.example/v1beta/interactions",
+            "protocol": "openai",
+            "type": "gemini_interactions",
+            "urlMode": "full"
+        }))
+        .is_err()
+    );
 }

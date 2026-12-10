@@ -1,0 +1,1 @@
+{"error":{"code":502,"status":"upstream_error","message":"response representation rejected: response representation json (Content-Type application/json) does not match planned sse","wrouter_attempts":["prov-gemini-interactions-json-stream-mismatch"]}}

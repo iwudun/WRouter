@@ -45,8 +45,7 @@ use wr_domain::gateway::{
 use wr_domain::policy::{self as access_policy, PolicyResource};
 use wr_domain::protocol::{
     self as domain_protocol, classify_upstream_error, client_fingerprint, decode_claude_app_model,
-    endpoint_with_query, format_error_for_protocol, upstream_headers_with_fingerprint,
-    upstream_payload_with_report,
+    format_error_for_protocol, upstream_headers_with_fingerprint,
 };
 
 use wr_domain::provider::Provider;
@@ -71,6 +70,7 @@ use super::request_log::{
 use super::savings::{ResolvedSavings, resolve_savings};
 use super::session_affinity::{self, AffinityEntry, PrefixPinEntry};
 use super::{ConfigSnapshot, GatewayDeps};
+use prepared::PreparedExchange;
 use wr_domain::cache_prefix::prefix_pin_key_for_client;
 
 /// 指纹层 query(20261016_03 §3.4;实现下沉在 domain
@@ -196,6 +196,21 @@ impl AttemptRecord {
             map.insert("upstream_response_truncated".to_owned(), json!(true));
         }
         Value::Object(map)
+    }
+}
+
+/// 通用客户端错误体；Interactions 使用 Google 风格，其他协议保持既有 OpenAI 形状。
+pub(super) fn client_error_body(protocol: &str, status: u16, code: &str, message: &str) -> Value {
+    if protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS {
+        domain_protocol::interactions_error(status, code, message)
+    } else {
+        json!({
+            "error": {
+                "type": code,
+                "message": message,
+                "code": code,
+            }
+        })
     }
 }
 
@@ -386,7 +401,7 @@ pub(super) fn failure_log_extra(
 }
 
 /// 一次非流式转发的结果(镜像 forward_json 的三元组)。
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct ForwardJsonResult {
     pub status: u16,
     pub body: Value,
@@ -412,8 +427,10 @@ struct ForwardSuccess {
     actual_model: String,
     /// 本次生效的出站代理来源标签。
     proxy_source: String,
-    /// P3-1:本次交换规划为原生 ByteExact(请求/响应均 Raw)。
-    byte_exact: bool,
+    /// 本次实际交换计划；响应阶段必须消费它，禁止按源协议重算。
+    exchange: PreparedExchange,
+    /// 本次实际选中的端点；响应转换按它派生目标 operation。
+    selected_endpoint: wr_domain::provider::SelectedEndpoint,
 }
 
 /// 转发管线错误(升格为 502 wrouter_error,镜像 app.py 的 catch)。
@@ -429,6 +446,7 @@ pub struct ForwardError {
 #[derive(Debug)]
 pub(super) enum ForwardFailure {
     Error(ForwardError),
+    Response(ForwardJsonResult),
     QueueRejected {
         status: u16,
         message: String,
@@ -438,7 +456,28 @@ pub(super) enum ForwardFailure {
 }
 
 impl ForwardError {
-    pub fn into_body(self, request_id: &str) -> Value {
+    pub fn into_body(self, protocol: &str, request_id: &str) -> Value {
+        if protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS {
+            let mut body = domain_protocol::interactions_error(502, "WRouter_ERROR", &self.message);
+            if let Some(error) = body.get_mut("error").and_then(Value::as_object_mut) {
+                error.insert(
+                    "request_id".to_owned(),
+                    Value::String(request_id.to_owned()),
+                );
+                if !self.attempts.is_empty() {
+                    error.insert(
+                        "wrouter_attempts".to_owned(),
+                        Value::Array(
+                            self.attempts
+                                .iter()
+                                .map(|attempt| Value::String(attempt.clone()))
+                                .collect(),
+                        ),
+                    );
+                }
+            }
+            return body;
+        }
         let mut error = Map::new();
         error.insert("message".to_owned(), Value::String(self.message));
         error.insert("type".to_owned(), Value::String("wrouter_error".to_owned()));

@@ -1,0 +1,6 @@
+event: interaction.created
+data: {"event_id":"err_001","event_type":"interaction.created","interaction":{"id":"interaction_stream_error_001","status":"in_progress","model":"gemini-3.8-flash"}}
+event: interaction.status_update
+data: {"event_id":"err_002","event_type":"interaction.status_update","interaction_id":"interaction_stream_error_001","status":"in_progress"}
+event: error
+data: {"event_id":"err_003","event_type":"error","error":{"code":"INTERNAL","message":"The upstream stream failed after creation."}}

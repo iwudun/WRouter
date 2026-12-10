@@ -17,6 +17,6 @@ pub use adapters::{
 };
 pub use aggregator::{StreamAggregator, StreamLifecycle, StreamStatus, StreamViolation};
 pub use decode::{
-    DecodedFrame, DecodedSnapshot, decode_upstream_frame, responses_done_arguments,
-    responses_function_call_id,
+    DecodedFrame, DecodedSnapshot, decode_upstream_frame, decode_upstream_frame_for_operation,
+    responses_done_arguments, responses_function_call_id,
 };

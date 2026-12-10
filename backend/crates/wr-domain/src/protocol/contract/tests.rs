@@ -1,4 +1,3 @@
-
 use super::*;
 
 fn plan(
@@ -90,35 +89,37 @@ fn forbidden_combinations_are_rejected() {
 }
 
 #[test]
-fn interactions_to_gemini_is_patch_request_translate_response() {
+fn interactions_to_interactions_is_patch_request_raw_response() {
     let plan = plan(
         SourceProtocol::GeminiInteractions,
         ProviderProtocol::Gemini,
         false,
     )
     .unwrap();
+    assert_eq!(plan.target_operation, Operation::GeminiInteractions);
     assert_eq!(plan.request.mode, BodyMode::Patch);
     assert_eq!(plan.request.fidelity, FidelityLevel::StructureExact);
-    assert_eq!(plan.response.mode, BodyMode::Translate);
-    assert_eq!(plan.fidelity(), FidelityLevel::SemanticEquivalent);
+    assert_eq!(plan.response.mode, BodyMode::Raw);
+    assert_eq!(plan.response.fidelity, FidelityLevel::ByteExact);
+    assert_eq!(plan.fidelity(), FidelityLevel::StructureExact);
 }
 
-/// W2-3:Interactions 只有非流契约;`stream=true` 在规划层显式拒绝,
-/// 不得把 Gemini `candidates[]` 流冒充成 interactions 表示。
 #[test]
-fn interactions_streaming_is_rejected() {
-    let error = plan(
+fn interactions_streaming_uses_sse_and_never_json_synthesis() {
+    let plan = plan(
         SourceProtocol::GeminiInteractions,
         ProviderProtocol::Gemini,
         true,
     )
-    .unwrap_err();
+    .unwrap();
+    assert_eq!(plan.response_representation, ResponseRepresentation::Sse);
+    assert_eq!(
+        select_response_executor(&plan, Some("text/event-stream")).unwrap(),
+        ResponseExecutor::Sse
+    );
     assert!(matches!(
-        error,
-        ContractViolation::InvalidStreaming {
-            operation: Operation::GeminiInteractions,
-            stream: true,
-        }
+        select_response_executor(&plan, Some("application/json")).unwrap_err(),
+        ContractViolation::UnexpectedRepresentation { .. }
     ));
 }
 
@@ -144,9 +145,8 @@ fn operations_fix_endpoint_paths() {
 
 #[test]
 fn operation_must_match_source() {
-    let error =
-        RequestProfile::new(SourceProtocol::Anthropic, Operation::ChatCompletions, false)
-            .unwrap_err();
+    let error = RequestProfile::new(SourceProtocol::Anthropic, Operation::ChatCompletions, false)
+        .unwrap_err();
     assert!(matches!(error, ContractViolation::OperationMismatch { .. }));
 }
 
@@ -170,11 +170,9 @@ fn content_type_is_exact_not_substring() {
 
 #[test]
 fn ndjson_never_matches_sse_or_json_expectation() {
-    let error = resolve_response_representation(
-        ResponseRepresentation::Sse,
-        Some("application/x-ndjson"),
-    )
-    .unwrap_err();
+    let error =
+        resolve_response_representation(ResponseRepresentation::Sse, Some("application/x-ndjson"))
+            .unwrap_err();
     assert!(matches!(
         error,
         ContractViolation::UnexpectedRepresentation {
@@ -217,6 +215,10 @@ fn exhaustive_matrix_never_silently_passes_unknown() {
                             assert_ne!(plan.response.mode, BodyMode::Unsupported);
                             if plan.is_byte_exact() {
                                 assert!(plan.loss.is_lossless());
+                            } else if plan.request.mode == BodyMode::Patch
+                                && plan.response.mode == BodyMode::Raw
+                            {
+                                assert_eq!(plan.fidelity(), FidelityLevel::StructureExact);
                             } else {
                                 assert_eq!(plan.fidelity(), FidelityLevel::SemanticEquivalent);
                             }
@@ -260,8 +262,7 @@ fn response_executor_is_selected_only_from_planned_options() {
     )
     .unwrap();
     assert_eq!(
-        select_response_executor(&stream_plan, Some("text/event-stream; charset=utf-8"))
-            .unwrap(),
+        select_response_executor(&stream_plan, Some("text/event-stream; charset=utf-8")).unwrap(),
         ResponseExecutor::Sse
     );
     assert_eq!(

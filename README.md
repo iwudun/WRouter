@@ -18,7 +18,7 @@ Every coding client speaks one protocol and keeps its provider config in its own
 
 WRouter sits between the client and the upstream: a single local endpoint that speaks OpenAI, Anthropic and Gemini protocols, routes per request, fails over between providers, and records what actually happened.
 
-- **One endpoint, three protocols** — `POST /v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/embeddings`, `/v1beta/models/{action}`.
+- **One endpoint, three protocol families** — `POST /v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/embeddings`, `/v1beta/models/{action}`, and Google Interactions at `/v1/interactions` or `/v1beta/interactions`.
 - **Routing you can see** — model groups, priority and sticky selection, automatic failover, every decision written to the request log.
 - **Provider management** — add, probe and switch providers from the UI; API keys live in SQLite and are only ever returned masked.
 - **Usage that adds up** — token totals, decode/output throughput, health per model, cost savings against your baseline.
@@ -79,7 +79,9 @@ Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` /
 ### ROUTING & PROVIDERS
 
 - **Model groups** — several providers behind one model name, with priority, sticky selection and automatic failover on 5xx, timeout or empty stream.
-- **Protocol translation** — OpenAI ⇄ Anthropic ⇄ Gemini, including streaming, tool calls and reasoning blocks.
+- **Protocol translation** — OpenAI Chat/Responses, Anthropic and Gemini GenerateContent interoperate across supported protocol combinations, including streaming, tool calls and reasoning blocks.
+- **Google Interactions** — native JSON + SSE relay patches only `model` and returns upstream response bytes; OpenAI Chat/Responses → Interactions conversion supports JSON + SSE. Interactions → OpenAI (P5) and Anthropic/Gemini → Interactions (P6) are not implemented yet.
+- **Interactions safety defaults** — explicit `Provider/Model` only; no aggregates, `background:true`, retries, cross-provider fallback or idempotent replay. Native streams drain complete trailing frames until EOF or 500 ms after terminal state; EOF fragments are logged as `stream_incomplete`.
 - **Health probes** — a five-gate reachability check that separates "key invalid" from "endpoint blocked" from "model missing".
 - **Client fingerprint presets** — optional headers and body shape so upstreams that gate on client identity accept the request.
 

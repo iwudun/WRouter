@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/v1/interactions",
+  "headers": {},
+  "body": {
+    "model": "prov-gemini-interactions-invalid-argument/m-golden",
+    "input": "",
+    "stream": false,
+    "store": true
+  }
+}

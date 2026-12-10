@@ -1,0 +1,19 @@
+{
+  "case_id": "openai-responses-interactions-json",
+  "spec_ref": "20261209_01 P4 · openai_responses × gemini_interactions JSON",
+  "captured_at": "2026-12-10T09:57:34",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "openai-responses-interactions-json",
+      "path": "/openai-responses-interactions-json/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 349,
+      "body_sha256": "d0ed48c5b2d1da3876ecefccdfb8a470a04e9bbd96983924903f6468fb529cc8",
+      "body": "{\"model\":\"m-golden\",\"stream\":false,\"store\":false,\"input\":[{\"type\":\"user_input\",\"content\":[{\"type\":\"text\",\"text\":\"Check Shanghai weather before answering.\"}]}],\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"]},\"description\":\"Get current weather for a city.\"}]}"
+    }
+  ]
+}

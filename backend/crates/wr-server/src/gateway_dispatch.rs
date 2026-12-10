@@ -153,7 +153,7 @@ pub(crate) async fn gateway_models(State(state): State<AppState>, headers: Heade
         Err(message) => return internal_error(&message),
     };
     if let Err(failure) = auth::authenticate(&snapshot, &state.settings.auth_token, &headers) {
-        return auth_failure_response(&failure, None);
+        return auth_failure_response(&failure, None, "openai");
     }
     let mut values = Vec::new();
     // 2026-09-26 调用契约:列表 id 即可调用选择器 —— 供应商模型以
@@ -225,6 +225,14 @@ async fn handle_gateway(
 ) -> Response {
     let payload = match parse_body(&body) {
         Ok(payload) => payload,
+        Err(_) if protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS => {
+            return interactions_error_response(
+                StatusCode::BAD_REQUEST,
+                "INVALID_ARGUMENT",
+                "invalid JSON body",
+                None,
+            );
+        }
         Err(response) => return *response,
     };
     dispatch_gateway(state, headers, query, payload, protocol, body.to_vec()).await
@@ -286,9 +294,40 @@ async fn dispatch_gateway(
                 "auth_failed",
                 Some(&failure.message),
             );
-            return auth_failure_response(&failure, Some(&request_id));
+            return auth_failure_response(&failure, Some(&request_id), protocol);
         }
     };
+
+    if protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS
+        && payload
+            .get("background")
+            .map(wr_domain::python_semantics::py_bool)
+            .unwrap_or(false)
+    {
+        let message = "Interactions background requests are not supported";
+        deps.record_rejected(
+            &snapshot,
+            protocol,
+            payload.get("model").and_then(Value::as_str).unwrap_or(""),
+            &request_id,
+            400,
+            "invalid_request",
+            Some(message),
+        );
+        let mut response = (
+            StatusCode::BAD_REQUEST,
+            Json(wr_domain::protocol::interactions_error(
+                400,
+                "INVALID_ARGUMENT",
+                message,
+            )),
+        )
+            .into_response();
+        if let Ok(value) = header::HeaderValue::from_str(&request_id) {
+            response.headers_mut().insert("x-wrouter-request-id", value);
+        }
+        return response;
+    }
 
     // 请求头快照:`(小写名, 值)`,同名取首见(镜像 starlette Headers →
     // dict 的按键读取语义);路由引擎与访问控制策略消费。
@@ -366,8 +405,11 @@ async fn dispatch_gateway(
                 response
             }
             Ok(Err(error)) => {
-                let mut response =
-                    (StatusCode::BAD_GATEWAY, Json(error.into_body(&request_id))).into_response();
+                let mut response = (
+                    StatusCode::BAD_GATEWAY,
+                    Json(error.into_body(protocol, &request_id)),
+                )
+                    .into_response();
                 if let Ok(value) = header::HeaderValue::from_str(&request_id) {
                     response.headers_mut().insert("x-wrouter-request-id", value);
                 }
@@ -438,8 +480,11 @@ async fn dispatch_gateway(
             response
         }
         Ok(Err(error)) => {
-            let mut response =
-                (StatusCode::BAD_GATEWAY, Json(error.into_body(&request_id))).into_response();
+            let mut response = (
+                StatusCode::BAD_GATEWAY,
+                Json(error.into_body(protocol, &request_id)),
+            )
+                .into_response();
             if let Ok(value) = header::HeaderValue::from_str(&request_id) {
                 response.headers_mut().insert("x-wrouter-request-id", value);
             }
@@ -518,6 +563,22 @@ async fn stream_response(
             }
             response
         }
+        Ok(forward::StreamHandshake::RejectedRaw {
+            status,
+            content_type,
+            body,
+        }) => {
+            let mut response = Response::new(Body::from(body));
+            *response.status_mut() =
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            if let Ok(value) = header::HeaderValue::from_str(&content_type) {
+                response.headers_mut().insert(header::CONTENT_TYPE, value);
+            }
+            if let Ok(value) = header::HeaderValue::from_str(request_id) {
+                response.headers_mut().insert("x-wrouter-request-id", value);
+            }
+            response
+        }
         Err(_) => {
             let mut response = internal_error("stream pipeline ended before commit decision");
             if let Ok(value) = header::HeaderValue::from_str(request_id) {
@@ -570,13 +631,48 @@ fn parse_body(body: &axum::body::Bytes) -> Result<Value, Box<Response>> {
     })
 }
 
-fn auth_failure_response(failure: &auth::AuthFailure, request_id: Option<&str>) -> Response {
+fn auth_failure_response(
+    failure: &auth::AuthFailure,
+    request_id: Option<&str>,
+    protocol: &str,
+) -> Response {
+    if protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS {
+        return interactions_error_response(
+            StatusCode::from_u16(failure.status).unwrap_or(StatusCode::UNAUTHORIZED),
+            "AUTHENTICATION_ERROR",
+            &failure.message,
+            request_id,
+        );
+    }
     let status = StatusCode::from_u16(failure.status).unwrap_or(StatusCode::UNAUTHORIZED);
     let mut response = (
         status,
         Json(json!({
             "error": {"type": "authentication_error", "message": failure.message}
         })),
+    )
+        .into_response();
+    if let Some(request_id) = request_id
+        && let Ok(value) = header::HeaderValue::from_str(request_id)
+    {
+        response.headers_mut().insert("x-wrouter-request-id", value);
+    }
+    response
+}
+
+fn interactions_error_response(
+    status: StatusCode,
+    code: &str,
+    message: &str,
+    request_id: Option<&str>,
+) -> Response {
+    let mut response = (
+        status,
+        Json(wr_domain::protocol::interactions_error(
+            status.as_u16(),
+            code,
+            message,
+        )),
     )
         .into_response();
     if let Some(request_id) = request_id

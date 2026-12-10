@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 502,
+    "status": "UPSTREAM_PROTOCOL_ERROR",
+    "message": "upstream response representation rejected: response representation sse (Content-Type text/event-stream) does not match planned json"
+  }
+}

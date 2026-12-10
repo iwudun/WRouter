@@ -1,0 +1,581 @@
+{
+  "_contract": {
+    "sdk": "@google/genai",
+    "version": "3.8.0",
+    "source_repository": "https://github.com/googleapis/js-genai",
+    "source_tag": "v3.8.0",
+    "source_commit": "8d0d9a2f29f1e8aff310adc769bfee5a67d57444"
+  },
+  "description": "OpenAI Responses to Google Interactions conversion fixtures for text, function tools, usage, and ordered reasoning/message/function-call output. Expected Interactions requests are stateless (store:false).",
+  "cases": [
+    {
+      "id": "responses_text",
+      "scenario": "input_instructions_and_generation_parameters",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "instructions": "Answer concisely.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "Say hello in Chinese."
+              }
+            ]
+          }
+        ],
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "max_output_tokens": 32
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Say hello in Chinese."
+              }
+            ]
+          }
+        ],
+        "system_instruction": "Answer concisely.",
+        "generation_config": {
+          "temperature": 0.2,
+          "top_p": 0.9,
+          "max_output_tokens": 32
+        },
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_responses_text_001",
+        "status": "completed",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "thought",
+            "summary": [
+              {
+                "type": "text",
+                "text": "Return a short Chinese greeting."
+              }
+            ]
+          },
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "你好。"
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 10,
+          "total_output_tokens": 4,
+          "total_thought_tokens": 2,
+          "total_tokens": 14
+        }
+      },
+      "expected_client_response": {
+        "id": "resp_responses_text_001",
+        "object": "response",
+        "model": "provider/gemini-3.8-flash",
+        "status": "completed",
+        "output": [
+          {
+            "id": "rs_responses_text_001",
+            "type": "reasoning",
+            "summary": [
+              {
+                "type": "summary_text",
+                "text": "Return a short Chinese greeting."
+              }
+            ]
+          },
+          {
+            "id": "msg_responses_text_001",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "你好。",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 4,
+          "total_tokens": 14,
+          "output_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      },
+      "expected_usage": {
+        "input": 10,
+        "output": 4,
+        "total": 14,
+        "reasoning": 2
+      }
+    },
+    {
+      "id": "responses_tools",
+      "scenario": "function_call_and_function_call_output_items",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "What is the weather in Shanghai?"
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "id": "fc_weather_001",
+            "call_id": "call_weather_001",
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Shanghai\"}"
+          },
+          {
+            "type": "function_call_output",
+            "call_id": "call_weather_001",
+            "output": "{\"temperature_c\":22,\"condition\":\"sunny\"}"
+          },
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "Summarize that in one sentence."
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"],
+              "additionalProperties": false
+            },
+            "strict": true
+          }
+        ],
+        "parallel_tool_calls": false
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "What is the weather in Shanghai?"
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "id": "call_weather_001",
+            "name": "get_weather",
+            "arguments": {
+              "city": "Shanghai"
+            }
+          },
+          {
+            "type": "function_result",
+            "call_id": "call_weather_001",
+            "name": "get_weather",
+            "result": {
+              "temperature_c": 22,
+              "condition": "sunny"
+            }
+          },
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Summarize that in one sentence."
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_responses_tools_001",
+        "status": "completed",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "Shanghai is sunny at 22°C."
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 31,
+          "total_output_tokens": 9,
+          "total_tool_use_tokens": 4,
+          "total_tokens": 40
+        }
+      },
+      "expected_client_response": {
+        "id": "resp_responses_tools_001",
+        "object": "response",
+        "model": "provider/gemini-3.8-flash",
+        "status": "completed",
+        "output": [
+          {
+            "id": "msg_responses_tools_001",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "Shanghai is sunny at 22°C.",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "input_tokens": 31,
+          "output_tokens": 9,
+          "total_tokens": 40
+        }
+      },
+      "expected_diagnostics": [
+        {
+          "kind": "DroppedField",
+          "field": "parallel_tool_calls",
+          "value": false
+        },
+        {
+          "kind": "DroppedField",
+          "field": "tools[0].strict",
+          "value": true
+        }
+      ],
+      "expected_usage": {
+        "input": 31,
+        "output": 9,
+        "total": 40,
+        "tool_use": 4
+      }
+    },
+    {
+      "id": "responses_usage",
+      "scenario": "reasoning_cached_and_tool_use_usage_mapping",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "input": "Explain SSE in one paragraph."
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Explain SSE in one paragraph."
+              }
+            ]
+          }
+        ],
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_responses_usage_001",
+        "status": "completed",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "SSE is a one-way HTTP streaming format."
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 12,
+          "total_output_tokens": 7,
+          "total_thought_tokens": 3,
+          "total_cached_tokens": 4,
+          "total_tool_use_tokens": 2,
+          "total_tokens": 19
+        }
+      },
+      "expected_client_response": {
+        "id": "resp_responses_usage_001",
+        "object": "response",
+        "model": "provider/gemini-3.8-flash",
+        "status": "completed",
+        "output": [
+          {
+            "id": "msg_responses_usage_001",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "SSE is a one-way HTTP streaming format.",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "input_tokens": 12,
+          "input_tokens_details": {
+            "cached_tokens": 4
+          },
+          "output_tokens": 7,
+          "output_tokens_details": {
+            "reasoning_tokens": 3
+          },
+          "total_tokens": 19
+        }
+      },
+      "expected_usage": {
+        "input": 12,
+        "output": 7,
+        "total": 19,
+        "reasoning": 3,
+        "cache_read": 4,
+        "tool_use": 2
+      }
+    },
+    {
+      "id": "responses_interleaved",
+      "scenario": "ordered_reasoning_message_function_call_message",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "input": "Check Shanghai weather before answering.",
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        ]
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Check Shanghai weather before answering."
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        ],
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_responses_interleaved_001",
+        "status": "requires_action",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "thought",
+            "summary": [
+              {
+                "type": "text",
+                "text": "I need current weather data."
+              }
+            ]
+          },
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "I will check Shanghai now."
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "id": "call_weather_interleaved_001",
+            "name": "get_weather",
+            "arguments": {
+              "city": "Shanghai"
+            }
+          },
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "The call is ready."
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 20,
+          "total_output_tokens": 14,
+          "total_thought_tokens": 5,
+          "total_tool_use_tokens": 3,
+          "total_tokens": 34
+        }
+      },
+      "expected_client_response": {
+        "id": "resp_responses_interleaved_001",
+        "object": "response",
+        "model": "provider/gemini-3.8-flash",
+        "status": "completed",
+        "output": [
+          {
+            "id": "rs_responses_interleaved_001",
+            "type": "reasoning",
+            "summary": [
+              {
+                "type": "summary_text",
+                "text": "I need current weather data."
+              }
+            ]
+          },
+          {
+            "id": "msg_responses_interleaved_before_001",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "I will check Shanghai now.",
+                "annotations": []
+              }
+            ]
+          },
+          {
+            "id": "fc_responses_interleaved_001",
+            "type": "function_call",
+            "call_id": "call_weather_interleaved_001",
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Shanghai\"}",
+            "status": "completed"
+          },
+          {
+            "id": "msg_responses_interleaved_after_001",
+            "type": "message",
+            "role": "assistant",
+            "status": "completed",
+            "content": [
+              {
+                "type": "output_text",
+                "text": "The call is ready.",
+                "annotations": []
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "input_tokens": 20,
+          "output_tokens": 14,
+          "total_tokens": 34,
+          "output_tokens_details": {
+            "reasoning_tokens": 5
+          }
+        }
+      },
+      "expected_step_order": [
+        "thought",
+        "model_output",
+        "function_call",
+        "model_output"
+      ],
+      "expected_usage": {
+        "input": 20,
+        "output": 14,
+        "total": 34,
+        "reasoning": 5,
+        "tool_use": 3
+      }
+    }
+  ]
+}

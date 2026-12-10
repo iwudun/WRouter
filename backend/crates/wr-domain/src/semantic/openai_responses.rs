@@ -24,8 +24,8 @@ use crate::semantic::envelope::encode_error;
 use crate::semantic::error::SemanticError;
 use crate::semantic::finish;
 use crate::semantic::model::{
-    ContentPart, FinishReason, IdOrigin, IncompleteReason, Message, ReasoningBlock, Role,
-    SemanticRequest, SemanticResponse, SourceProtocol, ToolArguments, ToolCall, ToolCallId,
+    ContentPart, FinishReason, IdOrigin, IncompleteReason, Message, OrderedStep, ReasoningBlock,
+    Role, SemanticRequest, SemanticResponse, SourceProtocol, ToolArguments, ToolCall, ToolCallId,
     ToolResult,
 };
 use crate::semantic::model::{ToolChoice, Usage};
@@ -325,6 +325,9 @@ fn collect_opaque(raw: &Value, opaque: &mut Vec<crate::semantic::model::OpaqueFi
 /// 语义响应 → Responses 信封(线级形态对齐旧 chat/anthropic 生产路径;
 /// gemini 路径的 reasoning 内嵌 message 形态为有意收敛,登记实施记录)。
 fn encode_responses_envelope(response: &SemanticResponse, report: &mut ConversionReport) -> Value {
+    if !response.ordered_steps.is_empty() {
+        return encode_responses_envelope_ordered(response, report);
+    }
     let candidate = response.first_candidate();
     let text = response.joined_text();
     let refusal = response.refusal.clone().or_else(|| {
@@ -425,12 +428,7 @@ fn encode_responses_envelope(response: &SemanticResponse, report: &mut Conversio
         .incomplete
         .as_ref()
         .map(|reason| reason.as_responses_str().to_owned())
-        .or_else(|| {
-            response
-                .finish
-                .as_ref()
-                .map(|finish_reason| finish::to_responses(finish_reason))
-        })
+        .or_else(|| response.finish.as_ref().map(finish::to_responses))
         .filter(|reason| reason == "max_output_tokens" || reason == "content_filter");
     let status = if incomplete_reason.is_some() {
         "incomplete"
@@ -455,6 +453,95 @@ fn encode_responses_envelope(response: &SemanticResponse, report: &mut Conversio
     envelope.insert("status".to_owned(), json!(status));
     envelope.insert("output".to_owned(), Value::Array(output));
     envelope.insert("output_text".to_owned(), json!(text));
+    envelope.insert(
+        "usage".to_owned(),
+        normalize_responses_usage(&json!({
+            "input_tokens": input,
+            "output_tokens": out,
+            "total_tokens": usage.total.unwrap_or(input + out),
+            "input_tokens_details": {"cached_tokens": Usage::or_zero(usage.cache_read)},
+            "output_tokens_details": {"reasoning_tokens": Usage::or_zero(usage.reasoning)},
+        })),
+    );
+    if let Some(reason) = incomplete_reason {
+        envelope.insert("incomplete_details".to_owned(), json!({"reason": reason}));
+    }
+    let _ = report;
+    Value::Object(envelope)
+}
+
+fn encode_responses_envelope_ordered(
+    response: &SemanticResponse,
+    report: &mut ConversionReport,
+) -> Value {
+    let mut output = Vec::new();
+    for step in &response.ordered_steps {
+        match step {
+            OrderedStep::Reasoning { text } => {
+                output.push(build_responses_reasoning_item(
+                    &format!("rs_{}", uuid_hex()),
+                    text,
+                    "completed",
+                    None,
+                ));
+            }
+            OrderedStep::Text { text } => {
+                output.push(build_responses_message_item(
+                    &format!("msg_{}", uuid_hex()),
+                    text,
+                    "completed",
+                ));
+            }
+            OrderedStep::ToolCall { call } => {
+                let fc_id = format!("fc_{}", uuid_hex());
+                let call_id = if call.id.local.is_empty() {
+                    fc_id.clone()
+                } else {
+                    call.id.local.clone()
+                };
+                output.push(build_responses_function_call_item(
+                    &fc_id,
+                    &call_id,
+                    &call.name,
+                    &call.arguments.as_raw_string(),
+                    "completed",
+                    None,
+                ));
+            }
+        }
+    }
+    let usage = response.usage.unwrap_or_else(Usage::reported);
+    let input = Usage::or_zero(usage.input);
+    let out = Usage::or_zero(usage.output);
+    let incomplete_reason = response
+        .incomplete
+        .as_ref()
+        .map(|reason| reason.as_responses_str().to_owned())
+        .or_else(|| response.finish.as_ref().map(finish::to_responses))
+        .filter(|reason| reason == "max_output_tokens" || reason == "content_filter");
+    let status = if incomplete_reason.is_some() {
+        "incomplete"
+    } else {
+        "completed"
+    };
+    let mut envelope = Map::new();
+    envelope.insert(
+        "id".to_owned(),
+        json!(
+            response
+                .id
+                .clone()
+                .unwrap_or_else(|| "resp_wrouter".to_owned())
+        ),
+    );
+    envelope.insert("object".to_owned(), json!("response"));
+    envelope.insert(
+        "model".to_owned(),
+        json!(response.model.clone().unwrap_or_default()),
+    );
+    envelope.insert("status".to_owned(), json!(status));
+    envelope.insert("output".to_owned(), Value::Array(output));
+    envelope.insert("output_text".to_owned(), json!(response.joined_text()));
     envelope.insert(
         "usage".to_owned(),
         normalize_responses_usage(&json!({
@@ -619,11 +706,8 @@ fn encode_responses_request(request: &SemanticRequest, report: &mut ConversionRe
                         "arguments": call.arguments.as_raw_string(),
                     }));
                 }
-                let text = joined_text_of_with_report(
-                    message,
-                    report,
-                    "messages[assistant].content",
-                );
+                let text =
+                    joined_text_of_with_report(message, report, "messages[assistant].content");
                 if !text.is_empty() {
                     input.push(json!({
                         "type": "message", "role": "assistant",
@@ -637,8 +721,7 @@ fn encode_responses_request(request: &SemanticRequest, report: &mut ConversionRe
                 } else {
                     "user"
                 };
-                let text =
-                    joined_text_of_with_report(message, report, "messages[user].content");
+                let text = joined_text_of_with_report(message, report, "messages[user].content");
                 input.push(json!({
                     "type": "message",
                     "role": role,

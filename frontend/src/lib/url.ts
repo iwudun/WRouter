@@ -7,8 +7,9 @@ import type { GatewayProviderProtocol, ProviderEndpointProtocol, ProviderUrlMode
 // DeepSeek's ``https://api.deepseek.com/chat/completions``) be configured.
 export const PROVIDER_PROTOCOL_ENDPOINT_SUFFIXES: Record<GatewayProviderProtocol, string[]> = {
   anthropic_messages: ["/v1/messages", "/messages"],
-  // Gemini 的模型/action 路径是动态的，不作为 Full URL 保留。
+  // Gemini GenerateContent 的模型/action 路径是动态的，不作为 Full URL 保留。
   gemini_generate_content: [],
+  gemini_interactions: ["/v1/interactions", "/v1beta/interactions", "/interactions"],
   openai_chat_completions: ["/v1/chat/completions", "/chat/completions"],
   openai_responses: ["/v1/responses", "/responses"]
 };
@@ -81,7 +82,7 @@ export function normalizeProviderBaseUrl(value: string, protocol?: GatewayProvid
   // segment, and stripping the path here would force ``/v1`` back on at request
   // time. We only preserve when the suffix matches ``protocol`` so a mismatched
   // path still gets normalized (the backend would otherwise append again).
-  if (protocol && providerBaseUrlEndsWithProtocolEndpoint(raw, protocol)) {
+  if (protocol && protocol !== "gemini_interactions" && providerBaseUrlEndsWithProtocolEndpoint(raw, protocol)) {
     return raw.replace(/[?#].*$/, "").replace(/\/+$/, "");
   }
 
@@ -115,11 +116,60 @@ export function normalizeProviderEndpointBaseUrl(
   if (wire === "openai_decisions" || wire === "systemone") {
     return urlMode === "full" ? trimmed : trimmed.replace(/\/+$/, "");
   }
-  // Gemini URL 含动态 {model}:action，Full 无法表达；即使导入 full 也按 Base 归一。
+  // Gemini GenerateContent 的 URL 含动态 {model}:action，Full 无法表达；
+  // 即使导入 full 也按 Base 归一。Interactions 的 Full 则保留 query 原样。
   if (wire === "gemini_generate_content" || urlMode !== "full") {
     return normalizeProviderBaseUrl(trimmed, wire);
   }
   return trimmed;
+}
+
+/** 在 Base/Full 之间切换时迁移地址，避免把暂时无效的中间态持久化。 */
+export function providerEndpointUrlForMode(
+  value: string,
+  wire: ProviderEndpointProtocol,
+  urlMode: ProviderUrlMode
+): string {
+  const trimmed = value.trim();
+  if (wire !== "gemini_interactions" || !trimmed) {
+    return trimmed;
+  }
+  if (urlMode === "base") {
+    return normalizeProviderEndpointBaseUrl(trimmed, wire, "base");
+  }
+  try {
+    const url = new URL(providerUrlWithDefaultScheme(trimmed));
+    if (!url.pathname.replace(/\/+$/, "").endsWith("/interactions")) {
+      url.pathname = `${url.pathname.replace(/\/+$/, "")}/interactions`;
+    }
+    return url.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+/** 返回可直接交给 i18n 的校验错误；空地址允许清空，不在此处拦截。 */
+export function providerEndpointUrlError(
+  value: string,
+  wire: ProviderEndpointProtocol,
+  urlMode: ProviderUrlMode
+): string | undefined {
+  const trimmed = value.trim();
+  if (wire !== "gemini_interactions" || urlMode !== "full" || !trimmed) {
+    return undefined;
+  }
+  if (trimmed.includes("#")) {
+    return "Gemini Interactions Full URL cannot include a fragment.";
+  }
+  try {
+    const url = new URL(providerUrlWithDefaultScheme(trimmed));
+    if (!url.pathname.endsWith("/interactions")) {
+      return "Gemini Interactions Full URL must end with /interactions.";
+    }
+  } catch {
+    return "Enter a valid URL.";
+  }
+  return undefined;
 }
 
 export function providerUrlWithDefaultScheme(value: string): string {
@@ -222,7 +272,7 @@ function normalizeProviderBaseUrlText(value: string, protocol?: GatewayProviderP
 
   // Same preservation as normalizeProviderBaseUrl: keep a full endpoint path
   // that matches the selected protocol (fallback path for unparseable input).
-  if (protocol && providerBaseUrlEndsWithProtocolEndpoint(normalized, protocol)) {
+  if (protocol && protocol !== "gemini_interactions" && providerBaseUrlEndsWithProtocolEndpoint(normalized, protocol)) {
     return normalized;
   }
 
@@ -241,6 +291,12 @@ function normalizeProviderBaseUrlText(value: string, protocol?: GatewayProviderP
       .replace(/\/v1\/models\/[^/]+:(generateContent|streamGenerateContent)$/i, "/v1")
       .replace(/\/v1beta\/models$/i, "/v1beta")
       .replace(/\/v1\/models$/i, "/v1");
+  }
+  if (protocol === "gemini_interactions") {
+    return normalized
+      .replace(/\/v1beta\/interactions$/i, "/v1beta")
+      .replace(/\/v1\/interactions$/i, "/v1")
+      .replace(/\/interactions$/i, "");
   }
 
   return normalized;

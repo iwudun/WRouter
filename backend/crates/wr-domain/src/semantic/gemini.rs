@@ -73,8 +73,8 @@ impl InboundAdapter for Inbound {
     }
 }
 
-/// gemini_interactions 客户端:仅响应面走语义(Responses 信封,镜像
-/// `gemini_interaction_to_openai`);请求面由旧路径承载(阶段 C 收敛)。
+/// gemini_interactions 客户端：P5 前只承载 Google 风格错误编码；
+/// 请求/响应语义适配尚未开放，原生路径必须绕过本适配器。
 impl InboundAdapter for InteractionsInbound {
     fn protocol(&self) -> SourceProtocol {
         SourceProtocol::GeminiInteractions
@@ -96,12 +96,10 @@ impl InboundAdapter for InteractionsInbound {
 
     fn encode_response(
         &self,
-        response: &SemanticResponse,
+        _response: &SemanticResponse,
     ) -> Result<Decoded<Value>, SemanticError> {
-        let mut report = ConversionReport::semantic();
-        Ok(Decoded::new(
-            encode_interactions_envelope(response, &mut report),
-            report,
+        Err(SemanticError::unsupported(
+            "gemini_interactions 响应面语义适配属 P5；当前原生路径必须 Raw 透传",
         ))
     }
 
@@ -512,66 +510,6 @@ fn encode_generate_content_response(
     Value::Object(body)
 }
 
-/// 语义响应 → interactions 信封(镜像 `gemini_interaction_to_openai`:
-/// 单 message item,steps 顺序映射 content parts)。
-fn encode_interactions_envelope(
-    response: &SemanticResponse,
-    _report: &mut ConversionReport,
-) -> Value {
-    let candidate = response.first_candidate();
-    let mut parts: Vec<Value> = Vec::new();
-    if let Some(reasoning) = candidate.and_then(|c| c.reasoning.as_ref())
-        && !reasoning.text.is_empty()
-    {
-        parts.push(json!({"type": "reasoning", "text": reasoning.text}));
-    }
-    if let Some(candidate) = candidate {
-        for part in &candidate.content {
-            match part {
-                ContentPart::Text { text } => {
-                    parts.push(json!({"type": "output_text", "text": text}))
-                }
-                ContentPart::Opaque { value, .. } => parts.push(value.clone()),
-                _ => parts.push(json!({"type": "output_text", "text": ""})),
-            }
-        }
-        for call in &candidate.tool_calls {
-            parts.push(json!({
-                "type": "function_call",
-                "id": if call.id.local.is_empty() { Value::Null } else { json!(call.id.local) },
-                "name": if call.name.is_empty() { Value::Null } else { json!(call.name) },
-                "arguments": call.arguments.as_raw_string(),
-            }));
-        }
-        if let Some(result) = candidate.extensions.get("gemini", "interaction_result") {
-            parts.push(result.clone());
-        }
-    }
-    let usage = response.usage.unwrap_or_else(Usage::reported);
-    json!({
-        "id": response.id.clone().unwrap_or_else(|| "interaction_wrouter".to_owned()),
-        "object": "response",
-        "status": json!(response
-            .extensions
-            .get("gemini", "interaction_status")
-            .and_then(Value::as_str)
-            .unwrap_or("completed")),
-        "output": [{"type": "message", "role": "assistant", "content": parts}],
-        "usage": usage_to_dict(&usage),
-    })
-}
-
-/// 内部五键 usage dict(镜像 `usage_to_dict`,gemini interactions 信封)。
-fn usage_to_dict(usage: &Usage) -> Value {
-    json!({
-        "input_tokens": Usage::or_zero(usage.input),
-        "output_tokens": Usage::or_zero(usage.output),
-        "total_tokens": Usage::or_zero(usage.total),
-        "cache_read_tokens": Usage::or_zero(usage.cache_read),
-        "cache_write_tokens": Usage::or_zero(usage.cache_write),
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Outbound:上游 gemini
 // ---------------------------------------------------------------------------
@@ -602,7 +540,7 @@ impl OutboundAdapter for Outbound {
     fn decode_response(
         &self,
         raw: &Value,
-        ctx: &OutboundContext,
+        _ctx: &OutboundContext,
     ) -> Result<Decoded<SemanticResponse>, SemanticError> {
         if !raw.is_object() {
             return Err(SemanticError::unsupported(
@@ -610,11 +548,7 @@ impl OutboundAdapter for Outbound {
             ));
         }
         let mut report = ConversionReport::semantic();
-        let response = if ctx.kind == RequestKind::Interactions {
-            decode_interaction_steps(raw, &mut report)
-        } else {
-            decode_gemini_response(raw, &mut report)
-        };
+        let response = decode_gemini_response(raw, &mut report);
         Ok(Decoded::new(response, report))
     }
 }
@@ -834,7 +768,7 @@ fn encode_gemini_request(request: &SemanticRequest, report: &mut ConversionRepor
         }
     }
     // generationConfig:thinking 整块在前,标量 setdefault(先键胜出)。
-// Gemini 3 分代(_is_gemini_3_or_newer 口径):thinkingLevel
+    // Gemini 3 分代(_is_gemini_3_or_newer 口径):thinkingLevel
     // 取代 thinkingBudget 且两者互斥;3 系无法真正关闭,降最低档+不展示。
     let model_lower = request.model.to_lowercase();
     let gemini3 = model_lower.contains("gemini-3");
@@ -1137,97 +1071,4 @@ fn parse_gemini_usage(usage: &Value) -> Usage {
         .or_else(|| usage.get("cached_content_token_count"))
         .and_then(py_int));
     parsed
-}
-
-/// interactions steps JSON → 语义响应(outbound;gemini 上游 ×
-/// interactions 客户端)。
-pub(super) fn decode_interaction_steps(
-    raw: &Value,
-    report: &mut ConversionReport,
-) -> SemanticResponse {
-    let mut response = SemanticResponse::new();
-    response.id = opt_str(raw.get("id"));
-    response.extensions.insert(
-        "gemini",
-        "interaction_status",
-        json!(opt_str(raw.get("status")).unwrap_or_else(|| "completed".to_owned())),
-    );
-    // usage 与 generateContent 同源键序(usageMetadata/usage_metadata/usage)。
-    if let Some(usage) = raw
-        .get("usageMetadata")
-        .filter(|v| py_bool(v))
-        .or_else(|| raw.get("usage_metadata").filter(|v| py_bool(v)))
-        .or_else(|| raw.get("usage").filter(|v| py_bool(v)))
-    {
-        response.usage = Some(parse_gemini_usage(usage));
-    }
-    let mut candidate = crate::semantic::model::ResponseCandidate::new(0);
-    if let Some(Value::Array(steps)) = raw.get("steps") {
-        for step in steps {
-            let kind = step
-                .get("type")
-                .or_else(|| step.get("kind"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            match kind {
-                "thought" | "reasoning" => {
-                    let text = step
-                        .get("text")
-                        .or_else(|| step.get("content"))
-                        .map(|v| py_str(v).unwrap_or_default())
-                        .unwrap_or_default();
-                    let reasoning = candidate.reasoning.get_or_insert_with(|| ReasoningBlock {
-                        text: String::new(),
-                        signature: None,
-                        opaque: Vec::new(),
-                    });
-                    reasoning.text.push_str(&text);
-                }
-                "function_call" | "functionCall" => {
-                    candidate.tool_calls.push(ToolCall {
-                        id: ToolCallId {
-                            local: opt_str(step.get("id")).unwrap_or_default(),
-                            origin: IdOrigin::Source,
-                        },
-                        name: opt_str(step.get("name")).unwrap_or_default(),
-                        arguments: ToolArguments::Parsed(
-                            step.get("arguments")
-                                .filter(|v| py_bool(v))
-                                .or_else(|| step.get("args").filter(|v| py_bool(v)))
-                                .cloned()
-                                .unwrap_or(json!({})),
-                        ),
-                        extensions: Default::default(),
-                    });
-                }
-                "function_result" | "functionResponse" => {
-                    // 镜像旧实现:function_call_output part 留在 message
-                    // content 内,由 interactions 信封编码器原样重放。
-                    candidate.extensions.insert(
-                        "gemini",
-                        "interaction_result",
-                        json!({
-                            "type": "function_call_output",
-                            "call_id": step.get("id").cloned().unwrap_or(Value::Null),
-                            "output": step
-                                .get("output")
-                                .cloned()
-                                .or_else(|| step.get("result").cloned())
-                                .unwrap_or(json!("")),
-                        }),
-                    );
-                }
-                _ => {
-                    if let Some(text) = step.get("text") {
-                        candidate.content.push(ContentPart::Text {
-                            text: py_str(text).unwrap_or_default(),
-                        });
-                    }
-                }
-            }
-        }
-    }
-    let _ = report;
-    response.candidates.push(candidate);
-    response
 }

@@ -15,6 +15,7 @@ pub mod envelope;
 pub mod error;
 pub mod finish;
 pub mod gemini;
+pub mod interactions;
 pub mod ir;
 pub mod model;
 pub mod openai_chat;
@@ -29,6 +30,7 @@ mod util;
 
 use serde_json::Value;
 
+use crate::protocol::contract::Operation;
 use crate::provider::ProviderProtocol;
 use crate::semantic::adapter::{Decoded, OutboundAdapter, OutboundContext};
 use crate::semantic::model::SemanticResponse;
@@ -38,7 +40,7 @@ pub use diagnostic::{ConversionDiagnostic, ConversionReport, ConversionStrategy,
 pub use error::{ErrorCategory, RetryHint, SemanticError};
 pub use model::{
     ContentPart, Extensions, FinishReason, GenerationOptions, IdOrigin, IncompleteReason, Message,
-    OpaqueField, ReasoningBlock, RequestKind, ResponseCandidate, Role, SemanticEvent,
+    OpaqueField, OrderedStep, ReasoningBlock, RequestKind, ResponseCandidate, Role, SemanticEvent,
     SemanticRequest, SourceProtocol, StreamPreference, ToolArguments, ToolCall, ToolCallId,
     ToolChoice, ToolDefinition, ToolResult, Usage,
 };
@@ -47,14 +49,32 @@ pub use model::{
 // 管线入口(B6 接线语义)
 // ---------------------------------------------------------------------------
 
-/// 出站适配器选择:openai 上游按 style 分流(native → Responses 形态)。
+/// 出站适配器选择:openai 上游按 style 分流，Gemini 按目标 operation 分流。
 fn outbound_adapter(
     target: ProviderProtocol,
     native_responses: bool,
+    target_operation: Operation,
 ) -> &'static dyn OutboundAdapter {
-    match (target, native_responses) {
-        (ProviderProtocol::OpenAi, true) => &openai_responses::Outbound,
-        _ => adapter::outbound(target),
+    let _ = native_responses;
+    adapter::outbound_for_operation(target, target_operation)
+}
+
+fn legacy_target_operation(
+    source: SourceProtocol,
+    target: ProviderProtocol,
+    native_responses: bool,
+) -> Operation {
+    match target {
+        ProviderProtocol::OpenAi if native_responses => Operation::Responses,
+        ProviderProtocol::OpenAi => Operation::ChatCompletions,
+        ProviderProtocol::Anthropic => Operation::Messages,
+        ProviderProtocol::Gemini if source == SourceProtocol::GeminiInteractions => {
+            Operation::GeminiInteractions
+        }
+        ProviderProtocol::Gemini if source == SourceProtocol::GeminiStream => {
+            Operation::GeminiStreamGenerateContent
+        }
+        ProviderProtocol::Gemini => Operation::GeminiGenerateContent,
     }
 }
 
@@ -67,6 +87,23 @@ pub fn convert_request(
     native_responses: bool,
     payload: &Value,
 ) -> Result<(Value, ConversionReport), SemanticError> {
+    let target_operation = legacy_target_operation(source, target, native_responses);
+    convert_request_for_operation(source, target, target_operation, native_responses, payload)
+}
+
+/// 目标 operation 已知时的请求转换入口。
+#[allow(clippy::result_large_err)]
+pub fn convert_request_for_operation(
+    source: SourceProtocol,
+    target: ProviderProtocol,
+    target_operation: Operation,
+    native_responses: bool,
+    payload: &Value,
+) -> Result<(Value, ConversionReport), SemanticError> {
+    adapter::ensure_combination_supported_for_operation(source, target, target_operation)?;
+    if target_operation == Operation::GeminiInteractions {
+        interactions::validate_conversion_request(source, payload)?;
+    }
     let inbound = adapter::inbound(source).ok_or_else(|| {
         SemanticError::unsupported(format!("入口协议 {} 无语义适配器", source.as_str()))
     })?;
@@ -74,9 +111,10 @@ pub fn convert_request(
     let ctx = OutboundContext {
         native_responses,
         kind: decoded_request.value.kind,
+        target_operation,
     };
-    let encoded =
-        outbound_adapter(target, native_responses).encode_request(&decoded_request.value, &ctx)?;
+    let encoded = outbound_adapter(target, native_responses, target_operation)
+        .encode_request(&decoded_request.value, &ctx)?;
     let mut report = decoded_request.report;
     report.diagnostics.extend(encoded.report.diagnostics);
     report.mark_lossy_if_needed();
@@ -94,15 +132,40 @@ pub fn convert_response(
     native_responses: bool,
     upstream: &Value,
 ) -> Result<(Value, ConversionReport), SemanticError> {
+    let target_operation = legacy_target_operation(source, target, native_responses);
+    convert_response_for_operation(
+        source,
+        target,
+        target_operation,
+        native_responses,
+        upstream,
+        "",
+    )
+}
+
+/// 目标 operation 已知时的响应转换入口；`requested_model` 非空时按目标
+/// 客户端协议回写 model，日志中的实际上游模型由转发层单独保留。
+#[allow(clippy::result_large_err)]
+pub fn convert_response_for_operation(
+    source: SourceProtocol,
+    target: ProviderProtocol,
+    target_operation: Operation,
+    native_responses: bool,
+    upstream: &Value,
+    requested_model: &str,
+) -> Result<(Value, ConversionReport), SemanticError> {
+    adapter::ensure_combination_supported_for_operation(source, target, target_operation)?;
     let inbound = adapter::inbound(source).ok_or_else(|| {
         SemanticError::unsupported(format!("入口协议 {} 无语义适配器", source.as_str()))
     })?;
     let ctx = OutboundContext {
         native_responses,
         kind: source.request_kind(),
+        target_operation,
     };
     let mut decoded_response: Decoded<SemanticResponse> =
-        outbound_adapter(target, native_responses).decode_response(upstream, &ctx)?;
+        outbound_adapter(target, native_responses, target_operation)
+            .decode_response(upstream, &ctx)?;
     // 上游语义的计费归属在解码侧按协议落定(与流式解码器同一口径):
     // openai 系 / gemini 的输入计数含缓存;anthropic 互斥;gemini 的
     // candidatesTokenCount 不含 thoughts。
@@ -119,6 +182,14 @@ pub fn convert_response(
                 usage.input_includes_cache = true;
             }
         }
+    }
+    if !requested_model.is_empty()
+        && matches!(
+            source,
+            SourceProtocol::OpenAi | SourceProtocol::OpenAiResponses
+        )
+    {
+        decoded_response.value.model = Some(requested_model.to_owned());
     }
     let mut report = decoded_response.report;
     report.source_usage = decoded_response.value.usage;

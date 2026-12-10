@@ -17,7 +17,7 @@
 
 use std::fmt;
 
-use crate::provider::ProviderProtocol;
+use crate::provider::{ProviderProtocol, endpoint_wire};
 use crate::semantic::SourceProtocol;
 use crate::semantic::model::RequestKind;
 use crate::wire::record::Representation;
@@ -78,8 +78,9 @@ impl BodyMode {
 }
 
 /// 网关实际处理的协议操作(不是 provider 家族名)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Operation {
+    #[default]
     ChatCompletions,
     Responses,
     Embeddings,
@@ -109,12 +110,25 @@ impl Operation {
         if source == SourceProtocol::GeminiStream && !stream {
             return Err(ContractViolation::InvalidStreaming { operation, stream });
         }
-        // Interactions 没有流式线格式契约:放行会把 `candidates[]` 冒充成
-        // interactions 表示,必须在规划层拒绝。
-        if source == SourceProtocol::GeminiInteractions && stream {
-            return Err(ContractViolation::InvalidStreaming { operation, stream });
-        }
         Ok(operation)
+    }
+
+    /// 由选中端点 wire 与运行时 stream 派生目标操作。
+    /// `SelectedEndpoint.key` 是目标 wire 的唯一事实，不再按客户端协议猜。
+    pub fn for_wire(wire: &str, stream: bool) -> Option<Self> {
+        match wire {
+            endpoint_wire::OPENAI_CHAT => Some(Self::ChatCompletions),
+            endpoint_wire::OPENAI_RESPONSES => Some(Self::Responses),
+            endpoint_wire::ANTHROPIC_MESSAGES => Some(Self::Messages),
+            endpoint_wire::GEMINI_GENERATE_CONTENT => Some(if stream {
+                Self::GeminiStreamGenerateContent
+            } else {
+                Self::GeminiGenerateContent
+            }),
+            "gemini_stream_generate_content" => Some(Self::GeminiStreamGenerateContent),
+            endpoint_wire::GEMINI_INTERACTIONS => Some(Self::GeminiInteractions),
+            _ => None,
+        }
     }
 
     pub fn request_kind(self) -> RequestKind {
@@ -443,6 +457,57 @@ fn translation_capabilities(operation: Operation) -> Vec<CapabilitySupport> {
     if operation == Operation::Embeddings {
         return Vec::new();
     }
+    if operation == Operation::GeminiInteractions {
+        return vec![
+            CapabilitySupport::equivalent(Capability::Text),
+            CapabilitySupport::degraded(
+                Capability::Refusal,
+                "Interactions 无独立 refusal 字段，按状态/错误映射到目标协议",
+            ),
+            CapabilitySupport::equivalent(Capability::Reasoning),
+            CapabilitySupport::unsupported(
+                Capability::ReasoningSignature,
+                "Interactions 首期仅迁移 reasoning 文本，签名/加密推理显式拒绝",
+            ),
+            CapabilitySupport::unsupported(
+                Capability::MultiCandidate,
+                "Interactions 首期按单候选处理，多候选请求拒绝",
+            ),
+            CapabilitySupport::equivalent(Capability::MultiItemPart),
+            CapabilitySupport::equivalent(Capability::ToolDefinitions),
+            CapabilitySupport::equivalent(Capability::ToolChoice),
+            CapabilitySupport::degraded(
+                Capability::ParallelToolCalls,
+                "Interactions 无独立 parallel_tool_calls 字段，按目标约束调整并诊断",
+            ),
+            CapabilitySupport::equivalent(Capability::ToolArgumentStreaming),
+            CapabilitySupport::equivalent(Capability::ToolResults),
+            CapabilitySupport::unsupported(Capability::BuiltinTools, "Google 内置工具不跨协议迁移"),
+            CapabilitySupport::unsupported(
+                Capability::StructuredOutput,
+                "结构化输出属 P6，首期显式拒绝",
+            ),
+            CapabilitySupport::unsupported(
+                Capability::MultimodalInput,
+                "图片/音频/视频/文件输入属 P6，首期显式拒绝",
+            ),
+            CapabilitySupport::unsupported(
+                Capability::MultimodalOutput,
+                "多模态输出没有跨协议等价表达",
+            ),
+            CapabilitySupport::degraded(
+                Capability::Annotations,
+                "Interactions 无通用 annotations 表达，保留诊断",
+            ),
+            CapabilitySupport::equivalent(Capability::Usage),
+            CapabilitySupport::equivalent(Capability::TerminalState),
+            CapabilitySupport::equivalent(Capability::Errors),
+            CapabilitySupport::unsupported(
+                Capability::StatefulReferences,
+                "previous id / continuation token / store 状态不跨协议迁移",
+            ),
+        ];
+    }
     vec![
         CapabilitySupport::equivalent(Capability::Text),
         CapabilitySupport::equivalent(Capability::Refusal),
@@ -490,6 +555,7 @@ fn translation_capabilities(operation: Operation) -> Vec<CapabilitySupport> {
 pub struct ExchangePlan {
     pub profile: RequestProfile,
     pub target: ProviderProtocol,
+    pub target_operation: Operation,
     pub request: PlannedBody,
     pub response: PlannedBody,
     pub response_representation: ResponseRepresentation,
@@ -509,78 +575,128 @@ impl ExchangePlan {
 }
 
 /// 出站前唯一规划入口。未知/不支持组合返回错误,不回退透传。
+/// 旧入口只有协议家族，Gemini 目标按源协议兼容推导；生产链路使用
+/// [`plan_exchange_for_target`] 传入选中端点的真实目标操作。
 pub fn plan_exchange(
     profile: RequestProfile,
     target: ProviderProtocol,
     native_responses: bool,
 ) -> Result<ExchangePlan, ContractViolation> {
+    let target_operation = match target {
+        ProviderProtocol::OpenAi => {
+            if native_responses {
+                Operation::Responses
+            } else {
+                Operation::ChatCompletions
+            }
+        }
+        ProviderProtocol::Anthropic => Operation::Messages,
+        ProviderProtocol::Gemini if profile.source == SourceProtocol::GeminiInteractions => {
+            Operation::GeminiInteractions
+        }
+        ProviderProtocol::Gemini if profile.stream => Operation::GeminiStreamGenerateContent,
+        ProviderProtocol::Gemini => Operation::GeminiGenerateContent,
+    };
+    plan_exchange_for_target(profile, target, target_operation, native_responses)
+}
+
+/// 按选中端点 wire 派生目标操作并规划整次交换。
+pub fn operation_for_wire(wire: &str, stream: bool) -> Result<Operation, ContractViolation> {
+    Operation::for_wire(wire, stream).ok_or_else(|| ContractViolation::UnknownTargetWire {
+        value: wire.to_owned(),
+    })
+}
+
+/// 源/目标组合下真正生效的目标操作。端点 wire 的默认聊天操作对
+/// embeddings 客户端不成立:无论落在哪个 OpenAI 端点 wire 上,目标都是
+/// Embeddings。URL 构造与交换计划必须共用本函数,避免二者分叉。
+pub fn effective_target_operation(
+    source: SourceProtocol,
+    target: ProviderProtocol,
+    wire_operation: Operation,
+) -> Operation {
+    if source == SourceProtocol::OpenAiEmbeddings && target == ProviderProtocol::OpenAi {
+        Operation::Embeddings
+    } else {
+        wire_operation
+    }
+}
+
+/// 目标 operation 已知时的规划入口；源操作与目标操作必须始终分开。
+pub fn plan_exchange_for_target(
+    profile: RequestProfile,
+    target: ProviderProtocol,
+    target_operation: Operation,
+    native_responses: bool,
+) -> Result<ExchangePlan, ContractViolation> {
     let source = profile.source;
-    match (source, target) {
-        (
-            SourceProtocol::OpenAiEmbeddings,
-            ProviderProtocol::Anthropic | ProviderProtocol::Gemini,
-        ) => {
-            return Err(ContractViolation::UnsupportedCombination {
-                source,
-                target,
-                reason: "embeddings 仅支持 OpenAI 上游;到 Anthropic/Gemini 无操作契约",
-            });
-        }
-        (
-            SourceProtocol::GeminiInteractions,
-            ProviderProtocol::OpenAi | ProviderProtocol::Anthropic,
-        ) => {
-            return Err(ContractViolation::UnsupportedCombination {
-                source,
-                target,
-                reason: "Gemini Interactions 仅支持 Gemini 上游;非 Gemini 无完整契约",
-            });
-        }
-        _ => {}
+    let target_operation = effective_target_operation(source, target, target_operation);
+    if source == SourceProtocol::OpenAiEmbeddings && target != ProviderProtocol::OpenAi {
+        return Err(ContractViolation::UnsupportedCombination {
+            source,
+            target,
+            reason: "embeddings 仅支持 OpenAI 上游;到聊天协议无操作契约",
+        });
+    }
+    if source == SourceProtocol::GeminiInteractions
+        && target_operation != Operation::GeminiInteractions
+    {
+        return Err(ContractViolation::UnsupportedCombination {
+            source,
+            target,
+            reason: "Gemini Interactions 反向转换属 P5，当前仅支持原生 Interactions 上游",
+        });
+    }
+    if target_operation == Operation::GeminiInteractions
+        && !matches!(
+            source,
+            SourceProtocol::OpenAi
+                | SourceProtocol::OpenAiResponses
+                | SourceProtocol::GeminiInteractions
+        )
+    {
+        return Err(ContractViolation::UnsupportedCombination {
+            source,
+            target,
+            reason: "Interactions 上游首期仅支持 OpenAI Chat/Responses 客户端与原生 Interactions",
+        });
+    }
+    if target_operation == Operation::Embeddings && source != SourceProtocol::OpenAiEmbeddings {
+        return Err(ContractViolation::UnsupportedCombination {
+            source,
+            target,
+            reason: "Embeddings 操作仅支持 OpenAI Embeddings 入口",
+        });
     }
 
-    let native = match (source, target) {
-        // OpenAI 上游的线格式由 `type` 决定:chat 客户端打到 responses-style
-        // 上游必须 Translate,不能按同一协议家族误判为 Raw。
-        (SourceProtocol::OpenAi, ProviderProtocol::OpenAi) => !native_responses,
-        (SourceProtocol::OpenAiResponses, ProviderProtocol::OpenAi) => native_responses,
-        (SourceProtocol::Anthropic, ProviderProtocol::Anthropic) => true,
-        (SourceProtocol::Gemini | SourceProtocol::GeminiStream, ProviderProtocol::Gemini) => true,
-        (SourceProtocol::OpenAiEmbeddings, ProviderProtocol::OpenAi) => true,
-        _ => false,
-    };
-
-    let response_representation = expected_representation(profile.operation, profile.stream);
-
+    let response_representation = expected_representation(target_operation, profile.stream);
+    let native = profile.operation == target_operation;
     if native {
+        let request = if target_operation == Operation::GeminiInteractions {
+            PlannedBody::patch()
+        } else {
+            PlannedBody::raw()
+        };
         return Ok(ExchangePlan {
             profile,
             target,
-            request: PlannedBody::raw(),
+            target_operation,
+            request,
             response: PlannedBody::raw(),
             response_representation,
             loss: LossContract::lossless(),
         });
     }
 
-    if source == SourceProtocol::GeminiInteractions && target == ProviderProtocol::Gemini {
-        return Ok(ExchangePlan {
-            profile,
-            target,
-            request: PlannedBody::patch(),
-            response: PlannedBody::translate(),
-            response_representation,
-            loss: LossContract::translated(profile.operation),
-        });
-    }
-
+    let _ = native_responses;
     Ok(ExchangePlan {
         profile,
         target,
+        target_operation,
         request: PlannedBody::translate(),
         response: PlannedBody::translate(),
         response_representation,
-        loss: LossContract::translated(profile.operation),
+        loss: LossContract::translated(target_operation),
     })
 }
 
@@ -606,7 +722,13 @@ fn expected_representation(operation: Operation, stream: bool) -> ResponseRepres
             }
         }
         Operation::GeminiStreamGenerateContent => ResponseRepresentation::JsonOrSse,
-        Operation::GeminiInteractions => ResponseRepresentation::Json,
+        Operation::GeminiInteractions => {
+            if stream {
+                ResponseRepresentation::Sse
+            } else {
+                ResponseRepresentation::Json
+            }
+        }
     }
 }
 
@@ -702,6 +824,17 @@ pub fn select_response_executor(
         }
     };
     let expected = plan.response_representation;
+    if plan.target_operation == Operation::GeminiInteractions {
+        return match (plan.profile.stream, actual) {
+            (true, Representation::Sse) => Ok(ResponseExecutor::Sse),
+            (false, Representation::Json) => Ok(ResponseExecutor::Json),
+            _ => Err(ContractViolation::UnexpectedRepresentation {
+                expected,
+                actual,
+                content_type: content_type.to_owned(),
+            }),
+        };
+    }
     match (plan.profile.stream, actual) {
         (true, Representation::Sse) if expected.accepts(Representation::Sse) => {
             Ok(ResponseExecutor::Sse)
@@ -746,6 +879,9 @@ pub enum ContractViolation {
         target: ProviderProtocol,
         reason: &'static str,
     },
+    UnknownTargetWire {
+        value: String,
+    },
     OperationMismatch {
         source: SourceProtocol,
         expected: Operation,
@@ -782,6 +918,9 @@ impl fmt::Display for ContractViolation {
                 source.as_str(),
                 target.as_str()
             ),
+            Self::UnknownTargetWire { value } => {
+                write!(f, "unknown target wire operation: {value}")
+            }
             Self::OperationMismatch {
                 source,
                 expected,

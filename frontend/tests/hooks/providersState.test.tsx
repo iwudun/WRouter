@@ -589,22 +589,88 @@ describe("useProvidersState 聊天/决策端点与 Gemini", () => {
     expect(result.current.config.Providers[0]?.modelWires).toEqual({ m1: "openai_chat_completions" });
   });
 
-  it("存量未知 Gemini 主类型只读，默认切换不改写", () => {
+  it("Interactions 可提升为默认，保留 Full query 并使用 Gemini 家族", () => {
     mockWindowWr();
     const { result } = renderHook(() => useHarness({
       config: {
         Providers: [seedProvider({
           endpoints: {
-            gemini_generate_content: { api_base_url: "https://gemini.example/v1beta", urlMode: "base" }
+            gemini_interactions: {
+              api_base_url: "https://gemini.example/gateway/v1/interactions?alt=sse",
+              urlMode: "full"
+            }
           },
-          type: "gemini_interactions"
+          modelWires: { m1: "gemini_interactions" }
         })]
       }
     }), { wrapper: makeWrapper() });
 
-    act(() => result.current.setProviderDefaultEndpoint(0, "gemini_generate_content"));
-    expect(result.current.config.Providers[0]?.type).toBe("gemini_interactions");
-    expect(result.current.config.Providers[0]?.endpoints?.gemini_generate_content).toBeTruthy();
+    act(() => result.current.setProviderDefaultEndpoint(0, "gemini_interactions"));
+    const provider = result.current.config.Providers[0]!;
+    expect(provider.type).toBe("gemini_interactions");
+    expect(provider.protocol).toBe("gemini");
+    expect(provider.api_base_url).toBe("https://gemini.example/gateway/v1/interactions?alt=sse");
+    expect(provider.urlMode).toBe("full");
+    expect(provider.endpoints?.gemini_interactions).toBeUndefined();
+    expect(provider.endpoints?.openai_chat_completions?.api_base_url).toBe("https://api.example.com/v1");
+    expect(provider.modelWires?.m1).toBe("gemini_interactions");
+  });
+
+  it("Interactions 主端点 Full 保存拒绝错误路径和 fragment", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: { Providers: [seedProvider({ type: "gemini_interactions", protocol: "gemini", urlMode: "full" })] }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderBaseUrl(0, "https://host/v1/other"));
+    expect(result.current.actionError).toBe("Gemini Interactions Full URL must end with /interactions.");
+    expect(result.current.config.Providers[0]?.api_base_url).toBe("https://api.example.com/v1");
+
+    act(() => result.current.setProviderBaseUrl(0, "https://host/v1/interactions#part"));
+    expect(result.current.actionError).toBe("Gemini Interactions Full URL cannot include a fragment.");
+    expect(result.current.config.Providers[0]?.api_base_url).toBe("https://api.example.com/v1");
+  });
+
+  it("Interactions 附加端点 Base 归一化，Full 校验失败时不写入", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: { Providers: [seedProvider()] }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderEndpoints(0, {
+      gemini_interactions: { api_base_url: "https://host/gateway/v1beta/interactions", urlMode: "base" }
+    }));
+    expect(result.current.config.Providers[0]?.endpoints?.gemini_interactions).toEqual({
+      api_base_url: "https://host/gateway/v1beta",
+      urlMode: "base"
+    });
+
+    act(() => result.current.setProviderEndpoints(0, {
+      gemini_interactions: { api_base_url: "https://host/v1/other", urlMode: "full" }
+    }));
+    expect(result.current.actionError).toBe("Gemini Interactions Full URL must end with /interactions.");
+    expect(result.current.config.Providers[0]?.endpoints?.gemini_interactions?.api_base_url).toBe("https://host/gateway/v1beta");
+  });
+
+  it("Interactions 模型绑定与端点删除清理按聊天 wire 处理", () => {
+    mockWindowWr();
+    const { result } = renderHook(() => useHarness({
+      config: {
+        Providers: [seedProvider({
+          endpoints: {
+            gemini_interactions: { api_base_url: "https://host/v1/interactions", models: ["m1"], urlMode: "full" }
+          },
+          models: ["m1", "m2"]
+        })]
+      }
+    }), { wrapper: makeWrapper() });
+
+    act(() => result.current.setProviderModelWire(0, "m2", "gemini_interactions"));
+    expect(result.current.config.Providers[0]?.modelWires?.m2).toBe("gemini_interactions");
+    expect(result.current.config.Providers[0]?.endpoints?.gemini_interactions?.models).toEqual(["m1", "m2"]);
+
+    act(() => result.current.setProviderEndpoints(0, {}));
+    expect(result.current.config.Providers[0]?.modelWires).toBeUndefined();
   });
 });
 

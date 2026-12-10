@@ -172,3 +172,53 @@ async fn gemini_stream_from_anthropic_assembles_tool_arguments() {
     assert_eq!(call["id"], json!("toolu_1"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Interactions 非 completed 状态不能被 OpenAI 转换器伪装成成功响应。
+#[tokio::test]
+async fn interactions_non_completed_status_is_rejected_during_conversion() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/interactions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "interaction_pending",
+            "status": "requires_continuation",
+            "model": "m-test",
+            "continuation_token": "opaque",
+            "steps": [{
+                "type": "model_output",
+                "content": [{"type": "text", "text": "partial"}],
+            }],
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (app, dir) = build_app(
+        "p4-interactions-non-completed",
+        json!([provider_entry(
+            &server.uri(),
+            json!({"protocol": "gemini", "type": "gemini_interactions"})
+        )]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1/chat/completions",
+        json!({
+            "model": "prov-test/m-test",
+            "messages": [{"role": "user", "content": "hi"}],
+        }),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("requires_continuation"),
+        "{body}"
+    );
+    assert!(body.get("choices").is_none(), "不得返回伪成功正文: {body}");
+    let _ = std::fs::remove_dir_all(dir);
+}

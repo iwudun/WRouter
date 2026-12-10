@@ -505,6 +505,10 @@ pub struct SemanticResponse {
     pub model: Option<String>,
     #[serde(default)]
     pub candidates: Vec<ResponseCandidate>,
+    /// Interactions → OpenAI 的有序输出步骤；非空时是唯一权威表示，
+    /// `candidates` 保持为空，避免双事实源。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ordered_steps: Vec<OrderedStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage: Option<Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -525,6 +529,7 @@ impl SemanticResponse {
             id: None,
             model: None,
             candidates: Vec::new(),
+            ordered_steps: Vec::new(),
             usage: None,
             finish: None,
             refusal: None,
@@ -542,6 +547,14 @@ impl SemanticResponse {
     /// 全候选文本聚合(跨候选,镜像旧实现 text parts concat 行为)。
     pub fn joined_text(&self) -> String {
         let mut out = String::new();
+        if !self.ordered_steps.is_empty() {
+            for step in &self.ordered_steps {
+                if let OrderedStep::Text { text } = step {
+                    out.push_str(text);
+                }
+            }
+            return out;
+        }
         for candidate in &self.candidates {
             for part in &candidate.content {
                 if let ContentPart::Text { text } = part {
@@ -585,6 +598,16 @@ impl ResponseCandidate {
             extensions: Extensions::default(),
         }
     }
+}
+
+/// Interactions → OpenAI 的最小有序输出表示。仅在 `ordered_steps` 非空时
+/// 作为权威事实；OpenAI Chat/Responses 编码器负责投影，不再回写 candidates。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OrderedStep {
+    Text { text: String },
+    Reasoning { text: String },
+    ToolCall { call: ToolCall },
 }
 
 /// 结束原因语义枚举(契约 §3.6 冻结映射表;未知原值 Opaque + 诊断)。

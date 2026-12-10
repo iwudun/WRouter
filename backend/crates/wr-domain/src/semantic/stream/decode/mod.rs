@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use crate::protocol::contract::Operation;
 use crate::provider::ProviderProtocol;
 use crate::semantic::error::SemanticError;
 use crate::semantic::ir::{SnapshotFormat, StreamUpdate};
@@ -10,14 +11,16 @@ use crate::sse::SseEvent;
 
 mod anthropic;
 mod gemini;
+mod gemini_interactions;
 mod openai;
 mod responses;
 
 pub(super) use anthropic::decode_anthropic_upstream;
 pub(super) use gemini::decode_gemini_upstream;
+pub(super) use gemini_interactions::decode_gemini_interactions_upstream;
 pub(super) use openai::decode_openai_upstream;
-pub use responses::{responses_done_arguments, responses_function_call_id};
 pub(super) use responses::decode_responses_upstream;
+pub use responses::{responses_done_arguments, responses_function_call_id};
 
 /// 一帧里携带的完整响应快照(仍以原始 JSON 保留,不在这里压成 IR)。
 /// 快照与内容/usage/finish 事实可以同帧共存(P2-1)。
@@ -42,6 +45,17 @@ pub struct DecodedFrame {
 
 /// 一帧的完整事实解码:语义事件 + 层级更新 + 可选的完整响应快照。
 pub fn decode_upstream_frame(protocol: ProviderProtocol, event: &SseEvent) -> DecodedFrame {
+    let operation = match protocol {
+        ProviderProtocol::OpenAi => Operation::ChatCompletions,
+        ProviderProtocol::Anthropic => Operation::Messages,
+        ProviderProtocol::Gemini => Operation::GeminiStreamGenerateContent,
+    };
+    decode_upstream_frame_for_operation(operation, event)
+}
+
+/// operation-aware 解码入口；Interactions 与 GenerateContent 不再共用
+/// 一个 Gemini 解释器。
+pub fn decode_upstream_frame_for_operation(operation: Operation, event: &SseEvent) -> DecodedFrame {
     if event.is_done_sentinel() {
         return DecodedFrame {
             events: vec![SemanticEvent::StreamEnd { incomplete: false }],
@@ -50,6 +64,7 @@ pub fn decode_upstream_frame(protocol: ProviderProtocol, event: &SseEvent) -> De
             sequence: None,
         };
     }
+    let protocol = protocol_for_operation(operation);
     let Some(value) = event.json() else {
         let error = opaque_upstream(protocol, event, Value::Null);
         let update = StreamUpdate::Opaque {
@@ -75,15 +90,21 @@ pub fn decode_upstream_frame(protocol: ProviderProtocol, event: &SseEvent) -> De
             value: snapshot.value.clone(),
         });
     }
-    let sequence = matches!(protocol, ProviderProtocol::OpenAi)
+    let sequence = matches!(operation, Operation::ChatCompletions | Operation::Responses)
         .then(|| value.get("sequence_number").and_then(Value::as_u64))
         .flatten();
-    let recognized = match protocol {
-        ProviderProtocol::OpenAi => decode_openai_upstream(event, &value, &mut out, &mut updates),
-        ProviderProtocol::Anthropic => {
-            decode_anthropic_upstream(event, &value, &mut out, &mut updates)
+    let recognized = match operation {
+        Operation::ChatCompletions | Operation::Responses => {
+            decode_openai_upstream(event, &value, &mut out, &mut updates)
         }
-        ProviderProtocol::Gemini => decode_gemini_upstream(event, &value, &mut out, &mut updates),
+        Operation::Messages => decode_anthropic_upstream(event, &value, &mut out, &mut updates),
+        Operation::GeminiGenerateContent | Operation::GeminiStreamGenerateContent => {
+            decode_gemini_upstream(event, &value, &mut out, &mut updates)
+        }
+        Operation::GeminiInteractions => {
+            decode_gemini_interactions_upstream(event, &value, &mut out, &mut updates)
+        }
+        Operation::Embeddings => false,
     };
     if !recognized && out.is_empty() {
         out.push(opaque_upstream(protocol, event, value.clone()));
@@ -94,6 +115,18 @@ pub fn decode_upstream_frame(protocol: ProviderProtocol, event: &SseEvent) -> De
         updates,
         snapshot,
         sequence,
+    }
+}
+
+fn protocol_for_operation(operation: Operation) -> ProviderProtocol {
+    match operation {
+        Operation::ChatCompletions | Operation::Responses | Operation::Embeddings => {
+            ProviderProtocol::OpenAi
+        }
+        Operation::Messages => ProviderProtocol::Anthropic,
+        Operation::GeminiGenerateContent
+        | Operation::GeminiStreamGenerateContent
+        | Operation::GeminiInteractions => ProviderProtocol::Gemini,
     }
 }
 

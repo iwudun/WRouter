@@ -134,7 +134,8 @@
       "regenerated_id",
       "unmapped_enum",
       "opaque_preserved",
-      "merged_content"
+      "merged_content",
+      "adjusted_value"
     ],
     "metrics": ["gateway_conversions_total", "gateway_conversion_diagnostics_total", "gateway_conversion_duration_us_sum", "gateway_conversion_duration_us_max"],
     "notes": "E(2026-10-12): semantic pipeline is the only supported conversion engine (request/response/stream); same-protocol native passthrough and vendor fixup hooks preserved. Strategy/elapsed/diagnostic codes are recorded per attempt in call logs (retry_attempts[].conversion) and in-memory metrics without any payload or secret.",

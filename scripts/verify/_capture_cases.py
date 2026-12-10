@@ -52,7 +52,7 @@ def _write_upstream_sample(case_dir: Path, case_id: str, spec_ref: str, requests
 
 def _assert_live_expectations(case, live: dict) -> None:
     if case.expected_status is not None and live.get("status") != case.expected_status:
-        raise RuntimeError(f"{case.id}: status {live.get('status')!r} != expected {case.expected_status!r}")
+        raise RuntimeError(f"{case.id}: status {live.get('status')!r} != expected {case.expected_status!r}; body={live.get('json')!r}")
     if case.expected_response_contains:
         if live.get("kind") == "sse":
             text = "\n".join(live.get("events", []))
@@ -60,7 +60,7 @@ def _assert_live_expectations(case, live: dict) -> None:
             text = json.dumps(live.get("json"), ensure_ascii=False, sort_keys=True)
         for expected in case.expected_response_contains:
             if expected not in text:
-                raise RuntimeError(f"{case.id}: response does not contain expected text {expected!r}")
+                raise RuntimeError(f"{case.id}: response does not contain expected text {expected!r}; body={live.get('json')!r} events={live.get('events')!r}")
 
 
 def _assert_upstream_expectations(case, requests: list[dict]) -> None:
@@ -75,6 +75,20 @@ def _assert_upstream_expectations(case, requests: list[dict]) -> None:
         raise RuntimeError(
             f"{case.id}: expected header assertions for {len(case.expected_upstream_headers)} requests, got {len(requests)}"
         )
+    if case.expected_upstream_bodies is not None:
+        if len(case.expected_upstream_bodies) != len(requests):
+            raise RuntimeError(
+                f"{case.id}: expected body assertions for {len(case.expected_upstream_bodies)} requests, got {len(requests)}"
+            )
+        for index, request in enumerate(requests):
+            expected = case.expected_upstream_bodies[index]
+            if expected is None:
+                continue
+            actual = json.loads(request.get("body") or "{}")
+            if actual != expected:
+                raise RuntimeError(
+                    f"{case.id}: upstream[{index}].body={actual!r} != expected {expected!r}"
+                )
     for index, request in enumerate(requests):
         expected = case.expected_upstream_headers[index] if index < len(case.expected_upstream_headers) else {}
         headers = request.get("headers", {})

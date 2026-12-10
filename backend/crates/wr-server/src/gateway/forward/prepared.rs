@@ -6,11 +6,14 @@
 //! 执行器。未知客户端协议、未知组合与未规划表示都显式失败,不回退透传。
 
 use wr_domain::protocol::contract::{
-    ContractViolation, ExchangePlan, RequestProfile, ResponseExecutor, plan_exchange,
-    select_response_executor,
+    ContractViolation, ExchangePlan, RequestProfile, ResponseExecutor, operation_for_wire,
+    plan_exchange_for_target, select_response_executor,
 };
-use wr_domain::provider::{Provider, ProviderProtocol};
+use wr_domain::provider::{Provider, ProviderProtocol, SelectedEndpoint};
 use wr_domain::semantic::SourceProtocol;
+
+#[cfg(test)]
+use wr_domain::protocol::contract::plan_exchange;
 
 /// 一次上游交换的出站计划(每个候选/目标构造一次)。
 #[derive(Debug, Clone)]
@@ -21,6 +24,7 @@ pub(super) struct PreparedExchange {
 }
 
 impl PreparedExchange {
+    #[cfg(test)]
     pub(super) fn new(
         client_protocol: &str,
         stream: bool,
@@ -35,6 +39,33 @@ impl PreparedExchange {
         let plan = plan_exchange(
             profile,
             provider.protocol,
+            provider.serves_openai_responses_natively(),
+        )?;
+        Ok(Self {
+            source,
+            target: provider.protocol,
+            plan,
+        })
+    }
+
+    /// 生产入口：目标操作来自本次实际选中的端点。
+    pub(super) fn new_with_selected(
+        client_protocol: &str,
+        stream: bool,
+        provider: &Provider,
+        selected: &SelectedEndpoint,
+    ) -> Result<Self, ContractViolation> {
+        let source = SourceProtocol::parse(client_protocol).ok_or_else(|| {
+            ContractViolation::UnknownSourceProtocol {
+                value: client_protocol.to_owned(),
+            }
+        })?;
+        let profile = RequestProfile::for_source(source, stream)?;
+        let target_operation = operation_for_wire(&selected.key, stream)?;
+        let plan = plan_exchange_for_target(
+            profile,
+            provider.protocol,
+            target_operation,
             provider.serves_openai_responses_natively(),
         )?;
         Ok(Self {
@@ -85,7 +116,7 @@ impl<'a> AttemptContext<'a> {
     /// 低基数诊断标签(不写请求体/凭据)。
     pub(super) fn trace_fields(&self) -> String {
         format!(
-            "request_id={} attempt={} provider={} account={} model={} source={} operation={} target={} request_mode={} response_mode={} fidelity={}",
+            "request_id={} attempt={} provider={} account={} model={} source={} operation={} target_operation={} target={} request_mode={} response_mode={} fidelity={}",
             self.request_id,
             self.attempt,
             self.provider.id,
@@ -93,6 +124,7 @@ impl<'a> AttemptContext<'a> {
             self.model,
             self.exchange.source.as_str(),
             self.exchange.plan.profile.operation.as_str(),
+            self.exchange.plan.target_operation.as_str(),
             self.exchange.target.as_str(),
             self.exchange.plan.request.mode.as_str(),
             self.exchange.plan.response.mode.as_str(),
@@ -115,7 +147,10 @@ mod tests {
     fn provider(protocol: &str) -> Provider {
         let mut raw = serde_json::Map::new();
         raw.insert("id".to_owned(), json!("p"));
-        raw.insert("api_base_url".to_owned(), json!("https://upstream.example/v1"));
+        raw.insert(
+            "api_base_url".to_owned(),
+            json!("https://upstream.example/v1"),
+        );
         raw.insert("protocol".to_owned(), json!(protocol));
         Provider::from_raw(&raw).unwrap()
     }

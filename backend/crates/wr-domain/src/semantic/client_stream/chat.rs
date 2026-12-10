@@ -12,6 +12,19 @@ use crate::usage::Usage;
 
 use super::opening_arguments;
 
+fn chat_usage_payload(usage: Usage) -> Value {
+    let mut payload = json!({
+        "prompt_tokens": usage.input_tokens,
+        "completion_tokens": usage.output_tokens,
+        "total_tokens": usage.total_tokens,
+        "prompt_tokens_details": {"cached_tokens": usage.cache_read_tokens},
+    });
+    if usage.reasoning_tokens != 0 {
+        payload["completion_tokens_details"] = json!({"reasoning_tokens": usage.reasoning_tokens});
+    }
+    payload
+}
+
 pub(super) struct ChatClient {
     completion_id: String,
     model: String,
@@ -98,12 +111,7 @@ impl ChatClient {
             }],
         });
         if usage.total_tokens != 0 && !self.usage_sent {
-            chunk["usage"] = json!({
-                "prompt_tokens": usage.input_tokens,
-                "completion_tokens": usage.output_tokens,
-                "total_tokens": usage.total_tokens,
-                "prompt_tokens_details": {"cached_tokens": usage.cache_read_tokens},
-            });
+            chunk["usage"] = chat_usage_payload(usage);
             self.usage_sent = true;
         }
         encode_sse(None, SsePayload::Json(&chunk))
@@ -240,12 +248,7 @@ impl ChatClient {
             let mut chunk = self.chunk(candidate, &json!({}));
             chunk["choices"][0]["finish_reason"] = json!("stop");
             if usage.total_tokens != 0 && !self.usage_sent {
-                chunk["usage"] = json!({
-                    "prompt_tokens": usage.input_tokens,
-                    "completion_tokens": usage.output_tokens,
-                    "total_tokens": usage.total_tokens,
-                    "prompt_tokens_details": {"cached_tokens": usage.cache_read_tokens},
-                });
+                chunk["usage"] = chat_usage_payload(usage);
                 self.usage_sent = true;
             }
             frames.push(encode_sse(None, SsePayload::Json(&chunk)));
@@ -269,12 +272,7 @@ impl ChatClient {
             "model": self.model,
             "choices": [],
         });
-        chunk["usage"] = json!({
-            "prompt_tokens": usage.input_tokens,
-            "completion_tokens": usage.output_tokens,
-            "total_tokens": usage.total_tokens,
-            "prompt_tokens_details": {"cached_tokens": usage.cache_read_tokens},
-        });
+        chunk["usage"] = chat_usage_payload(usage);
         encode_sse(None, SsePayload::Json(&chunk))
     }
 }

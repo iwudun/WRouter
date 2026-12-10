@@ -4,7 +4,7 @@
 
 use super::prepared::PreparedExchange;
 use super::*;
-use wr_domain::protocol::contract::ResponseExecutor;
+use wr_domain::protocol::contract::{BodyMode, Operation, ResponseExecutor};
 
 // ---------------------------------------------------------------------------
 // 非流式转发
@@ -137,9 +137,7 @@ pub async fn forward_json(
         );
         return Ok(ForwardJsonResult {
             status: 400,
-            body: json!({
-                "error": {"type": "model_not_found", "message": message, "code": "model_not_found"}
-            }),
+            body: client_error_body(protocol, 400, "model_not_found", &message),
             headers: Vec::new(),
             raw_body: None,
         });
@@ -178,9 +176,7 @@ pub async fn forward_json(
         );
         return Ok(ForwardJsonResult {
             status: 400,
-            body: json!({
-                "error": {"type": "context_too_long", "message": message, "code": "context_too_long"}
-            }),
+            body: client_error_body(protocol, 400, "context_too_long", &message),
             headers: Vec::new(),
             raw_body: None,
         });
@@ -211,9 +207,7 @@ pub async fn forward_json(
         );
         return Ok(ForwardJsonResult {
             status: 403,
-            body: json!({
-                "error": {"type": "model_forbidden", "message": message, "code": "model_forbidden"}
-            }),
+            body: client_error_body(protocol, 403, "model_forbidden", &message),
             headers: Vec::new(),
             raw_body: None,
         });
@@ -350,65 +344,13 @@ pub async fn forward_json(
     }
 
     // --- 幂等重放(R4.4)-------------------------------------------------
+    // 真正 lookup 延迟到候选计划确定目标 operation 之后；Interactions 上游
+    // 必须完全跳过幂等，不能先查/先写再发现目标是 Interactions。
     let idem_config = snapshot.config.reliability.idempotency.clone();
-    let cache_key = idempotency_header(&headers, &idem_config.header_name)
+    let mut cache_key = idempotency_header(&headers, &idem_config.header_name)
         .map(|key| idempotency_store_key(&key, protocol, &payload));
-    if let Some(store_key) = cache_key.as_deref() {
-        let hash = request_hash(&payload, protocol);
-        match deps.idempotency.lookup(store_key, &hash).await {
-            Err(_) => {
-                let mut conflict = serde_json::Map::new();
-                conflict.insert("error".to_owned(), json!("idempotency_key_conflict"));
-                deps.record_log_extra(
-                    &snapshot,
-                    request_id,
-                    &RequestLogEvent {
-                        protocol: protocol.to_owned(),
-                        model: model.clone(),
-                        status: 409,
-                        stream: false,
-                        duration_ms: elapsed_ms(started),
-                        provider_attempts: trail_provider_ids(&attempts),
-                        retry_attempts: trail_values(&attempts),
-                        end_reason: "idempotency_conflict",
-                        provider: None,
-                        account: None,
-                        api_key_id: Some(identity.key_id.clone()),
-                        first_byte_ms: None,
-                        error: Some("idempotency_key_conflict".to_owned()),
-                    },
-                    RequestLogExtra {
-                        extra: conflict,
-                        ..failure_log_extra(
-                            deps, &snapshot, identity, &headers, &payload, None, None,
-                        )
-                    },
-                );
-                return Ok(ForwardJsonResult {
-                    status: 409,
-                    body: json!({
-                        "error": {
-                            "message": "Idempotency key was reused with a different request.",
-                            "code": "idempotency_key_conflict",
-                        }
-                    }),
-                    headers: Vec::new(),
-                    raw_body: None,
-                });
-            }
-            Ok(Some(entry)) if entry.state == EntryState::Completed => {
-                // 重放命中:与 Python 一致直接返回缓存体,不再落新日志行。
-                return Ok(ForwardJsonResult {
-                    status: entry.status_code as u16,
-                    body: entry.payload,
-                    headers: Vec::new(),
-                    raw_body: None,
-                });
-            }
-            Ok(_) => {}
-        }
-        deps.idempotency.put_pending(store_key, &hash).await;
-    }
+    let idempotency_hash = cache_key.as_ref().map(|_| request_hash(&payload, protocol));
+    let mut idempotency_checked = false;
 
     // --- 三层回退请求 ----------------------------------------------------
     // 全链耗尽/无候选:先落一条 no_provider 审计行,再把异常外抛给 HTTP 层
@@ -432,7 +374,8 @@ pub async fn forward_json(
         hit_account,
         actual_model,
         proxy_source,
-        byte_exact,
+        exchange,
+        selected_endpoint,
     } = match request_with_fallback(
         deps,
         &snapshot,
@@ -452,10 +395,16 @@ pub async fn forward_json(
         started,
         &inbound_raw,
         &inbound_value,
+        &mut cache_key,
+        &mut idempotency_checked,
+        idempotency_hash.clone(),
+        identity,
+        &headers,
     )
     .await
     {
         Ok(success) => success,
+        Err(ForwardFailure::Response(result)) => return Ok(result),
         Err(ForwardFailure::QueueRejected {
             status,
             message,
@@ -487,9 +436,7 @@ pub async fn forward_json(
             );
             return Ok(ForwardJsonResult {
                 status,
-                body: json!({
-                    "error": {"type": "concurrency_limited", "message": message, "code": "concurrency_limited"}
-                }),
+                body: client_error_body(protocol, status, "concurrency_limited", &message),
                 headers: Vec::new(),
                 raw_body: None,
             });
@@ -513,27 +460,132 @@ pub async fn forward_json(
     };
 
     // --- 响应表示执行(P3-1)----------------------------------------------
-    // 原生 Raw 成功响应 → 原字节透传(不强制 Value 重序列化);聚合只按
-    // 协议路径回写 model(R8)。非流面只接受 JSON 表示:SSE 属未规划
-    // 表示,不做流聚合(W2-2 定案)。
-    let native_raw = byte_exact
+    // 响应阶段只消费本次实际 plan，禁止按源协议重新规划。Interactions 原生
+    // 格是请求 Patch / 响应 Raw，不能再用整体 is_byte_exact() 判定。
+    let native_interactions = protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS
+        && exchange.plan.target_operation == Operation::GeminiInteractions;
+    if response.status < 400
+        && let Err(error) = exchange.select_executor(Some(response.content_type()))
+    {
+        let message = format!("upstream response representation rejected: {error}");
+        deps.record_log_extra(
+            &snapshot,
+            request_id,
+            &RequestLogEvent {
+                protocol: protocol.to_owned(),
+                model: model.clone(),
+                status: 502,
+                stream: false,
+                duration_ms: elapsed_ms(started),
+                provider_attempts: trail_provider_ids(&attempts),
+                retry_attempts: trail_values(&attempts),
+                end_reason: "conversion_failed",
+                provider: Some(provider.id.clone()),
+                account: hit_account.clone(),
+                api_key_id: Some(identity.key_id.clone()),
+                first_byte_ms: None,
+                error: Some(message.clone()),
+            },
+            failure_log_extra(deps, &snapshot, identity, &headers, &payload, None, None),
+        );
+        return Ok(ForwardJsonResult {
+            status: 502,
+            body: client_error_body(protocol, 502, "UPSTREAM_PROTOCOL_ERROR", &message),
+            headers: Vec::new(),
+            raw_body: None,
+        });
+    }
+    let native_raw = exchange.plan.response.mode == BodyMode::Raw
         && response.status < 400
         && matches!(
-            PreparedExchange::new(protocol, false, &provider)
-                .and_then(|exchange| exchange.select_executor(Some(response.content_type()))),
+            exchange.select_executor(Some(response.content_type())),
             Ok(ResponseExecutor::Json)
         );
-    // 20261126_01 §4.2:计费/日志用量取上游语义 —— native_raw 直解分支
-    // (body 即上游原对象)按协议定位 usage 对象归一;decode 分支用
-    // decode_upstream_json 带回的 upstream_usage。
-    let (body, raw_body, upstream_usage) = if native_raw {
+    let conversion_requested_model =
+        if exchange.plan.target_operation == Operation::GeminiInteractions {
+            client_requested_model.as_str()
+        } else {
+            ""
+        };
+    let (body, raw_body, upstream_usage) = if native_interactions && response.status >= 400 {
         let parsed = serde_json::from_slice::<Value>(&response.body).ok();
+        match parsed {
+            Some(value) if is_google_error_body(&value) => (
+                value,
+                Some(response.body.clone()),
+                wr_domain::usage::Usage::empty(),
+            ),
+            Some(value) => {
+                let upstream_error = classify_upstream_error(response.status, &value);
+                (
+                    domain_protocol::interactions_error(
+                        response.status,
+                        &upstream_error.error_type,
+                        &upstream_error.message,
+                    ),
+                    None,
+                    wr_domain::usage::Usage::empty(),
+                )
+            }
+            None => (
+                domain_protocol::interactions_error(
+                    response.status,
+                    "UPSTREAM_PROTOCOL_ERROR",
+                    "Upstream returned a non-JSON error body",
+                ),
+                None,
+                wr_domain::usage::Usage::empty(),
+            ),
+        }
+    } else if native_raw {
+        let parsed = serde_json::from_slice::<Value>(&response.body).ok();
+        if native_interactions && parsed.is_none() {
+            deps.record_log_extra(
+                &snapshot,
+                request_id,
+                &RequestLogEvent {
+                    protocol: protocol.to_owned(),
+                    model: model.clone(),
+                    status: 502,
+                    stream: false,
+                    duration_ms: elapsed_ms(started),
+                    provider_attempts: trail_provider_ids(&attempts),
+                    retry_attempts: trail_values(&attempts),
+                    end_reason: "conversion_failed",
+                    provider: Some(provider.id.clone()),
+                    account: hit_account.clone(),
+                    api_key_id: Some(identity.key_id.clone()),
+                    first_byte_ms: None,
+                    error: Some("upstream Interactions response is not valid JSON".to_owned()),
+                },
+                failure_log_extra(deps, &snapshot, identity, &headers, &payload, None, None),
+            );
+            return Ok(ForwardJsonResult {
+                status: 502,
+                body: domain_protocol::interactions_error(
+                    502,
+                    "UPSTREAM_PROTOCOL_ERROR",
+                    "Upstream Interactions response is not valid JSON",
+                ),
+                headers: Vec::new(),
+                raw_body: None,
+            });
+        }
         let (mut value, usage) = match parsed {
             Some(value) => {
-                let usage = wr_domain::usage::normalize_usage(usage_object(
-                    &value,
-                    provider.protocol.as_str(),
-                ));
+                let usage = if native_interactions {
+                    value
+                        .get("usage")
+                        .filter(|usage| usage.is_object())
+                        .map(wr_domain::semantic::interactions::interactions_usage)
+                        .map(|usage| usage.to_domain())
+                        .unwrap_or_else(wr_domain::usage::Usage::empty)
+                } else {
+                    wr_domain::usage::normalize_usage(usage_object(
+                        &value,
+                        provider.protocol.as_str(),
+                    ))
+                };
                 (value, usage)
             }
             None => match decode_upstream_json(protocol, &provider, &response) {
@@ -557,7 +609,14 @@ pub async fn forward_json(
         };
         (value, Some(raw), usage)
     } else {
-        let mut decoded = match decode_upstream_json(protocol, &provider, &response) {
+        let mut decoded = match decode_upstream_json_for_selected(
+            protocol,
+            &provider,
+            &response,
+            &selected_endpoint,
+            false,
+            conversion_requested_model,
+        ) {
             Ok(decoded) => decoded,
             Err(failure) => {
                 let (status, body) = failure.envelope(protocol, None);
@@ -596,6 +655,7 @@ pub async fn forward_json(
         let usage = decoded.upstream_usage;
         (decoded.body, None, usage)
     };
+
     let attempts_now = trail_provider_ids(&attempts);
     let mut routing_headers = Vec::new();
     // 20261101_02 T3:x-wr-route-reason / x-wr-route-source 随规则域删除
@@ -639,6 +699,27 @@ pub async fn forward_json(
         "provider_protocol".to_owned(),
         Value::String(provider.effective_wire_protocol().to_owned()),
     );
+    log_extra.insert(
+        "operation".to_owned(),
+        Value::String(exchange.plan.target_operation.as_str().to_owned()),
+    );
+    if native_interactions && let Some(interaction) = body.as_object() {
+        if let Some(id) = interaction.get("id").and_then(Value::as_str) {
+            log_extra.insert("interaction_id".to_owned(), Value::String(id.to_owned()));
+        }
+        if let Some(status) = interaction.get("status").and_then(Value::as_str) {
+            log_extra.insert(
+                "interaction_status".to_owned(),
+                Value::String(status.to_owned()),
+            );
+        }
+        if interaction
+            .get("continuation_token")
+            .is_some_and(|token| !token.is_null())
+        {
+            log_extra.insert("has_continuation_token".to_owned(), Value::Bool(true));
+        }
+    }
     log_extra.insert(
         "usageQuality".to_owned(),
         Value::String(
@@ -712,7 +793,7 @@ pub async fn forward_json(
         deps.idempotency
             .complete(
                 store_key,
-                &request_hash(&payload, protocol),
+                &idempotency_hash.clone().unwrap_or_default(),
                 i64::from(response.status),
                 &body,
                 None,
@@ -725,6 +806,15 @@ pub async fn forward_json(
         headers: routing_headers,
         raw_body,
     })
+}
+
+pub(super) fn is_google_error_body(value: &Value) -> bool {
+    let Some(error) = value.get("error").and_then(Value::as_object) else {
+        return false;
+    };
+    error.get("message").is_some_and(Value::is_string)
+        && (error.get("code").is_some_and(Value::is_number)
+            || error.get("status").is_some_and(Value::is_string))
 }
 
 /// 非流式转发 task 化 + 客户端断联检测(2026-10-08)。
@@ -886,7 +976,7 @@ pub(super) fn log_no_provider(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn request_with_fallback(
     deps: &GatewayDeps,
-    snapshot: &ConfigSnapshot,
+    snapshot: &Arc<ConfigSnapshot>,
     breaker_config: &CircuitBreakerConfig,
     request_id: &str,
     protocol: &str,
@@ -905,6 +995,11 @@ pub(super) async fn request_with_fallback(
     // P3-1:入站原始字节与其解析视图(原生请求面字节决策基线)。
     inbound_raw: &[u8],
     inbound_value: &Value,
+    cache_key: &mut Option<String>,
+    idempotency_checked: &mut bool,
+    idempotency_hash: Option<String>,
+    identity: &GatewayIdentity,
+    headers: &[(String, String)],
 ) -> Result<ForwardSuccess, ForwardFailure> {
     let fallback_mode = plan.fallback.mode.as_str().to_owned();
     let mut last_error: Option<String> = None;
@@ -1035,6 +1130,86 @@ pub(super) async fn request_with_fallback(
                     continue;
                 }
             };
+            // P3-1:候选确定后立即用选中端点固定执行计划；响应阶段消费同一实例。
+            let exchange = match PreparedExchange::new_with_selected(
+                protocol,
+                false,
+                provider,
+                &selected_endpoint,
+            ) {
+                Ok(exchange) => exchange,
+                Err(error) => {
+                    last_error = Some(format!("protocol plan rejected: {error}"));
+                    continue;
+                }
+            };
+            let calls_interactions =
+                exchange.plan.target_operation == Operation::GeminiInteractions;
+            if calls_interactions && !matches!(route_target, Some(RouteModelRef::Provider(_))) {
+                last_error = Some(
+                    "Interactions upstream requires an explicit Provider/Model selector; aggregates are not supported"
+                        .to_owned(),
+                );
+                continue;
+            }
+            if calls_interactions {
+                *cache_key = None;
+            } else if !*idempotency_checked && let Some(store_key) = cache_key.as_deref() {
+                *idempotency_checked = true;
+                let hash = idempotency_hash.clone().unwrap_or_default();
+                match deps.idempotency.lookup(store_key, &hash).await {
+                    Err(_) => {
+                        let mut conflict = serde_json::Map::new();
+                        conflict.insert("error".to_owned(), json!("idempotency_key_conflict"));
+                        deps.record_log_extra(
+                            snapshot,
+                            request_id,
+                            &RequestLogEvent {
+                                protocol: protocol.to_owned(),
+                                model: model.to_owned(),
+                                status: 409,
+                                stream: false,
+                                duration_ms: elapsed_ms(started),
+                                provider_attempts: trail_provider_ids(attempts),
+                                retry_attempts: trail_values(attempts),
+                                end_reason: "idempotency_conflict",
+                                provider: None,
+                                account: None,
+                                api_key_id: Some(identity.key_id.clone()),
+                                first_byte_ms: None,
+                                error: Some("idempotency_key_conflict".to_owned()),
+                            },
+                            RequestLogExtra {
+                                extra: conflict,
+                                ..failure_log_extra(
+                                    deps, snapshot, identity, headers, payload, None, None,
+                                )
+                            },
+                        );
+                        return Err(ForwardFailure::Response(ForwardJsonResult {
+                            status: 409,
+                            body: json!({
+                                "error": {
+                                    "message": "Idempotency key was reused with a different request.",
+                                    "code": "idempotency_key_conflict"
+                                }
+                            }),
+                            headers: Vec::new(),
+                            raw_body: None,
+                        }));
+                    }
+                    Ok(Some(entry)) if entry.state == EntryState::Completed => {
+                        return Err(ForwardFailure::Response(ForwardJsonResult {
+                            status: entry.status_code as u16,
+                            body: entry.payload,
+                            headers: Vec::new(),
+                            raw_body: None,
+                        }));
+                    }
+                    Ok(_) => {}
+                }
+                deps.idempotency.put_pending(store_key, &hash).await;
+            }
             // Python 非流路径不检查 acquire.ok —— 历史对齐(R3,见 14 号
             // 文档)。20261016_01 A-3 改为与流式同语义:排队超时/拒绝时
             // 落一条排队尝试行并整体终止(429 concurrency_limited),
@@ -1095,13 +1270,20 @@ pub(super) async fn request_with_fallback(
             let provider = &effective_provider;
             // 客户端指纹(20261016_03):出站 URL query 与请求头按该候选
             // provider 的指纹配置构造(off/无 → 与旧路径逐字节一致)。
-            let url = endpoint_with_query(
-                protocol,
+            let url = match domain_protocol::endpoint_for_selected(
                 provider,
+                &selected_endpoint,
+                exchange.source,
                 candidate_model,
                 false,
                 client_fingerprint::resolve_fingerprint_query(provider, inbound_query).as_deref(),
-            );
+            ) {
+                Ok(url) => url,
+                Err(error) => {
+                    last_error = Some(error);
+                    continue;
+                }
+            };
             let upstream_head =
                 upstream_headers_with_fingerprint(provider, Some(fingerprint_inbound));
             // 20260906_01 B4:代理按「供应商 × 目标 URL」决策(供应商可覆盖
@@ -1109,15 +1291,6 @@ pub(super) async fn request_with_fallback(
             // 供应商×代理隔离(方案 §2.4),无需新增缓存机制。
             let proxy = GatewayDeps::proxy_decision_for(snapshot, provider, &url);
             let proxy_source = GatewayDeps::proxy_source_label(snapshot, &proxy);
-            // P3-1:出站前固定执行计划(与流式同口径);规划拒绝在触达上游
-            // 前推进下一候选,不退化为无约束透传。
-            let exchange = match PreparedExchange::new(protocol, false, provider) {
-                Ok(exchange) => exchange,
-                Err(error) => {
-                    last_error = Some(format!("protocol plan rejected: {error}"));
-                    continue;
-                }
-            };
             deps.metrics.record_exchange_plan(
                 exchange.plan.fidelity().as_str(),
                 exchange.plan.request.mode.as_str(),
@@ -1125,10 +1298,15 @@ pub(super) async fn request_with_fallback(
                 exchange.plan.profile.source.as_str(),
                 exchange.plan.target.as_str(),
             );
-            let byte_exact = exchange.plan.is_byte_exact();
             let conversion_started = Instant::now();
             let (outbound, conversion_report) =
-                match upstream_payload_with_report(protocol, payload, provider) {
+                match domain_protocol::upstream_payload_for_selected_with_report(
+                    protocol,
+                    payload,
+                    provider,
+                    &selected_endpoint,
+                    false,
+                ) {
                     Ok(converted) => converted,
                     // B6:矩阵 unsupported 格(如 embeddings×anthropic)——
                     // 记录最后错误后推进下一候选;全部不支持时统一 wrouter_error。
@@ -1155,7 +1333,11 @@ pub(super) async fn request_with_fallback(
                 provider,
                 conversion_elapsed_us,
             );
-            let max_retries = provider.max_retries;
+            let max_retries = if calls_interactions {
+                0
+            } else {
+                provider.max_retries
+            };
             let mut attempt: u32 = 0;
             let mut terminal: Option<(UpstreamResponse, &Provider)> = None;
             // 阶段 D3:attempt id 序号(闭包只读,循环入口写)。
@@ -1164,8 +1346,8 @@ pub(super) async fn request_with_fallback(
             let capture = new_capture_slot();
             // 20261016_01 B-1:与非流式成功路径同口径 —— callLogs 关闭时
             // 尝试采集一并跳过。
-            let capture_enabled = RequestLogRecorder::capture_enabled(&snapshot)
-                && RequestLogRecorder::call_logs_enabled(&snapshot);
+            let capture_enabled = RequestLogRecorder::capture_enabled(snapshot)
+                && RequestLogRecorder::call_logs_enabled(snapshot);
             let capture_budget = deps.settings.body_capture_max_bytes;
             if let Some(report) = &conversion_report {
                 capture_with(&capture, |slot| slot.set_conversion(report));
@@ -1224,12 +1406,15 @@ pub(super) async fn request_with_fallback(
                 trail_push(attempts, record);
             };
             while attempt <= max_retries {
-                // P2-2:预算归零不再发起新的上游调用(跨计划/候选共用)。
-                if retry_budget == 0 {
+                // P2-2:预算归零不再发起新的上游调用；Interactions 首次调用
+                // 不消耗重试预算，也不会进入重试/fallback。
+                if retry_budget == 0 && !calls_interactions {
                     budget_exhausted = true;
                     break 'plan;
                 }
-                retry_budget -= 1;
+                if !calls_interactions {
+                    retry_budget -= 1;
+                }
                 attempt_ordinal.store(attempt, std::sync::atomic::Ordering::Relaxed);
                 let attempt_started = Instant::now();
                 let attempt_started_at = iso_now();
@@ -1257,7 +1442,8 @@ pub(super) async fn request_with_fallback(
                             .await;
                         last_error = Some(error.to_string());
                         // 等待时长与实际睡眠同源(P1-1:先算后睡,退避带抖动)。
-                        let will_retry = should_retry(0, attempt, max_retries);
+                        let will_retry =
+                            !calls_interactions && should_retry(0, attempt, max_retries);
                         let wait = will_retry.then(|| retry_wait_now(None, attempt));
                         push_record(
                             0,
@@ -1294,6 +1480,9 @@ pub(super) async fn request_with_fallback(
                             };
                             attempt += 1;
                             continue;
+                        }
+                        if calls_interactions {
+                            break 'plan;
                         }
                         break;
                     }
@@ -1373,6 +1562,20 @@ pub(super) async fn request_with_fallback(
                                 breaker_config,
                             )
                             .await;
+                        if calls_interactions {
+                            let error_body = parse_error_body(&response.body);
+                            let upstream_error =
+                                classify_upstream_error(response.status, &error_body);
+                            push_record(
+                                response.status,
+                                Some(upstream_error.message.clone()),
+                                attempt_started,
+                                &attempt_started_at,
+                                None,
+                            );
+                            terminal = Some((response, provider));
+                            break;
+                        }
                         // S7:上下文超限(400 正文命中方言)→ 不重试同模型,
                         // 推进下一候选/计划 attempt;响应保留为最终兜底,
                         // 全链失败时仍回到该响应(与 400 终态一致)。
@@ -1398,7 +1601,8 @@ pub(super) async fn request_with_fallback(
                                 hit_account: account_id.clone(),
                                 actual_model: candidate_model.to_owned(),
                                 proxy_source: proxy_source.clone(),
-                                byte_exact,
+                                exchange: exchange.clone(),
+                                selected_endpoint: selected_endpoint.clone(),
                             });
                             break;
                         }
@@ -1426,7 +1630,8 @@ pub(super) async fn request_with_fallback(
                                     hit_account: account_id.clone(),
                                     actual_model: candidate_model.to_owned(),
                                     proxy_source: proxy_source.clone(),
-                                    byte_exact,
+                                    exchange: exchange.clone(),
+                                    selected_endpoint: selected_endpoint.clone(),
                                 });
                                 break;
                             }
@@ -1504,7 +1709,8 @@ pub(super) async fn request_with_fallback(
                                 hit_account: account_id.clone(),
                                 actual_model: candidate_model.to_owned(),
                                 proxy_source: proxy_source.clone(),
-                                byte_exact,
+                                exchange: exchange.clone(),
+                                selected_endpoint: selected_endpoint.clone(),
                             });
                             break;
                         }
@@ -1525,7 +1731,17 @@ pub(super) async fn request_with_fallback(
                     // 而 Gemini 协议族不参与「值不值」判据,不影响正确性。
                     let upstream_usage = serde_json::from_slice::<Value>(&response.body)
                         .ok()
-                        .map(|body| wr_domain::usage::normalize_usage(body.get("usage")))
+                        .map(|body| {
+                            if calls_interactions {
+                                body.get("usage")
+                                    .filter(|usage| usage.is_object())
+                                    .map(wr_domain::semantic::interactions::interactions_usage)
+                                    .map(|usage| usage.to_domain())
+                                    .unwrap_or_else(wr_domain::usage::Usage::empty)
+                            } else {
+                                wr_domain::usage::normalize_usage(body.get("usage"))
+                            }
+                        })
                         .unwrap_or_else(wr_domain::usage::Usage::empty);
                     bind_savings_targets(
                         deps,
@@ -1563,7 +1779,8 @@ pub(super) async fn request_with_fallback(
                     hit_account: account_id,
                     actual_model: candidate_model.to_owned(),
                     proxy_source,
-                    byte_exact,
+                    exchange: exchange.clone(),
+                    selected_endpoint: selected_endpoint.clone(),
                 });
             }
             // 候选内重试耗尽 → 下一候选(镜像候选链推进)。

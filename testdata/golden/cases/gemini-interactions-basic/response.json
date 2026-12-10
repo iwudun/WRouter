@@ -1,30 +1,61 @@
 {
-  "id": "int-up-1",
-  "object": "response",
+  "id": "interaction_native_json_001",
   "status": "completed",
-  "output": [
+  "model": "gemini-3.8-flash",
+  "created": "2026-12-09T10:00:00Z",
+  "updated": "2026-12-09T10:00:02Z",
+  "system_instruction": "Answer concisely.",
+  "input": [
     {
-      "type": "message",
-      "role": "assistant",
+      "type": "user_input",
       "content": [
         {
-          "type": "output_text",
-          "text": "hello from interaction"
-        },
+          "type": "text",
+          "text": "Say hello in Chinese."
+        }
+      ]
+    }
+  ],
+  "generation_config": {
+    "temperature": 0.2,
+    "top_p": 0.9,
+    "max_output_tokens": 32,
+    "stop_sequences": [
+      "END"
+    ]
+  },
+  "steps": [
+    {
+      "type": "thought",
+      "summary": [
         {
-          "type": "function_call",
-          "id": "call-1",
-          "name": "lookup",
-          "arguments": "{\"q\": \"hi\"}"
+          "type": "text",
+          "text": "The user wants a short Chinese greeting."
+        }
+      ]
+    },
+    {
+      "type": "model_output",
+      "content": [
+        {
+          "type": "text",
+          "text": "你好。"
         }
       ]
     }
   ],
   "usage": {
-    "input_tokens": 2,
-    "output_tokens": 3,
-    "total_tokens": 5,
-    "cache_read_tokens": 0,
-    "cache_write_tokens": 0
+    "total_input_tokens": 9,
+    "total_output_tokens": 4,
+    "total_thought_tokens": 2,
+    "total_tokens": 13
+  },
+  "future_server_field": {
+    "nested": [
+      1,
+      true,
+      null,
+      "preserve-me"
+    ]
   }
 }

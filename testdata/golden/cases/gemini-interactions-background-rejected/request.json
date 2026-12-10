@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/v1/interactions",
+  "headers": {},
+  "body": {
+    "model": "prov-gemini-interactions-background-rejected/m-golden",
+    "input": "Say hi",
+    "stream": false,
+    "store": true,
+    "background": true
+  }
+}

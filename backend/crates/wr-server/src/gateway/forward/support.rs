@@ -1,6 +1,7 @@
 //! 转发层共享小件:上游 JSON 解码、重试等待、成本/限流/日志 helper。
 
 use super::*;
+use wr_domain::provider::SelectedEndpoint;
 
 /// 上游 JSON 响应 → 客户端协议(decode_response 镜像,R3 全分支)。
 ///
@@ -38,14 +39,40 @@ pub(super) fn decode_upstream_json(
     provider: &Provider,
     response: &UpstreamResponse,
 ) -> Result<DecodedUpstream, wr_domain::protocol::ConversionFailure> {
+    let selected = SelectedEndpoint {
+        source: wr_domain::provider::EndpointSource::Main,
+        key: provider.canonical_wire_protocol().to_owned(),
+        base_url: provider.base_url.clone(),
+        url_mode: provider.url_mode,
+        family: provider.protocol,
+        native_responses: provider.serves_openai_responses_natively(),
+        protocol_style: provider.protocol_style.clone(),
+        models: None,
+    };
+    decode_upstream_json_for_selected(protocol, provider, response, &selected, false, "")
+}
+
+/// 生产入口：消费本次实际选中端点与 requested model。
+#[allow(clippy::result_large_err)]
+pub(super) fn decode_upstream_json_for_selected(
+    protocol: &str,
+    provider: &Provider,
+    response: &UpstreamResponse,
+    selected: &SelectedEndpoint,
+    stream: bool,
+    requested_model: &str,
+) -> Result<DecodedUpstream, wr_domain::protocol::ConversionFailure> {
     let text = String::from_utf8_lossy(&response.body).into_owned();
     let value = serde_json::from_str::<Value>(&text)
         .unwrap_or_else(|_| json!({ "error": { "message": text } }));
-    let (body, report) = domain_protocol::try_decode_response_with_report(
+    let (body, report) = domain_protocol::try_decode_response_for_selected_with_report(
         response.status,
         &value,
         protocol,
         provider,
+        selected,
+        stream,
+        requested_model,
     )?;
     let upstream_usage = if response.status < 400 {
         match report.as_ref().and_then(|report| report.source_usage) {
@@ -207,12 +234,13 @@ pub(super) fn log_upstream_http_failed(
     error: &UpstreamError,
     started: Instant,
 ) {
+    let safe_url = url.split(['?', '#']).next().unwrap_or(url);
     tracing::warn!(
         target: "wrouter.gateway.proxy",
         provider = %provider.id,
         attempt = attempt + 1,
         total = max_retries + 1,
-        endpoint = %url,
+        endpoint = %safe_url,
         exc_class = "UpstreamError",
         exc = %error,
         elapsed = format_args!("{:.2}", started.elapsed().as_secs_f64()),

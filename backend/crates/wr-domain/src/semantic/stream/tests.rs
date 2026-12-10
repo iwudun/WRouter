@@ -482,6 +482,120 @@ use super::*;
         assert_eq!(usage.cache_read, Some(64));
     }
 
+#[test]
+fn interactions_events_use_payload_event_type_and_map_steps() {
+    let operation = crate::protocol::contract::Operation::GeminiInteractions;
+    let created = decode_upstream_frame_for_operation(
+        operation,
+        &sse(
+            Some("wrong.fallback"),
+            r#"{"event_type":"interaction.created","interaction":{"id":"int_1","model":"m"}}"#,
+        ),
+    );
+    assert!(created.events.iter().any(
+        |event| matches!(event, SemanticEvent::MessageStart { id: Some(id), .. } if id == "int_1")
+    ));
+
+    let start = decode_upstream_frame_for_operation(
+        operation,
+        &sse(
+            None,
+            r#"{"event_type":"step.start","step_index":0,"step":{"type":"model_output"}}"#,
+        ),
+    );
+    assert!(matches!(start.events[0], SemanticEvent::PartStart { .. }));
+    let delta = decode_upstream_frame_for_operation(
+        operation,
+        &sse(
+            None,
+            r#"{"event_type":"step.delta","step_index":0,"delta":{"type":"text","text":"hi"}}"#,
+        ),
+    );
+    assert!(matches!(
+        delta.events[0],
+        SemanticEvent::PartDelta { ref text, .. } if text == "hi"
+    ));
+    let completed = decode_upstream_frame_for_operation(
+        operation,
+        &sse(
+            None,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_1","status":"completed","usage":{"total_input_tokens":1,"total_output_tokens":2,"total_tokens":3}}}"#,
+        ),
+    );
+    assert!(
+        completed
+            .events
+            .iter()
+            .any(|event| matches!(event, SemanticEvent::Usage(_)))
+    );
+    assert!(
+        completed
+            .events
+            .iter()
+            .any(|event| matches!(event, SemanticEvent::StreamEnd { incomplete: false }))
+    );
+    let action = decode_upstream_frame_for_operation(
+        operation,
+        &sse(
+            None,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_2","status":"requires_action","steps":[{"type":"function_call","id":"call_1","name":"lookup","arguments":{}}]}}"#,
+        ),
+    );
+    assert!(action.events.iter().any(|event| matches!(
+        event,
+        SemanticEvent::Finish { reason: FinishReason::ToolCall, .. }
+    )));
+    assert!(action.events.iter().any(|event| matches!(
+        event,
+        SemanticEvent::StreamEnd { incomplete: false }
+    )));
+
+    let mut observer = crate::semantic::source::SourceObserver::new_for_operation(
+        ProviderProtocol::Gemini,
+        operation,
+    );
+    for payload in [
+        r#"{"event_type":"interaction.created","interaction":{"id":"int_2","status":"in_progress"}}"#,
+        r#"{"event_type":"step.start","index":0,"step":{"type":"function_call","id":"call_1","name":"lookup","arguments":{}}}"#,
+        r#"{"event_type":"step.delta","index":0,"delta":{"type":"arguments_delta","arguments":"{\"q\":\"x\"}"}}"#,
+        r#"{"event_type":"step.stop","index":0,"step":{"type":"function_call","id":"call_1","name":"lookup","arguments":{"q":"x"}}}"#,
+        r#"{"event_type":"interaction.completed","interaction":{"id":"int_2","status":"requires_action","steps":[{"type":"function_call","id":"call_1","name":"lookup","arguments":{"q":"x"}}]}}"#,
+    ] {
+        let event = sse(None, payload);
+        let facts = crate::semantic::source::SourceFacts::from_sse_for_operation(
+            ProviderProtocol::Gemini,
+            operation,
+            &event,
+        );
+        observer.observe(&facts);
+    }
+    assert!(observer.terminal(), "requires_action tool stream must be terminal");
+    assert!(observer.complete(), "requires_action tool stream must be complete");
+}
+
+#[test]
+fn gemini_interactions_completed_with_tool_step_finishes_tool_call() {
+    // 与非流 decode_response 对齐：completed interaction 末尾携带
+    // function_call step（无后续结果）同样是工具调用终态，JSON 与 SSE
+    // 两条转换路径不得给出不同 finish 契约。
+    let operation = crate::protocol::contract::Operation::GeminiInteractions;
+    let completed = decode_upstream_frame_for_operation(
+        operation,
+        &sse(
+            None,
+            r#"{"event_type":"interaction.completed","interaction":{"id":"int_3","status":"completed","steps":[{"type":"model_output","content":[{"type":"text","text":"calling"}]},{"type":"function_call","id":"call_2","name":"lookup","arguments":{"q":"x"}}]}}"#,
+        ),
+    );
+    assert!(completed.events.iter().any(|event| matches!(
+        event,
+        SemanticEvent::Finish { reason: FinishReason::ToolCall, .. }
+    )));
+    assert!(completed.events.iter().any(|event| matches!(
+        event,
+        SemanticEvent::StreamEnd { incomplete: false }
+    )));
+}
+
     // -----------------------------------------------------------------------
     // C3:Responses lifecycle / item id
     // -----------------------------------------------------------------------

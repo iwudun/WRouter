@@ -1,0 +1,16 @@
+{
+  "name": "wrouter-interactions-fixture-contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Private Google Interactions fixture contract checks; not a runtime dependency.",
+  "scripts": {
+    "test:interactions-fixtures": "tsc --noEmit --project tsconfig.json"
+  },
+  "devDependencies": {
+    "@google/genai": "3.8.0",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

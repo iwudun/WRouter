@@ -4,6 +4,18 @@
   "headers": {},
   "body": {
     "model": "prov-gemini-interactions-basic/m-golden",
-    "input": "Say hi"
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "Say hello in Chinese."
+          }
+        ]
+      }
+    ],
+    "stream": false,
+    "store": true
   }
 }

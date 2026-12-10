@@ -1,0 +1,20 @@
+{
+  "id": "interaction_chat_tools_001",
+  "object": "chat.completion",
+  "model": "prov-openai-chat-bound-interactions-endpoint/m-golden",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Shanghai is sunny at 22°C."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 28,
+    "completion_tokens": 9,
+    "total_tokens": 37
+  }
+}

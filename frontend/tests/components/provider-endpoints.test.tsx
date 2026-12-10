@@ -160,15 +160,17 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(container!.textContent).toContain("Responses");
     expect(container!.textContent).toContain("Anthropic");
     expect(container!.textContent).toContain("Gemini");
+    expect(container!.textContent).toContain("Gemini Interactions");
     expect(container!.textContent).not.toContain("OpenAI Decisions");
     const rows = Array.from(container!.querySelectorAll<HTMLElement>('[role="tabpanel"] .group'));
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.className.includes("gap-3"))).toBe(true);
-    expect(rows.every((row) => row.children[0]?.className.includes("w-[128px]"))).toBe(true);
-    expect(rows.every((row) => row.children[1]?.className.includes("w-[96px]"))).toBe(true);
+    expect(rows.every((row) => row.children[0]?.className.includes("sm:w-[128px]"))).toBe(true);
+    expect(rows.every((row) => row.children[0]?.className.includes("truncate") || row.children[0]?.querySelector(".truncate"))).toBe(true);
+    expect(rows.every((row) => row.children[1]?.className.includes("sm:w-[96px]"))).toBe(true);
   });
 
-  it("切换 Tab 保持四行端点区高度，且不增加说明行", async () => {
+  it("切换 Tab 保持五行端点区高度，且不增加说明行", async () => {
     mockWindowWr();
     await mountSection(makeProvider({
       endpoints: {
@@ -177,11 +179,11 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     }));
 
     const panel = container!.querySelector<HTMLElement>('[role="tabpanel"]')!;
-    expect(panel.className).toContain("h-[144px]");
+    expect(panel.className).toContain("h-[176px]");
     expect(panel.className).toContain("overflow-y-auto");
     await act(async () => fireEvent.click(tab("decision")));
     expect(container!.querySelector('[role="tabpanel"]')).toBe(panel);
-    expect(panel.className).toContain("h-[144px]");
+    expect(panel.className).toContain("h-[176px]");
     expect(container!.textContent).not.toContain("Decision endpoints do not participate in default routing or model wire binding.");
   });
 
@@ -221,7 +223,7 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     mockWindowWr();
     await mountSection(makeProvider());
 
-    expect(container!.querySelectorAll('[role="tabpanel"] .group')).toHaveLength(4);
+    expect(container!.querySelectorAll('[role="tabpanel"] .group')).toHaveLength(5);
     expect(container!.textContent).not.toContain("Add chat endpoint");
     expect(container!.textContent).not.toContain("Add decision endpoint");
 
@@ -295,7 +297,7 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(full.disabled).toBe(true);
     expect(base.getAttribute("aria-pressed")).toBe("true");
     expect(full.getAttribute("aria-pressed")).toBe("false");
-    expect(base.title).toBe("Gemini endpoints only support Base URL mode.");
+    expect(base.title).toBe("Gemini GenerateContent endpoints only support Base URL mode.");
     await act(async () => fireEvent.click(full));
     expect(setProviderEndpoints).not.toHaveBeenCalled();
   });
@@ -404,12 +406,64 @@ describe("ProviderEndpointsSection 聊天/决策分组", () => {
     expect(setProviderDefaultEndpoint).toHaveBeenCalledWith(0, "gemini_generate_content");
   });
 
-  it("存量 gemini_interactions 主类型只读展示且不提供默认切换", async () => {
+  it("Interactions 主端点可编辑且 Full 控件可用", async () => {
     mockWindowWr();
-    await mountSection(makeProvider({ type: "gemini_interactions" }));
-    expect(container!.textContent).toContain("Legacy Gemini provider type is read-only");
-    expect(container!.querySelector<HTMLButtonElement>('button[aria-label="Default endpoint address"]')?.disabled).toBe(true);
-    expect(container!.querySelector('button[aria-label="Endpoint actions"]')).toBeNull();
+    await mountSection(makeProvider({
+      api_base_url: "https://host/v1/interactions?alt=sse",
+      protocol: "gemini",
+      type: "gemini_interactions",
+      urlMode: "full"
+    }));
+    expect(container!.textContent).not.toContain("Legacy Gemini provider type is read-only");
+    const row = endpointRow("Gemini Interactions (/interactions)");
+    const address = row.querySelector<HTMLButtonElement>('button[aria-label="Default endpoint address"]')!;
+    expect(address.disabled).toBe(false);
+    const modeGroup = row.querySelector<HTMLElement>('[role="group"][aria-label="URL mode"]')!;
+    expect(Array.from(modeGroup.querySelectorAll("button")).every((button) => !button.disabled)).toBe(true);
+    expect(findButtonByText("Full", modeGroup).getAttribute("aria-pressed")).toBe("true");
+
+    await act(async () => fireEvent.click(address));
+    await act(async () => fireEvent.change(row.querySelector<HTMLInputElement>('input[aria-label="Default endpoint address"]')!, {
+      target: { value: "https://host/v1/interactions?alt=sse&x=1" }
+    }));
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+    expect(setProviderBaseUrl).toHaveBeenCalledWith(0, "https://host/v1/interactions?alt=sse&x=1");
+  });
+
+  it("Interactions Base 切 Full 时自动补全 /interactions", async () => {
+    mockWindowWr();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_interactions: { api_base_url: "https://host/v1beta", urlMode: "base" }
+      }
+    }));
+    const row = endpointRow("Gemini Interactions (/interactions)");
+    const modeGroup = row.querySelector<HTMLElement>('[role="group"][aria-label="URL mode"]')!;
+    await act(async () => fireEvent.click(findButtonByText("Full", modeGroup)));
+    expect(setProviderEndpoints).toHaveBeenCalledWith(0, expect.objectContaining({
+      gemini_interactions: {
+        api_base_url: "https://host/v1beta/interactions",
+        urlMode: "full"
+      }
+    }));
+  });
+
+  it("Interactions Full 保存路径非法时提示且不调用 setter", async () => {
+    mockWindowWr();
+    const notify = vi.fn();
+    await mountSection(makeProvider({
+      endpoints: {
+        gemini_interactions: { api_base_url: "https://host/v1/interactions?x=1", urlMode: "full" }
+      }
+    }), notify);
+    const row = endpointRow("Gemini Interactions (/interactions)");
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Endpoint address"]')!));
+    await act(async () => fireEvent.change(row.querySelector<HTMLInputElement>('input[aria-label="Endpoint address"]')!, {
+      target: { value: "https://host/v1/other?x=1" }
+    }));
+    await act(async () => fireEvent.click(row.querySelector<HTMLButtonElement>('button[aria-label="Save endpoint"]')!));
+    expect(notify).toHaveBeenCalledWith("Gemini Interactions Full URL must end with /interactions.");
+    expect(setProviderEndpoints).not.toHaveBeenCalled();
   });
 });
 

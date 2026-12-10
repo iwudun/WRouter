@@ -19,7 +19,7 @@ use crate::semantic::envelope::encode_error;
 use crate::semantic::error::SemanticError;
 use crate::semantic::finish;
 use crate::semantic::model::{
-    ContentPart, FinishReason, GenerationOptions, IdOrigin, Message, ReasoningBlock,
+    ContentPart, FinishReason, GenerationOptions, IdOrigin, Message, OrderedStep, ReasoningBlock,
     ReasoningEffort, ResponseCandidate, Role, SemanticRequest, SemanticResponse, SourceProtocol,
     StreamPreference, ToolArguments, ToolCall, ToolCallId, ToolChoice, ToolDefinition, ToolResult,
     Usage,
@@ -80,7 +80,7 @@ impl InboundAdapter for Inbound {
     ) -> Result<Decoded<Value>, SemanticError> {
         let mut report = ConversionReport::semantic();
         Ok(Decoded::new(
-            encode_chat_completion(response, &mut report),
+            encode_chat_completion(response, &mut report)?,
             report,
         ))
     }
@@ -325,10 +325,14 @@ pub(super) fn collect_opaque(
 
 /// 语义响应 → chat completion 信封(线级形态对齐旧三条生产路径;
 /// finish 统一走映射表,见模块头注)。
+#[allow(clippy::result_large_err)]
 pub(super) fn encode_chat_completion(
     response: &SemanticResponse,
-    _report: &mut ConversionReport,
-) -> Value {
+    report: &mut ConversionReport,
+) -> Result<Value, SemanticError> {
+    if !response.ordered_steps.is_empty() {
+        return encode_chat_completion_ordered(response, report);
+    }
     let mut choices = Vec::new();
     for candidate in &response.candidates {
         choices.push(encode_chat_choice(response, Some(candidate)));
@@ -371,6 +375,12 @@ pub(super) fn encode_chat_completion(
                 json!({"cached_tokens": cache_read}),
             );
         }
+        if let Some(reasoning) = usage.reasoning.filter(|value| *value != 0) {
+            usage_json.insert(
+                "completion_tokens_details".to_owned(),
+                json!({"reasoning_tokens": reasoning}),
+            );
+        }
         envelope.insert("usage".to_owned(), Value::Object(usage_json));
     }
     // gemini 方言透传:safetyRatings 顶层保留(镜像旧 gemini_response_to_openai)。
@@ -380,7 +390,55 @@ pub(super) fn encode_chat_completion(
     {
         envelope.insert("safetyRatings".to_owned(), ratings.clone());
     }
-    Value::Object(envelope)
+    Ok(Value::Object(envelope))
+}
+
+#[allow(clippy::result_large_err)]
+fn encode_chat_completion_ordered(
+    response: &SemanticResponse,
+    report: &mut ConversionReport,
+) -> Result<Value, SemanticError> {
+    let mut candidate = ResponseCandidate::new(0);
+    let mut saw_non_reasoning = false;
+    let mut saw_tool_call = false;
+    for step in &response.ordered_steps {
+        match step {
+            OrderedStep::Reasoning { text } => {
+                if saw_non_reasoning {
+                    return Err(SemanticError::unsupported(
+                        "Chat Completions cannot preserve reasoning that follows text or tool calls",
+                    ));
+                }
+                let reasoning = candidate.reasoning.get_or_insert(ReasoningBlock {
+                    text: String::new(),
+                    signature: None,
+                    opaque: Vec::new(),
+                });
+                reasoning.text.push_str(text);
+            }
+            OrderedStep::Text { text } => {
+                if saw_tool_call {
+                    return Err(SemanticError::unsupported(
+                        "Chat Completions cannot preserve text after a tool call in one response",
+                    ));
+                }
+                saw_non_reasoning = true;
+                candidate
+                    .content
+                    .push(ContentPart::Text { text: text.clone() });
+            }
+            OrderedStep::ToolCall { call } => {
+                saw_non_reasoning = true;
+                saw_tool_call = true;
+                candidate.tool_calls.push(call.clone());
+            }
+        }
+    }
+    candidate.finish = response.finish.clone();
+    let mut projected = response.clone();
+    projected.ordered_steps.clear();
+    projected.candidates.push(candidate);
+    encode_chat_completion(&projected, report)
 }
 
 fn encode_chat_choice(response: &SemanticResponse, candidate: Option<&ResponseCandidate>) -> Value {

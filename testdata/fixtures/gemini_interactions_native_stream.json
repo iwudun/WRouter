@@ -1,0 +1,342 @@
+{
+  "_contract": {
+    "sdk": "@google/genai",
+    "version": "3.8.0",
+    "source_repository": "https://github.com/googleapis/js-genai",
+    "source_tag": "v3.8.0",
+    "source_commit": "8d0d9a2f29f1e8aff310adc769bfee5a67d57444"
+  },
+  "description": "Native Google Interactions SSE payloads. Each stream uses an explicit order array plus an event map so TypeScript can check every event against its specific official declaration. The streams collectively cover all seven official event types plus one unknown opaque event.",
+  "single_hop": {
+    "description": "Successful text hop with thought and model-output steps. unknown_opaque_event is deliberately outside the SDK union and belongs between evt_008 and evt_010.",
+    "opaque_position": {
+      "after_event_id": "evt_008",
+      "before_event_id": "evt_010"
+    },
+    "unknown_opaque_event": {
+      "event_type": "future.opaque",
+      "sequence": 9,
+      "payload": {
+        "keep": [
+          "unknown",
+          {
+            "nested": true
+          }
+        ]
+      }
+    },
+    "order": [
+      "evt_001",
+      "evt_002",
+      "evt_003",
+      "evt_004",
+      "evt_005",
+      "evt_006",
+      "evt_007",
+      "evt_008",
+      "evt_010"
+    ],
+    "events": {
+      "evt_001": {
+        "event_id": "evt_001",
+        "event_type": "interaction.created",
+        "interaction": {
+          "id": "interaction_stream_001",
+          "status": "in_progress",
+          "model": "gemini-3.8-flash",
+          "created": "2026-12-09T10:01:00Z"
+        }
+      },
+      "evt_002": {
+        "event_id": "evt_002",
+        "event_type": "interaction.status_update",
+        "interaction_id": "interaction_stream_001",
+        "status": "in_progress",
+        "usage": {
+          "total_input_tokens": 9,
+          "total_output_tokens": 0,
+          "total_tokens": 9
+        }
+      },
+      "evt_003": {
+        "event_id": "evt_003",
+        "event_type": "step.start",
+        "index": 0,
+        "step": {
+          "type": "thought",
+          "summary": []
+        }
+      },
+      "evt_004": {
+        "event_id": "evt_004",
+        "event_type": "step.delta",
+        "index": 0,
+        "delta": {
+          "type": "thought_summary",
+          "content": {
+            "type": "text",
+            "text": "A short greeting is enough."
+          }
+        }
+      },
+      "evt_005": {
+        "event_id": "evt_005",
+        "event_type": "step.stop",
+        "index": 0,
+        "step_usage": {
+          "total_thought_tokens": 2
+        }
+      },
+      "evt_006": {
+        "event_id": "evt_006",
+        "event_type": "step.start",
+        "index": 1,
+        "step": {
+          "type": "model_output",
+          "content": []
+        }
+      },
+      "evt_007": {
+        "event_id": "evt_007",
+        "event_type": "step.delta",
+        "index": 1,
+        "delta": {
+          "type": "text",
+          "text": "你好。"
+        }
+      },
+      "evt_008": {
+        "event_id": "evt_008",
+        "event_type": "step.stop",
+        "index": 1,
+        "usage": {
+          "total_output_tokens": 4
+        }
+      },
+      "evt_010": {
+        "event_id": "evt_010",
+        "event_type": "interaction.completed",
+        "interaction": {
+          "id": "interaction_stream_001",
+          "status": "completed",
+          "model": "gemini-3.8-flash",
+          "created": "2026-12-09T10:01:00Z",
+          "updated": "2026-12-09T10:01:02Z",
+          "steps": [
+            {
+              "type": "thought",
+              "summary": [
+                {
+                  "type": "text",
+                  "text": "A short greeting is enough."
+                }
+              ]
+            },
+            {
+              "type": "model_output",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "你好。"
+                }
+              ]
+            }
+          ],
+          "usage": {
+            "total_input_tokens": 9,
+            "total_output_tokens": 4,
+            "total_thought_tokens": 2,
+            "total_tokens": 13
+          }
+        }
+      }
+    }
+  },
+  "error_stream": {
+    "description": "Official in-stream error event.",
+    "order": [
+      "err_001",
+      "err_002",
+      "err_003"
+    ],
+    "events": {
+      "err_001": {
+        "event_id": "err_001",
+        "event_type": "interaction.created",
+        "interaction": {
+          "id": "interaction_stream_error_001",
+          "status": "in_progress",
+          "model": "gemini-3.8-flash"
+        }
+      },
+      "err_002": {
+        "event_id": "err_002",
+        "event_type": "interaction.status_update",
+        "interaction_id": "interaction_stream_error_001",
+        "status": "in_progress"
+      },
+      "err_003": {
+        "event_id": "err_003",
+        "event_type": "error",
+        "error": {
+          "code": "INTERNAL",
+          "message": "The upstream stream failed after creation."
+        }
+      }
+    }
+  },
+  "requires_continuation": {
+    "description": "Current hop is terminal for transport but requires the client or SDK to continue explicitly.",
+    "order": [
+      "cont_001",
+      "cont_002",
+      "cont_003",
+      "cont_004",
+      "cont_005",
+      "cont_006"
+    ],
+    "events": {
+      "cont_001": {
+        "event_id": "cont_001",
+        "event_type": "interaction.created",
+        "interaction": {
+          "id": "interaction_stream_cont_001",
+          "status": "in_progress",
+          "model": "gemini-3.8-flash"
+        }
+      },
+      "cont_002": {
+        "event_id": "cont_002",
+        "event_type": "interaction.status_update",
+        "interaction_id": "interaction_stream_cont_001",
+        "status": "requires_continuation",
+        "continuation_token": "opaque_continuation_token"
+      },
+      "cont_003": {
+        "event_id": "cont_003",
+        "event_type": "step.start",
+        "index": 0,
+        "step": {
+          "type": "model_output",
+          "content": []
+        }
+      },
+      "cont_004": {
+        "event_id": "cont_004",
+        "event_type": "step.delta",
+        "index": 0,
+        "delta": {
+          "type": "text",
+          "text": "First hop."
+        }
+      },
+      "cont_005": {
+        "event_id": "cont_005",
+        "event_type": "step.stop",
+        "index": 0
+      },
+      "cont_006": {
+        "event_id": "cont_006",
+        "event_type": "interaction.completed",
+        "interaction": {
+          "id": "interaction_stream_cont_001",
+          "status": "requires_continuation",
+          "model": "gemini-3.8-flash",
+          "continuation_token": "opaque_continuation_token",
+          "steps": [
+            {
+              "type": "model_output",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "First hop."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "tool_stream": {
+    "description": "Function-call argument deltas ending in requires_action rather than success.",
+    "order": [
+      "tool_001",
+      "tool_002",
+      "tool_003",
+      "tool_004",
+      "tool_005"
+    ],
+    "events": {
+      "tool_001": {
+        "event_id": "tool_001",
+        "event_type": "interaction.created",
+        "interaction": {
+          "id": "interaction_stream_tool_001",
+          "status": "in_progress",
+          "model": "gemini-3.8-flash"
+        }
+      },
+      "tool_002": {
+        "event_id": "tool_002",
+        "event_type": "step.start",
+        "index": 0,
+        "step": {
+          "type": "function_call",
+          "id": "call_weather_001",
+          "name": "get_weather",
+          "arguments": {}
+        }
+      },
+      "tool_003": {
+        "event_id": "tool_003",
+        "event_type": "step.delta",
+        "index": 0,
+        "delta": {
+          "type": "arguments_delta",
+          "arguments": "{\"city\":\"Shanghai\"}"
+        }
+      },
+      "tool_004": {
+        "event_id": "tool_004",
+        "event_type": "step.stop",
+        "index": 0,
+        "step_usage": {
+          "total_tool_use_tokens": 3
+        }
+      },
+      "tool_005": {
+        "event_id": "tool_005",
+        "event_type": "interaction.completed",
+        "interaction": {
+          "id": "interaction_stream_tool_001",
+          "status": "requires_action",
+          "model": "gemini-3.8-flash",
+          "steps": [
+            {
+              "type": "function_call",
+              "id": "call_weather_001",
+              "name": "get_weather",
+              "arguments": {
+                "city": "Shanghai"
+              }
+            }
+          ],
+          "usage": {
+            "total_input_tokens": 14,
+            "total_output_tokens": 6,
+            "total_tool_use_tokens": 3,
+            "total_tokens": 20
+          }
+        }
+      }
+    }
+  },
+  "transport_frame_examples": [
+    {
+      "name": "comments_id_retry_multiline_data_crlf",
+      "description": "A raw SSE frame example for Rust byte-fidelity tests; it is not an SDK event payload.",
+      "frame": ": heartbeat\r\nid: evt_status_001\r\nevent: interaction.status_update\r\nretry: 1000\r\ndata: {\"event_id\":\"evt_status_001\",\"event_type\":\"interaction.status_update\",\r\ndata: \"interaction_id\":\"interaction_stream_001\",\"status\":\"in_progress\"}\r\n\r\n"
+    }
+  ]
+}

@@ -178,18 +178,36 @@ async def upstream(prefix: str, rest: str, request: Request) -> Response:
     if reply.status != 200 or reply.json is not None:
         return JSONResponse(reply.json or {"error": {"message": "mock error"}}, status_code=reply.status)
 
-    body_is_stream = bool(body.get("stream")) or ":streamGenerateContent" in rest
+    body_is_stream = bool(body.get("stream")) or ":streamGenerateContent" in rest or (
+        reply.sse is not None and path.endswith("/interactions")
+    )
     if reply.sse is not None and body_is_stream:
         lines = reply.sse
         if reply.truncate_after_lines is not None:
             lines = lines[: reply.truncate_after_lines]
 
+        # ``event:`` and its ``data:`` line form one SSE frame. Emitting a
+        # blank line after every stored line would dispatch them separately.
+        frames: list[str] = []
+        index = 0
+        while index < len(lines):
+            if lines[index].startswith("event:") and index + 1 < len(lines) and lines[index + 1].startswith("data:"):
+                frames.append(lines[index] + "\n" + lines[index + 1])
+                index += 2
+            else:
+                frames.append(lines[index])
+                index += 1
+
         async def sse():
-            for line in lines:
-                yield line + "\n\n"
+            for frame in frames:
+                yield frame + "\n\n"
                 await asyncio.sleep(0)
 
-        return StreamingResponse(sse(), media_type="text/event-stream")
+        # Starlette appends "; charset=utf-8" to text media types. The gateway's
+        # Interactions record classifier requires the exact SSE media type.
+        return StreamingResponse(
+            sse(), media_type="text/event-stream", headers={"content-type": "text/event-stream"}
+        )
 
     # SSE-shaped case but client asked non-stream (or vice versa): answer with
     # a generic JSON completion so the gateway sees a well-formed upstream.

@@ -22,7 +22,7 @@ import {
   providerWireProtocol,
   uniqueProviderId
 } from "@/pages/home/shared/providers";
-import { configuredProviderChatWires, providerDecisionScope } from "@/pages/home/shared/provider-endpoints";
+import { configuredProviderChatWires, providerDecisionScope, providerEndpointDescriptor } from "@/pages/home/shared/provider-endpoints";
 import type { GatewayProviderConfig } from "@/contracts/app";
 
 describe("模型输入类型", () => {
@@ -36,8 +36,20 @@ describe("模型输入类型", () => {
 });
 
 describe("providerWireProtocol 与端点分组", () => {
-  it("Gemini 返回独立家族，不落入 OpenAI", () => {
+  it("Gemini 两种线格式返回独立家族，不落入 OpenAI", () => {
     expect(providerWireProtocol("gemini_generate_content")).toBe("gemini");
+    expect(providerWireProtocol("gemini_interactions")).toBe("gemini");
+  });
+
+  it("Interactions descriptor 支持默认端点与 Full URL", () => {
+    expect(providerEndpointDescriptor("gemini_interactions")).toMatchObject({
+      authFamily: "gemini",
+      canBeDefault: true,
+      label: "Gemini Interactions",
+      pathHint: "/interactions",
+      probeStrategy: "gemini_interactions",
+      supportsFullUrl: true
+    });
   });
 
   it("configuredWires 只聚合聊天 wire，决策永不进入", () => {
@@ -45,6 +57,7 @@ describe("providerWireProtocol 与端点分组", () => {
       api_base_url: "https://host",
       endpoints: {
         gemini_generate_content: { api_base_url: "https://gemini.test/v1beta", urlMode: "base" },
+        gemini_interactions: { api_base_url: "https://gemini.test/v1/interactions?alt=sse", urlMode: "full" },
         openai_decisions: { api_base_url: "https://host/decisions", urlMode: "base", models: ["m1"] },
         systemone: { api_base_url: "https://host/systemone", urlMode: "full" }
       },
@@ -52,7 +65,7 @@ describe("providerWireProtocol 与端点分组", () => {
       name: "P",
       type: "openai_chat_completions"
     };
-    expect(configuredProviderChatWires(provider)).toEqual(["openai_chat_completions", "gemini_generate_content"]);
+    expect(configuredProviderChatWires(provider)).toEqual(["openai_chat_completions", "gemini_generate_content", "gemini_interactions"]);
     expect(providerDecisionScope(provider, "m1")).toEqual({ explicit: true, all: true });
   });
 
@@ -73,6 +86,22 @@ describe("providerWireProtocol 与端点分组", () => {
       headers: { "x-goog-api-key": "custom" },
       protocol: "gemini_generate_content",
       urlMode: undefined
+    }));
+  });
+
+  it("拉取模型保留 Interactions 的 Full URL 模式", async () => {
+    const fetchProviderModels = vi.fn(async () => ({ ok: true, models: [] }));
+    Object.defineProperty(window, "wr", { configurable: true, value: { fetchProviderModels }, writable: true });
+    await fetchProviderModelsForProvider({
+      api_base_url: "https://host/v1/interactions?alt=sse",
+      models: [],
+      name: "I",
+      type: "gemini_interactions",
+      urlMode: "full"
+    });
+    expect(fetchProviderModels).toHaveBeenCalledWith(expect.objectContaining({
+      protocol: "gemini_interactions",
+      urlMode: "full"
     }));
   });
 });

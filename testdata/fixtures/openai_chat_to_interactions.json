@@ -1,0 +1,525 @@
+{
+  "_contract": {
+    "sdk": "@google/genai",
+    "version": "3.8.0",
+    "source_repository": "https://github.com/googleapis/js-genai",
+    "source_tag": "v3.8.0",
+    "source_commit": "8d0d9a2f29f1e8aff310adc769bfee5a67d57444"
+  },
+  "description": "OpenAI Chat to Google Interactions conversion fixtures for text, function tools, usage, and thought/text/tool-call ordering. Expected Interactions requests are stateless (store:false).",
+  "cases": [
+    {
+      "id": "chat_text",
+      "scenario": "text_system_and_generation_parameters",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Answer concisely."
+          },
+          {
+            "role": "user",
+            "content": "Say hello in Chinese."
+          }
+        ],
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "max_tokens": 32,
+        "stop": ["END"]
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Say hello in Chinese."
+              }
+            ]
+          }
+        ],
+        "system_instruction": "Answer concisely.",
+        "generation_config": {
+          "temperature": 0.2,
+          "top_p": 0.9,
+          "max_output_tokens": 32,
+          "stop_sequences": ["END"]
+        },
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_chat_text_001",
+        "status": "completed",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "thought",
+            "summary": [
+              {
+                "type": "text",
+                "text": "Return a short Chinese greeting."
+              }
+            ]
+          },
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "你好。"
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 9,
+          "total_output_tokens": 4,
+          "total_thought_tokens": 2,
+          "total_tokens": 13
+        }
+      },
+      "expected_client_response": {
+        "id": "chatcmpl_chat_text_001",
+        "object": "chat.completion",
+        "model": "provider/gemini-3.8-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "reasoning_content": "Return a short Chinese greeting.",
+              "content": "你好。"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 9,
+          "completion_tokens": 4,
+          "total_tokens": 13,
+          "completion_tokens_details": {
+            "reasoning_tokens": 2
+          }
+        }
+      },
+      "expected_usage": {
+        "input": 9,
+        "output": 4,
+        "total": 13,
+        "reasoning": 2
+      }
+    },
+    {
+      "id": "chat_tools",
+      "scenario": "function_definitions_call_and_result_history",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "messages": [
+          {
+            "role": "user",
+            "content": "What is the weather in Shanghai?"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call_weather_001",
+                "type": "function",
+                "function": {
+                  "name": "get_weather",
+                  "arguments": "{\"city\":\"Shanghai\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "call_weather_001",
+            "content": "{\"temperature_c\":22,\"condition\":\"sunny\"}"
+          },
+          {
+            "role": "user",
+            "content": "Summarize that in one sentence."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Get current weather for a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": ["city"],
+                "additionalProperties": false
+              }
+            }
+          }
+        ],
+        "tool_choice": "auto",
+        "parallel_tool_calls": false
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "What is the weather in Shanghai?"
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "id": "call_weather_001",
+            "name": "get_weather",
+            "arguments": {
+              "city": "Shanghai"
+            }
+          },
+          {
+            "type": "function_result",
+            "call_id": "call_weather_001",
+            "name": "get_weather",
+            "result": {
+              "temperature_c": 22,
+              "condition": "sunny"
+            }
+          },
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Summarize that in one sentence."
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"],
+              "additionalProperties": false
+            }
+          }
+        ],
+        "generation_config": {
+          "tool_choice": "auto"
+        },
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_chat_tools_001",
+        "status": "completed",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "Shanghai is sunny at 22°C."
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 28,
+          "total_output_tokens": 9,
+          "total_tool_use_tokens": 4,
+          "total_tokens": 37
+        }
+      },
+      "expected_client_response": {
+        "id": "chatcmpl_chat_tools_001",
+        "object": "chat.completion",
+        "model": "provider/gemini-3.8-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Shanghai is sunny at 22°C."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 28,
+          "completion_tokens": 9,
+          "total_tokens": 37
+        }
+      },
+      "expected_diagnostics": [
+        {
+          "kind": "DroppedField",
+          "field": "parallel_tool_calls",
+          "value": false
+        }
+      ],
+      "expected_usage": {
+        "input": 28,
+        "output": 9,
+        "total": 37,
+        "tool_use": 4
+      }
+    },
+    {
+      "id": "chat_usage",
+      "scenario": "reasoning_and_cached_usage_mapping",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Explain SSE in one paragraph."
+          }
+        ]
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Explain SSE in one paragraph."
+              }
+            ]
+          }
+        ],
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_chat_usage_001",
+        "status": "completed",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "SSE is a one-way HTTP streaming format."
+              }
+            ]
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 12,
+          "total_output_tokens": 7,
+          "total_thought_tokens": 3,
+          "total_cached_tokens": 4,
+          "total_tokens": 19
+        }
+      },
+      "expected_client_response": {
+        "id": "chatcmpl_chat_usage_001",
+        "object": "chat.completion",
+        "model": "provider/gemini-3.8-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "SSE is a one-way HTTP streaming format."
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 12,
+          "completion_tokens": 7,
+          "total_tokens": 19,
+          "prompt_tokens_details": {
+            "cached_tokens": 4
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 3
+          }
+        }
+      },
+      "expected_usage": {
+        "input": 12,
+        "output": 7,
+        "total": 19,
+        "reasoning": 3,
+        "cache_read": 4
+      }
+    },
+    {
+      "id": "chat_interleaved",
+      "scenario": "thought_then_text_then_function_call_order",
+      "source_request": {
+        "model": "provider/gemini-3.8-flash",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Check Shanghai weather before answering."
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Get current weather for a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": ["city"]
+              }
+            }
+          }
+        ]
+      },
+      "expected_interactions_request": {
+        "model": "gemini-3.8-flash",
+        "input": [
+          {
+            "type": "user_input",
+            "content": [
+              {
+                "type": "text",
+                "text": "Check Shanghai weather before answering."
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "description": "Get current weather for a city.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            }
+          }
+        ],
+        "store": false,
+        "stream": false
+      },
+      "upstream_interaction": {
+        "id": "interaction_chat_interleaved_001",
+        "status": "requires_action",
+        "model": "gemini-3.8-flash",
+        "steps": [
+          {
+            "type": "thought",
+            "summary": [
+              {
+                "type": "text",
+                "text": "I need current weather data."
+              }
+            ]
+          },
+          {
+            "type": "model_output",
+            "content": [
+              {
+                "type": "text",
+                "text": "I will check Shanghai now."
+              }
+            ]
+          },
+          {
+            "type": "function_call",
+            "id": "call_weather_interleaved_001",
+            "name": "get_weather",
+            "arguments": {
+              "city": "Shanghai"
+            }
+          }
+        ],
+        "usage": {
+          "total_input_tokens": 18,
+          "total_output_tokens": 11,
+          "total_thought_tokens": 5,
+          "total_tool_use_tokens": 3,
+          "total_tokens": 29
+        }
+      },
+      "expected_client_response": {
+        "id": "chatcmpl_chat_interleaved_001",
+        "object": "chat.completion",
+        "model": "provider/gemini-3.8-flash",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "reasoning_content": "I need current weather data.",
+              "content": "I will check Shanghai now.",
+              "tool_calls": [
+                {
+                  "id": "call_weather_interleaved_001",
+                  "type": "function",
+                  "function": {
+                    "name": "get_weather",
+                    "arguments": "{\"city\":\"Shanghai\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 18,
+          "completion_tokens": 11,
+          "total_tokens": 29,
+          "completion_tokens_details": {
+            "reasoning_tokens": 5
+          }
+        }
+      },
+      "expected_step_order": [
+        "thought",
+        "model_output",
+        "function_call"
+      ],
+      "expected_usage": {
+        "input": 18,
+        "output": 11,
+        "total": 29,
+        "reasoning": 5,
+        "tool_use": 3
+      }
+    }
+  ]
+}

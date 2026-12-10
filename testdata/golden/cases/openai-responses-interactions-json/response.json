@@ -1,0 +1,71 @@
+{
+  "id": "interaction_responses_interleaved_001",
+  "object": "response",
+  "model": "prov-openai-responses-interactions-json/m-golden",
+  "status": "completed",
+  "output": [
+    {
+      "id": "rs_57b5d3b08c554f128f832f6b91d4745a",
+      "type": "reasoning",
+      "summary": [
+        {
+          "type": "summary_text",
+          "text": "I need current weather data."
+        }
+      ],
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "I need current weather data."
+        }
+      ],
+      "status": "completed"
+    },
+    {
+      "id": "msg_a97e25fe702041b890462dc21b05cdd7",
+      "type": "message",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I will check Shanghai now.",
+          "annotations": []
+        }
+      ]
+    },
+    {
+      "id": "fc_f4d2fb7a95b14c74b299852e01c8516b",
+      "type": "function_call",
+      "call_id": "call_weather_interleaved_001",
+      "name": "get_weather",
+      "arguments": "{\"city\": \"Shanghai\"}",
+      "status": "completed"
+    },
+    {
+      "id": "msg_849f20f8f0164f018f4f52de357f31ab",
+      "type": "message",
+      "role": "assistant",
+      "status": "completed",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "The call is ready.",
+          "annotations": []
+        }
+      ]
+    }
+  ],
+  "output_text": "I will check Shanghai now.The call is ready.",
+  "usage": {
+    "input_tokens": 20,
+    "output_tokens": 14,
+    "total_tokens": 34,
+    "input_tokens_details": {
+      "cached_tokens": 0
+    },
+    "output_tokens_details": {
+      "reasoning_tokens": 5
+    }
+  }
+}

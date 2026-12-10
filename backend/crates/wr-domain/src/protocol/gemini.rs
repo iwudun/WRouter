@@ -1,13 +1,9 @@
 //! Gemini 协议专项 helper(镜像 Python `domain/protocol/gemini.py`)。
 //!
 //! 阶段 E 保留项:跨协议互转已收敛到 [`crate::semantic`](方案 20261011_01
-//! 阶段 E2);schema 清洗/usage 归一已归位 `semantic::gemini`(唯一消费者
-//! 在彼处,20261013_01 B2)。本模块只留 wire 分派侧的两块活代码 ——
-//! `interaction_to_gemini`(interactions API 的协议专项 helper:上游
-//! `/interactions` 端点本身吃 `input` 形态,不经语义内核,由
-//! `protocol::mod` passthrough 分派调用)与 `build_gemini_contents`
-//! (其实现体依赖)。Rust 里落 `wr-domain` 合法:纯 JSON 变换
-//! (对应 Python domain 层文件,无 httpx/FastAPI 依赖)。
+//! 阶段 E2);schema 清洗/usage 归一已归位 `semantic::gemini`。本模块只留
+//! `build_gemini_contents` 供既有 Gemini 请求编码使用。Interactions 原生
+//! Relay 只 Patch model，不再浅变换为 `contents`。
 
 use serde_json::{Map, Value, json};
 
@@ -234,31 +230,6 @@ pub fn build_gemini_contents(payload: &Value, protocol: &str) -> (Vec<Value>, Op
     (contents, system_instruction)
 }
 
-/// `interaction_to_gemini`:Interactions payload → Gemini `input`。
-pub fn interaction_to_gemini(payload: &Value) -> Value {
-    let input_value = payload.get("input").cloned().unwrap_or(json!(""));
-    let contents = match &input_value {
-        Value::String(s) => json!([{"role": "user", "parts": [{"text": s}]}]),
-        Value::Array(items) => {
-            let (contents, _) = build_gemini_contents(&json!({"messages": items}), "openai");
-            Value::Array(contents)
-        }
-        other => {
-            let (contents, _) = build_gemini_contents(&json!({"messages": other}), "openai");
-            Value::Array(contents)
-        }
-    };
-    let mut result = Map::new();
-    result.insert("input".to_owned(), contents);
-    for (key, value) in payload.as_object().unwrap_or(&Map::new()) {
-        if key == "input" || key == "stream" {
-            continue;
-        }
-        result.insert(key.clone(), value.clone());
-    }
-    Value::Object(result)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,15 +237,6 @@ mod tests {
     // openai/anthropic → gemini 的请求/响应转换测试随阶段 E2 迁移:
     // 覆盖已由 semantic::tests::semantic_openai_to_gemini_request_shape
     // 与 differential/符合性测试承接,旧两两实现的专用用例不再保留。
-
-    #[test]
-    fn interactions_converters() {
-        let converted =
-            interaction_to_gemini(&json!({"input": "hi", "stream": true, "model": "m"}));
-        assert_eq!(converted["input"][0]["parts"][0]["text"], json!("hi"));
-        assert!(converted.get("stream").is_none());
-        assert_eq!(converted["model"], json!("m"));
-    }
 
     #[test]
     fn py_str_import_is_used_for_text() {

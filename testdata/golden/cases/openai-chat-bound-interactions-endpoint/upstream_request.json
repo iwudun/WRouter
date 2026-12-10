@@ -1,0 +1,19 @@
+{
+  "case_id": "openai-chat-bound-interactions-endpoint",
+  "spec_ref": "20261209_01 P3 · modelWires 绑定 Interactions",
+  "captured_at": "2026-12-09T14:39:58",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "openai-chat-bound-interactions-endpoint-interactions",
+      "path": "/openai-chat-bound-interactions-endpoint-interactions/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 121,
+      "body_sha256": "1fa87726c9364c3950b13c182c025c4be7ba1ba17f72ddf352345659df306e02",
+      "body": "{\"model\":\"m-golden\",\"stream\":false,\"store\":false,\"input\":[{\"type\":\"user_input\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}]}"
+    }
+  ]
+}

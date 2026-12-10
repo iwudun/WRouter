@@ -1,15 +1,15 @@
-
 use super::*;
-use crate::protocol::{
-    endpoint, format_error_for_protocol, try_decode_response, upstream_payload,
-};
+use crate::protocol::{endpoint, format_error_for_protocol, try_decode_response, upstream_payload};
 use crate::provider::Provider;
 use serde_json::json;
 
 fn provider(protocol: &str, style: Option<&str>) -> Provider {
     let mut raw = serde_json::Map::new();
     raw.insert("id".to_owned(), json!("p"));
-    raw.insert("api_base_url".to_owned(), json!("https://upstream.example/v1"));
+    raw.insert(
+        "api_base_url".to_owned(),
+        json!("https://upstream.example/v1"),
+    );
     raw.insert("protocol".to_owned(), json!(protocol));
     if let Some(style) = style {
         raw.insert("type".to_owned(), json!(style));
@@ -110,9 +110,15 @@ fn gate_rejects_unsupported_combinations() {
     // gap 2:interactions × 非 gemini → unsupported(旧:clone 透传)。
     let openai = provider("openai", None);
     assert!(upstream_payload("gemini_interactions", &json!({}), &openai).is_err());
+    // 原生 Interactions 只Patch model；其余字段保持原值。
+    let interactions = provider("gemini", Some("gemini_interactions"));
+    let native_payload = json!({"model": "m", "input": "hi", "stream": false, "store": true});
+    assert_eq!(
+        upstream_payload("gemini_interactions", &native_payload, &interactions).unwrap(),
+        native_payload
+    );
     // 支持格不受影响。
     assert!(upstream_payload("openai_embeddings", &json!({"input": "x"}), &openai).is_ok());
-    assert!(upstream_payload("gemini_interactions", &json!({"input": "hi"}), &gemini).is_ok());
 }
 
 #[test]
@@ -299,8 +305,7 @@ fn semantic_anthropic_to_openai_thinking_maps_to_effort_and_drops_dialect_keys()
         "input": "hi",
         "reasoning": {"effort": "low"},
     });
-    let new =
-        upstream_payload("openai_responses", &responses, &provider("openai", None)).unwrap();
+    let new = upstream_payload("openai_responses", &responses, &provider("openai", None)).unwrap();
     assert_eq!(new["reasoning_effort"], json!("low"));
 }
 
@@ -314,8 +319,7 @@ fn semantic_responses_effort_reaches_anthropic_and_native_body() {
         "reasoning": {"effort": "medium"},
         "max_output_tokens": 20000,
     });
-    let new =
-        upstream_payload("openai_responses", &payload, &provider("anthropic", None)).unwrap();
+    let new = upstream_payload("openai_responses", &payload, &provider("anthropic", None)).unwrap();
     assert_eq!(
         new["thinking"],
         json!({"type": "enabled", "budget_tokens": 15000}),
@@ -611,8 +615,7 @@ fn semantic_responses_to_chat_request_shape() {
         "tools": [{"type": "function", "name": "f", "parameters": {"type": "object"}}],
         "tool_choice": {"type": "function", "name": "f"},
     });
-    let new =
-        upstream_payload("openai_responses", &payload, &provider("openai", None)).unwrap();
+    let new = upstream_payload("openai_responses", &payload, &provider("openai", None)).unwrap();
     assert_eq!(new["model"], json!("m"));
     assert_eq!(new["max_tokens"], json!(64));
     let messages = new["messages"].as_array().unwrap();
@@ -1003,8 +1006,7 @@ fn vendor_signature_is_not_forced_into_another_target() {
         "不得把 Gemini 签名硬塞进 Anthropic: {thinking}"
     );
     assert!(report.diagnostics.iter().any(|diagnostic| {
-        diagnostic.code == DiagnosticCode::DroppedField
-            && diagnostic.path == "reasoning.signature"
+        diagnostic.code == DiagnosticCode::DroppedField && diagnostic.path == "reasoning.signature"
     }));
 }
 
@@ -1023,8 +1025,15 @@ fn p1_anthropic_cache_control_is_stripped_cross_protocol() {
         &provider("openai", None),
     )
     .unwrap();
-    assert_eq!(converted["messages"][0]["content"][0]["text"], json!("hello"));
-    assert!(converted["messages"][0]["content"][0].get("cache_control").is_none());
+    assert_eq!(
+        converted["messages"][0]["content"][0]["text"],
+        json!("hello")
+    );
+    assert!(
+        converted["messages"][0]["content"][0]
+            .get("cache_control")
+            .is_none()
+    );
     let report = report.expect("转换报告");
     assert!(report.diagnostics.iter().any(|diagnostic| {
         diagnostic.code == DiagnosticCode::DroppedField
@@ -1049,7 +1058,11 @@ fn p1_redacted_thinking_is_dropped_for_non_anthropic_target() {
     )
     .unwrap();
     let content = converted["messages"][0]["content"].as_array().unwrap();
-    assert!(content.iter().all(|part| part["type"] != json!("redacted_thinking")));
+    assert!(
+        content
+            .iter()
+            .all(|part| part["type"] != json!("redacted_thinking"))
+    );
     let report = report.expect("转换报告");
     assert!(report.diagnostics.iter().any(|diagnostic| {
         diagnostic.code == DiagnosticCode::DroppedField
@@ -1099,7 +1112,10 @@ fn p1_anthropic_encoder_preserves_native_blocks() {
         &payload,
     )
     .unwrap();
-    assert_eq!(converted["system"][0]["cache_control"]["type"], json!("ephemeral"));
+    assert_eq!(
+        converted["system"][0]["cache_control"]["type"],
+        json!("ephemeral")
+    );
     assert_eq!(
         converted["messages"][0]["content"][0]["cache_control"]["type"],
         json!("ephemeral")
@@ -1159,8 +1175,7 @@ fn gap1_gemini_client_anthropic_upstream() {
         "stop_reason": "max_tokens",
         "usage": {"input_tokens": 3, "output_tokens": 5},
     });
-    let client_visible =
-        decode_response(200, &upstream, "gemini", &provider("anthropic", None));
+    let client_visible = decode_response(200, &upstream, "gemini", &provider("anthropic", None));
     assert_eq!(
         client_visible["candidates"][0]["finishReason"],
         json!("MAX_TOKENS")
@@ -1240,38 +1255,23 @@ fn gemini_response_to_openai_client_parity() {
 }
 
 #[test]
-fn gemini_interactions_envelope_matches_golden() {
+fn gemini_interactions_native_response_stays_raw() {
     let upstream = json!({
         "id": "int-up-1",
         "status": "completed",
         "steps": [
-            {"type": "message", "text": "hello from interaction"},
+            {"type": "model_output", "content": [{"type": "text", "text": "hello from interaction"}]},
             {"type": "function_call", "id": "call-1", "name": "lookup", "arguments": {"q": "hi"}},
         ],
-        "usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 3, "totalTokenCount": 5},
+        "usage": {"total_input_tokens": 2, "total_output_tokens": 3, "total_tokens": 5},
     });
     let converted = decode_response(
         200,
         &upstream,
         "gemini_interactions",
-        &provider("gemini", None),
+        &provider("gemini", Some("gemini_interactions")),
     );
-    assert_eq!(converted["id"], json!("int-up-1"));
-    assert_eq!(converted["status"], json!("completed"));
-    let content = &converted["output"][0]["content"];
-    assert_eq!(
-        content[0],
-        json!({"type": "output_text", "text": "hello from interaction"})
-    );
-    assert_eq!(content[1]["type"], json!("function_call"));
-    assert_eq!(content[1]["arguments"], json!("{\"q\": \"hi\"}"));
-    assert_eq!(
-        converted["usage"],
-        json!({
-            "input_tokens": 2, "output_tokens": 3, "total_tokens": 5,
-            "cache_read_tokens": 0, "cache_write_tokens": 0,
-        })
-    );
+    assert_eq!(converted, upstream, "原生 Interactions 响应不得重建旧信封");
 }
 
 // -----------------------------------------------------------------------
@@ -1305,16 +1305,16 @@ fn error_envelopes_match_legacy_shapes() {
         let (_, body) = format_error_for_protocol(protocol, &upstream_error, Some(&attempts));
         assert_eq!(body, probe, "protocol {protocol}");
     }
-    let (_, gemini_body) =
-        format_error_for_protocol("gemini", &upstream_error, Some(&attempts));
+    let (_, gemini_body) = format_error_for_protocol("gemini", &upstream_error, Some(&attempts));
     assert_eq!(gemini_body["error"]["code"], json!(429));
     assert_eq!(gemini_body["error"]["status"], json!("rate_limit_error"));
     assert_eq!(gemini_body["error"]["details"][0]["reason"], json!("429"));
-    // interactions 沿用 openai 形态(B7 决策,矩阵 §1.6 #11)。
-    let (_, interactions) =
-        format_error_for_protocol("gemini_interactions", &upstream_error, None);
-    assert_eq!(interactions["error"]["type"], json!("rate_limit_error"));
-    assert!(interactions["error"].get("code").is_none());
+    // Interactions 使用 Google 风格错误信封。
+    let (_, interactions) = format_error_for_protocol("gemini_interactions", &upstream_error, None);
+    assert_eq!(interactions["error"]["code"], json!(429));
+    assert_eq!(interactions["error"]["status"], json!("rate_limit_error"));
+    assert_eq!(interactions["error"]["message"], json!("slow down"));
+    assert!(interactions["error"].get("type").is_none());
     // 矩阵 unsupported 升格 wrouter_error 信封。
     let openai = provider("anthropic", None);
     let failure =

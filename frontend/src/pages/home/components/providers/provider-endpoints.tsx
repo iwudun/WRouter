@@ -8,7 +8,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { Input } from "@/components/ui/input";
 import { PopoverContent } from "@/components/ui/popover";
 import { api } from "@/lib/api";
-import { normalizeProviderEndpointBaseUrl } from "@/lib/url";
+import { normalizeProviderEndpointBaseUrl, providerEndpointUrlError, providerEndpointUrlForMode } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import type {
   GatewayChatProtocol,
@@ -61,7 +61,7 @@ function endpointMap(provider: GatewayProviderConfig): EndpointMap {
 }
 
 function effectiveUrlMode(provider: GatewayProviderConfig, wire: ProviderEndpointProtocol, isDefault = false): ProviderUrlMode {
-  if (wire === "gemini_generate_content") {
+  if (!providerEndpointDescriptor(wire).supportsFullUrl) {
     return "base";
   }
   return (isDefault ? provider.urlMode : provider.endpoints?.[wire]?.urlMode) === "full" ? "full" : "base";
@@ -660,19 +660,26 @@ export function ProviderEndpointsSection({
     if (!current) {
       return;
     }
-    invalidateDetections();
-    clearWireDetection(wire);
-    const urlMode = patch.urlMode ?? current.urlMode;
+    const urlMode = providerEndpointDescriptor(wire).supportsFullUrl
+      ? patch.urlMode ?? current.urlMode
+      : "base";
     const apiBaseUrl = patch.api_base_url !== undefined
       ? normalizeProviderEndpointBaseUrl(patch.api_base_url, wire, urlMode)
-      : current.api_base_url;
+      : providerEndpointUrlForMode(current.api_base_url, wire, urlMode);
+    const error = providerEndpointUrlError(apiBaseUrl, wire, urlMode);
+    if (error) {
+      notify(t(error));
+      return;
+    }
+    invalidateDetections();
+    clearWireDetection(wire);
     setProviderEndpoints(index, {
       ...endpoints,
       [wire]: {
         ...current,
         ...patch,
         api_base_url: apiBaseUrl,
-        urlMode: wire === "gemini_generate_content" ? "base" : urlMode
+        urlMode
       }
     });
   }
@@ -701,6 +708,11 @@ export function ProviderEndpointsSection({
     }
     const value = editValue.trim();
     if (editing.isDefault && defaultWire) {
+      const error = providerEndpointUrlError(value, defaultWire, effectiveUrlMode(provider, defaultWire, true));
+      if (error) {
+        notify(t(error));
+        return;
+      }
       if (value !== (provider.api_base_url ?? "")) {
         invalidateDetections();
         clearWireDetection(defaultWire);
@@ -712,6 +724,12 @@ export function ProviderEndpointsSection({
 
     const wire = editing.wire as ProviderEndpointProtocol;
     const current = endpoints[wire];
+    const urlMode = effectiveUrlMode(provider, wire);
+    const error = providerEndpointUrlError(value, wire, urlMode);
+    if (error) {
+      notify(t(error));
+      return;
+    }
     if (!value) {
       if (isConfiguredProviderEndpoint(current)) {
         removeEndpoint(wire);
@@ -879,7 +897,12 @@ export function ProviderEndpointsSection({
       return;
     }
     const descriptor = providerEndpointDescriptor(result.wire);
-    const resultMode = result.wire === "gemini_generate_content" ? "base" : result.urlMode === "full" ? "full" : "base";
+    const resultMode = descriptor.supportsFullUrl && result.urlMode === "full" ? "full" : "base";
+    const resultError = providerEndpointUrlError(result.baseUrl, result.wire, resultMode);
+    if (resultError) {
+      notify(t(resultError));
+      return;
+    }
     if (result.wire === defaultWire) {
       if (effectiveUrlMode(provider, result.wire, true) !== resultMode) {
         notify(t("Detection result URL mode does not match the endpoint."));
@@ -999,21 +1022,21 @@ export function ProviderEndpointsSection({
       ) : null}
       <div
         aria-labelledby={`provider-endpoint-tab-${endpointTab}`}
-        className="flex h-[144px] flex-col divide-y divide-border/50 overflow-y-auto rounded-lg border border-border/60"
+        className="flex h-[176px] flex-col divide-y divide-border/50 overflow-y-auto rounded-lg border border-border/60"
         id={`provider-endpoint-panel-${endpointTab}`}
         role="tabpanel"
       >
         {endpointTab === "chat" ? (
           <>
             <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1">
-              <div className="w-[128px] shrink-0 min-w-0">
+              <div className="w-[104px] min-w-0 max-w-[36%] shrink-0 sm:w-[128px] sm:max-w-none">
                 <EndpointProtocolLabel wire={defaultWire ?? provider.type ?? "Unknown"} t={t} />
               </div>
-              <div className="w-[96px] shrink-0">
+              <div className="w-[88px] shrink-0 sm:w-[96px]">
                 {defaultWire ? (
                   <UrlModeControl
-                    disabled={defaultWire === "gemini_generate_content"}
-                    disabledReason={defaultWire === "gemini_generate_content" ? t("Gemini endpoints only support Base URL mode.") : undefined}
+                    disabled={!providerEndpointDescriptor(defaultWire).supportsFullUrl}
+                    disabledReason={!providerEndpointDescriptor(defaultWire).supportsFullUrl ? t("Gemini endpoints only support Base URL mode.") : undefined}
                     mode={effectiveUrlMode(provider, defaultWire, true)}
                     onChange={(mode) => setProviderUrlMode(index, mode)}
                     t={t}
@@ -1036,7 +1059,7 @@ export function ProviderEndpointsSection({
                 </div>
                 {defaultWire && baseUrlLabel.trim() ? <DetectionBadge result={detectionByWire.get(defaultWire)} t={t} /> : null}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex max-w-[42%] shrink-0 flex-wrap items-center justify-end gap-1.5">
                 <Badge className="px-1.5 py-0" variant="secondary">{t("Default")}</Badge>
                 {legacyReadOnly ? <Badge className="px-1.5 py-0" variant="warning">{t("Read-only")}</Badge> : null}
                 {defaultWire && defaultWire === "gemini_generate_content" && provider.urlMode === "full" ? (
@@ -1062,13 +1085,13 @@ export function ProviderEndpointsSection({
               const mode = configured ? effectiveUrlMode(provider, wire) : "base";
               return (
                 <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1" key={wire}>
-                  <div className="w-[128px] shrink-0 min-w-0">
+                  <div className="w-[104px] min-w-0 max-w-[36%] shrink-0 sm:w-[128px] sm:max-w-none">
                     <EndpointProtocolLabel wire={wire} t={t} />
                   </div>
-                  <div className="w-[96px] shrink-0">
+                  <div className="w-[88px] shrink-0 sm:w-[96px]">
                     <UrlModeControl
-                      disabled={!configured || wire === "gemini_generate_content"}
-                      disabledReason={wire === "gemini_generate_content" ? t("Gemini endpoints only support Base URL mode.") : undefined}
+                      disabled={!configured || !providerEndpointDescriptor(wire).supportsFullUrl}
+                      disabledReason={!providerEndpointDescriptor(wire).supportsFullUrl ? t("Gemini endpoints only support Base URL mode.") : undefined}
                       mode={mode}
                       onChange={(nextMode) => updateEndpoint(wire, { urlMode: nextMode })}
                       t={t}
@@ -1089,7 +1112,7 @@ export function ProviderEndpointsSection({
                     </div>
                     {configured ? <DetectionBadge result={detectionByWire.get(wire)} t={t} /> : null}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex max-w-[42%] shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {configured ? (
                       <button
                         className="shrink-0 rounded px-1 text-caption text-muted-foreground hover:text-foreground"
@@ -1126,10 +1149,10 @@ export function ProviderEndpointsSection({
               const mode = configured ? effectiveUrlMode(provider, wire) : "base";
               return (
                 <div className="group flex min-h-8 shrink-0 items-center gap-3 px-3 py-1" key={wire}>
-                  <div className="flex w-[128px] shrink-0 min-w-0 items-center">
+                  <div className="flex w-[104px] min-w-0 max-w-[36%] shrink-0 items-center sm:w-[128px] sm:max-w-none">
                     <EndpointProtocolLabel wire={wire} t={t} />
                   </div>
-                  <div className="w-[96px] shrink-0">
+                  <div className="w-[88px] shrink-0 sm:w-[96px]">
                     <UrlModeControl
                       disabled={!configured}
                       mode={mode}
@@ -1152,7 +1175,7 @@ export function ProviderEndpointsSection({
                     </div>
                     {configured ? <DetectionBadge result={detectionByWire.get(wire)} t={t} /> : null}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex max-w-[42%] shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {configured ? (
                       <button
                         className="shrink-0 rounded px-1 text-caption text-muted-foreground hover:text-foreground"

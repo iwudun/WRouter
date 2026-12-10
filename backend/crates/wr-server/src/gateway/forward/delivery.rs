@@ -26,6 +26,12 @@ pub enum StreamHandshake {
     Committed { headers: Vec<(String, String)> },
     /// 尚未提交:用真实 HTTP 状态和协议错误体拒绝。
     Rejected { status: u16, body: Value },
+    /// 尚未提交:用真实 HTTP 状态与原始错误字节拒绝（Interactions raw-error）。
+    RejectedRaw {
+        status: u16,
+        content_type: String,
+        body: Vec<u8>,
+    },
 }
 
 /// 一批待提交帧及其来源范围。
@@ -131,11 +137,22 @@ impl<'a> Delivery<'a> {
 
     /// 提交前拒绝:返回真实 HTTP 状态与协议错误体。
     pub fn reject(&mut self, status: u16, body: Value) -> bool {
+        self.reject_inner(StreamHandshake::Rejected { status, body })
+    }
+
+    /// 提交前 raw 拒绝：保持上游错误正文字节与内容类型。
+    pub fn reject_raw(&mut self, status: u16, content_type: String, body: Vec<u8>) -> bool {
+        self.reject_inner(StreamHandshake::RejectedRaw {
+            status,
+            content_type,
+            body,
+        })
+    }
+
+    fn reject_inner(&mut self, handshake: StreamHandshake) -> bool {
         self.ledger.rejected = true;
         match self.handshake.take() {
-            Some(handshake) => handshake
-                .send(StreamHandshake::Rejected { status, body })
-                .is_ok(),
+            Some(sender) => sender.send(handshake).is_ok(),
             None => false,
         }
     }
@@ -331,6 +348,27 @@ mod tests {
             StreamHandshake::Rejected { status, body } => {
                 assert_eq!(status, 429);
                 assert_eq!(body["error"]["type"], "test_error");
+            }
+            other => panic!("unexpected handshake: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn pre_commit_raw_error_preserves_status_content_type_and_bytes() {
+        let (tx, _rx) = mpsc::channel(4);
+        let (handshake_tx, handshake_rx) = oneshot::channel();
+        let mut delivery = Delivery::new(&tx, handshake_tx);
+        let body = br#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"slow"}}"#;
+        assert!(delivery.reject_raw(429, "application/json".to_owned(), body.to_vec(),));
+        match handshake_rx.await.unwrap() {
+            StreamHandshake::RejectedRaw {
+                status,
+                content_type,
+                body: rejected,
+            } => {
+                assert_eq!(status, 429);
+                assert_eq!(content_type, "application/json");
+                assert_eq!(rejected, body);
             }
             other => panic!("unexpected handshake: {other:?}"),
         }

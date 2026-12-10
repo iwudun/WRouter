@@ -5,7 +5,7 @@
 use super::delivery::{Delivery, DeliveryError, EmissionBatch, StreamHandshake};
 use super::prepared::{AttemptContext, PreparedExchange};
 use super::*;
-use wr_domain::protocol::contract::{BodyMode, ResponseExecutor};
+use wr_domain::protocol::contract::{BodyMode, Operation, ResponseExecutor};
 use wr_domain::semantic::client_stream::{ClientStream, build_client_stream};
 use wr_domain::semantic::source::SourceObserver;
 use wr_domain::wire::error::WireLimits;
@@ -18,6 +18,8 @@ use super::stream_control::{continuation_gate, record_stream_client_gone};
 /// 转换后 SSE 的客户端空窗心跳：首个真实客户端帧后启动，统一注释行。
 const CLIENT_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
 const CLIENT_KEEPALIVE_FRAME: &[u8] = b": keepalive\n\n";
+/// Interactions 终态后的专用排空上限：完整尾随帧继续 Raw 输出，超时关闭上游。
+const INTERACTIONS_TERMINAL_DRAIN: Duration = Duration::from_millis(500);
 
 /// 流式管线的 HTTP 握手 + 正文通道。
 pub struct StreamSession {
@@ -143,9 +145,7 @@ async fn handle_stream_queue_rejected(
     if was_aborted {
         return;
     }
-    let envelope = json!({
-        "error": {"type": "concurrency_limited", "message": message, "code": "concurrency_limited"}
-    });
+    let envelope = client_error_body(protocol, status, "concurrency_limited", message);
     let _ = delivery.error(protocol, status, &envelope).await;
 }
 
@@ -423,9 +423,7 @@ pub(super) async fn run_stream_pipeline(
             },
             failure_log_extra(deps, &snapshot, identity, headers, payload, None, None),
         );
-        let envelope = json!({
-            "error": {"type": "context_too_long", "message": message, "code": "context_too_long"}
-        });
+        let envelope = client_error_body(protocol, 400, "context_too_long", &message);
         let _ = delivery.error(protocol, 400, &envelope).await;
         return Ok(());
     }
@@ -456,9 +454,7 @@ pub(super) async fn run_stream_pipeline(
             },
             failure_log_extra(deps, &snapshot, identity, &headers, payload, None, None),
         );
-        let envelope = json!({
-            "error": {"type": "model_forbidden", "message": message, "code": "model_forbidden"}
-        });
+        let envelope = client_error_body(protocol, 403, "model_forbidden", &message);
         let _ = delivery.error(protocol, 403, &envelope).await;
         return Ok(());
     }
@@ -745,6 +741,31 @@ pub(super) async fn run_stream_pipeline(
             };
             let effective_provider = provider.with_endpoint(&selected_endpoint);
             let provider = &effective_provider;
+            let exchange = match PreparedExchange::new_with_selected(
+                protocol,
+                true,
+                provider,
+                &selected_endpoint,
+            ) {
+                Ok(exchange) => exchange,
+                Err(error) => {
+                    last_error = Some(format!("protocol plan rejected: {error}"));
+                    last_status = Some(400);
+                    break 'plan;
+                }
+            };
+            let calls_interactions =
+                exchange.plan.target_operation == Operation::GeminiInteractions;
+            let native_interactions = calls_interactions
+                && protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS;
+            if calls_interactions && !matches!(route_target, Some(RouteModelRef::Provider(_))) {
+                last_error = Some(
+                    "Interactions upstream requires an explicit Provider/Model selector; aggregates are not supported"
+                        .to_owned(),
+                );
+                last_status = Some(400);
+                break 'plan;
+            }
             let push_record = |status: u16,
                                error: Option<String>,
                                started: Instant,
@@ -857,11 +878,17 @@ pub(super) async fn run_stream_pipeline(
             // 同 provider 重试共享状态。P2:生命周期/用量/统计由 observer
             // 独占,泵只负责目标帧编码。
             let mut pump = build_client_stream(protocol);
-            let mut observer = SourceObserver::new(provider.protocol);
-            // 20260905_04 §3.3:聚合请求的流式输出帧 model 回写为聚合名
-            // (泵序列化出口统一改写;非聚合请求不设置,零行为变化)。
+            let mut observer = SourceObserver::new_for_operation(
+                provider.protocol,
+                exchange.plan.target_operation,
+            );
+            // 聚合请求回写聚合名；Interactions 转换路径回写客户端 requested model。
             if let Some(aggregate_name) = &aggregate_name {
                 pump.set_output_model(aggregate_name);
+            } else if exchange.plan.target_operation == Operation::GeminiInteractions
+                && matches!(protocol, "openai" | "openai_responses")
+            {
+                pump.set_output_model(&client_requested_model);
             }
             // 首字口径(20261016_01 A-1):存「请求开始 → 首个有效内容」的
             // 固定耗时,而不是首字时刻的时间点 —— 终态直接复用,不再重算。
@@ -877,32 +904,33 @@ pub(super) async fn run_stream_pipeline(
             let mut captured_bytes = 0usize;
             let mut observed_bytes = 0usize;
             let mut attempt: u32 = 0;
-            let max_retries = provider.max_retries;
-            let url = endpoint_with_query(
-                protocol,
+            let max_retries = if calls_interactions {
+                0
+            } else {
+                provider.max_retries
+            };
+            let url = match domain_protocol::endpoint_for_selected(
                 provider,
+                &selected_endpoint,
+                exchange.source,
                 candidate_model,
                 true,
                 client_fingerprint::resolve_fingerprint_query(provider, inbound_query.as_deref())
                     .as_deref(),
-            );
+            ) {
+                Ok(url) => url,
+                Err(error) => {
+                    last_error = Some(error);
+                    last_status = Some(400);
+                    break 'plan;
+                }
+            };
             let upstream_head =
                 upstream_headers_with_fingerprint(provider, Some(&fingerprint_inbound));
             // 20260906_01 B4:与非流式同构 —— 代理按「供应商 × 目标 URL」决策。
             let proxy = GatewayDeps::proxy_decision_for(&snapshot, provider, &url);
             let proxy_source = GatewayDeps::proxy_source_label(&snapshot, &proxy);
             'attempts: loop {
-                // P2-3:出站前固定源/目标 profile、正文模式、保真与预期表示。
-                // 规划拒绝在触达上游前终止,不消耗重试预算,不退化为透传。
-                let exchange = match PreparedExchange::new(protocol, true, provider) {
-                    Ok(exchange) => exchange,
-                    Err(error) => {
-                        last_error = Some(format!("protocol plan rejected: {error}"));
-                        last_status = Some(400);
-                        push_record(0, last_error.clone(), Instant::now(), &iso_now(), None);
-                        break 'attempts;
-                    }
-                };
                 deps.metrics.record_exchange_plan(
                     exchange.plan.fidelity().as_str(),
                     exchange.plan.request.mode.as_str(),
@@ -925,19 +953,28 @@ pub(super) async fn run_stream_pipeline(
                     plan = %attempt_context.trace_fields(),
                     "attempt_prepared"
                 );
-                // P2-2:预算归零不再发起新的上游调用(跨计划/候选共用)。
-                if retry_budget == 0 {
+                // P2-2:预算归零不再发起新的上游调用；Interactions 首次调用
+                // 不消耗重试预算，也不会进入重试/fallback。
+                if retry_budget == 0 && !calls_interactions {
                     last_error = Some(format!(
                         "retry budget exhausted after {budget_total} upstream attempts (reliability.retryBudget={budget_total})"
                     ));
                     break 'plan;
                 }
-                retry_budget -= 1;
+                if !calls_interactions {
+                    retry_budget -= 1;
+                }
                 candidate_attempt.store(attempt, std::sync::atomic::Ordering::Relaxed);
                 observer.begin_attempt(attempt);
                 let conversion_started = Instant::now();
                 let (outbound, conversion_report) =
-                    match upstream_payload_with_report(protocol, payload, provider) {
+                    match domain_protocol::upstream_payload_for_selected_with_report(
+                        protocol,
+                        payload,
+                        provider,
+                        &selected_endpoint,
+                        true,
+                    ) {
                         Ok(converted) => converted,
                         // B6:矩阵 unsupported 格 —— 推进下一候选(此时
                         // 流泵尚未输出任何字节,切换安全)。
@@ -1049,7 +1086,7 @@ pub(super) async fn run_stream_pipeline(
                                     provider: Some(provider.id.clone()),
                                     account: account_id.clone(),
                                     api_key_id: Some(identity.key_id.clone()),
-                                    first_byte_ms: first_byte_ms,
+                                    first_byte_ms,
                                     error: last_error.clone(),
                                 },
                                 // 已捕获的部分流正文一并落侧表(排障看得见断流前的内容)。
@@ -1065,7 +1102,8 @@ pub(super) async fn run_stream_pipeline(
                             );
                             return Err(StreamPipelineError { client_gone: false });
                         }
-                        let will_retry = should_retry(0, attempt, max_retries);
+                        let will_retry =
+                            !calls_interactions && should_retry(0, attempt, max_retries);
                         // P1-1:先算后睡,落库 wait_ms 与实际等待同源。
                         let wait = will_retry.then(|| retry_wait_now(None, attempt));
                         push_record(
@@ -1136,6 +1174,9 @@ pub(super) async fn run_stream_pipeline(
                             attempt += 1;
                             continue 'attempts;
                         }
+                        if calls_interactions {
+                            break 'plan;
+                        }
                         break 'attempts;
                     }
                     Ok(mut stream) if stream.status >= 400 => {
@@ -1190,6 +1231,66 @@ pub(super) async fn run_stream_pipeline(
                                 &breaker_config,
                             )
                             .await;
+                        if calls_interactions {
+                            push_record(
+                                stream.status,
+                                Some(record_error.clone()),
+                                attempt_started,
+                                &attempt_started_at,
+                                None,
+                            );
+                            deps.record_log_extra(
+                                &snapshot,
+                                request_id,
+                                &RequestLogEvent {
+                                    protocol: protocol.to_owned(),
+                                    model: model.clone(),
+                                    status: stream.status,
+                                    stream: true,
+                                    duration_ms: elapsed_ms(started),
+                                    provider_attempts: trail_provider_ids(&attempts),
+                                    retry_attempts: trail_values(&attempts),
+                                    end_reason: "upstream_error",
+                                    provider: Some(provider.id.clone()),
+                                    account: account_id.clone(),
+                                    api_key_id: Some(identity.key_id.clone()),
+                                    first_byte_ms,
+                                    error: Some(record_error.clone()),
+                                },
+                                failure_log_extra(
+                                    deps,
+                                    &snapshot,
+                                    identity,
+                                    headers,
+                                    payload,
+                                    Some(&error_body_text),
+                                    Some(header_map(&stream.headers)),
+                                ),
+                            );
+                            if protocol == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS
+                                && super::json::is_google_error_body(&error_body)
+                            {
+                                let content_type = header_str(&stream.headers, "content-type")
+                                    .unwrap_or("application/json")
+                                    .to_owned();
+                                let _ =
+                                    delivery.reject_raw(stream.status, content_type, body.clone());
+                            } else {
+                                let envelope = if protocol
+                                    == wr_domain::provider::client_protocol::GEMINI_INTERACTIONS
+                                {
+                                    domain_protocol::interactions_error(
+                                        stream.status,
+                                        &upstream_error.error_type,
+                                        &upstream_error.message,
+                                    )
+                                } else {
+                                    format_error_for_protocol(protocol, &upstream_error, None).1
+                                };
+                                let _ = delivery.error(protocol, stream.status, &envelope).await;
+                            }
+                            return Ok(());
+                        }
                         // S7:上下文超限(400 正文命中方言)→ 不重试同模型,
                         // 推进下一候选/计划 attempt(与非流式同语义)。
                         if stream.status == 400
@@ -1252,7 +1353,7 @@ pub(super) async fn run_stream_pipeline(
                                     provider: Some(provider.id.clone()),
                                     account: account_id.clone(),
                                     api_key_id: Some(identity.key_id.clone()),
-                                    first_byte_ms: first_byte_ms,
+                                    first_byte_ms,
                                     error: Some(record_error.clone()),
                                 },
                                 // 上游错误响应(正文+响应头)一并捕获:失败详情
@@ -1385,6 +1486,9 @@ pub(super) async fn run_stream_pipeline(
                                     &attempt_started_at,
                                     None,
                                 );
+                                if calls_interactions {
+                                    break 'plan;
+                                }
                                 break 'attempts;
                             }
                         };
@@ -1768,6 +1872,8 @@ pub(super) async fn run_stream_pipeline(
                         // 记 499)/ 空闲或 grace 到期。
                         let mut answered_client_gone = false;
                         let mut tail_timed_out = false;
+                        let mut interaction_terminal_at: Option<Instant> = None;
+                        let mut stream_incomplete = false;
                         // 最后一次**真实记录**的时刻;心跳(SSE 注释 / 空行)
                         // 不续命(§4.2「ping 不算内容」)。
                         let mut last_upstream_activity = Instant::now();
@@ -1782,6 +1888,13 @@ pub(super) async fn run_stream_pipeline(
                                 idle_timeout.saturating_sub(last_upstream_activity.elapsed());
                             if let Some(end) = answer_end {
                                 wait = wait.min(terminal_grace.saturating_sub(end.elapsed()));
+                            }
+                            if calls_interactions && observer.terminal() {
+                                interaction_terminal_at.get_or_insert_with(Instant::now);
+                                wait = wait
+                                    .min(INTERACTIONS_TERMINAL_DRAIN.saturating_sub(
+                                        interaction_terminal_at.unwrap().elapsed(),
+                                    ));
                             }
                             let mut keepalive_tick = false;
                             let next_chunk = tokio::select! {
@@ -1846,7 +1959,7 @@ pub(super) async fn run_stream_pipeline(
                                             provider: Some(provider.id.clone()),
                                             account: account_id.clone(),
                                             api_key_id: Some(identity.key_id.clone()),
-                                            first_byte_ms: first_byte_ms,
+                                            first_byte_ms,
                                             error: Some("client_disconnected".to_owned()),
                                         },
                                         failure_log_extra(
@@ -1881,9 +1994,11 @@ pub(super) async fn run_stream_pipeline(
                                         if !record_is_heartbeat(provider.protocol, &record) {
                                             last_upstream_activity = Instant::now();
                                         }
-                                        let observation_only = observer.terminal();
+                                        let observation_only =
+                                            observer.terminal() && !native_interactions;
                                         let mut encoder = RecordEncoder {
                                             provider,
+                                            target_operation: exchange.plan.target_operation,
                                             observer: &mut observer,
                                             pump: &mut pump,
                                             native_raw,
@@ -1978,10 +2093,12 @@ pub(super) async fn run_stream_pipeline(
                                     if framing_error.is_some() {
                                         break;
                                     }
-                                    // 终态帧已消费即收尾,不等上游 EOF(中转站
-                                    // 终结后可能长期保持连接)。终态后的残余记录
-                                    // 仍作为 Received 观察,但不再编码。
+                                    // 普通协议终态即收尾；Interactions 继续排空至
+                                    // EOF 或 500ms，尾随完整帧仍按 Raw 输出。
                                     if observer.terminal() {
+                                        if calls_interactions {
+                                            continue;
+                                        }
                                         break;
                                     }
                                 }
@@ -2181,6 +2298,9 @@ pub(super) async fn run_stream_pipeline(
                         // 完成收尾(缺终态帧只是簿记缺失);未完成时落
                         // 502 stream_incomplete(不再等上游 EOF 或 1h 清扫)。
                         if tail_timed_out {
+                            if calls_interactions {
+                                stream_incomplete = true;
+                            }
                             if answer_end.is_some() {
                                 tracing::debug!(
                                     target: "wrouter.gateway.proxy",
@@ -2216,16 +2336,21 @@ pub(super) async fn run_stream_pipeline(
                             last_error = None;
                         }
 
-                        if upstream_ok && answer_end.is_none() && !answered_client_gone {
+                        if upstream_ok
+                            && (answer_end.is_none() || native_interactions)
+                            && !answered_client_gone
+                        {
                             // EOF:收割无空行终止的残片;残片观察但不编码。
                             // (答案完成后的残片不再处理 —— 不影响投影。)
                             let now = now_epoch_ms();
                             match framer.finish(now) {
                                 Ok(records) => {
                                     for record in records {
-                                        let observation_only = observer.terminal();
+                                        let observation_only =
+                                            observer.terminal() && !native_interactions;
                                         let mut encoder = RecordEncoder {
                                             provider,
+                                            target_operation: exchange.plan.target_operation,
                                             observer: &mut observer,
                                             pump: &mut pump,
                                             native_raw,
@@ -2237,7 +2362,14 @@ pub(super) async fn run_stream_pipeline(
                                             response_chunks: &mut response_chunks,
                                             trace_items: &mut trace_items,
                                         };
-                                        match encoder.encode(&record, observation_only) {
+                                        let encoded =
+                                            if native_interactions && !record.is_terminated() {
+                                                stream_incomplete = true;
+                                                Ok(Some(encoder.encode_residual(&record)))
+                                            } else {
+                                                encoder.encode(&record, observation_only)
+                                            };
+                                        match encoded {
                                             Ok(Some(batch)) => {
                                                 if note_answer_end(
                                                     deps,
@@ -2418,7 +2550,7 @@ pub(super) async fn run_stream_pipeline(
                                         provider: Some(provider.id.clone()),
                                         account: account_id.clone(),
                                         api_key_id: Some(identity.key_id.clone()),
-                                        first_byte_ms: first_byte_ms,
+                                        first_byte_ms,
                                         error: Some(incomplete_reason),
                                     },
                                     extra,
@@ -2551,7 +2683,7 @@ pub(super) async fn run_stream_pipeline(
                                     provider: Some(provider.id.clone()),
                                     account: account_id.clone(),
                                     api_key_id: Some(identity.key_id.clone()),
-                                    first_byte_ms: first_byte_ms,
+                                    first_byte_ms,
                                     error: None,
                                 },
                                 {
@@ -2570,6 +2702,36 @@ pub(super) async fn run_stream_pipeline(
                                         "proxy".to_owned(),
                                         Value::String(proxy_source.clone()),
                                     );
+                                    log_extra.insert(
+                                        "operation".to_owned(),
+                                        Value::String(
+                                            exchange.plan.target_operation.as_str().to_owned(),
+                                        ),
+                                    );
+                                    if let Some(id) = observer.interaction_id() {
+                                        log_extra.insert(
+                                            "interaction_id".to_owned(),
+                                            Value::String(id.to_owned()),
+                                        );
+                                    }
+                                    if let Some(status) = observer.interaction_status() {
+                                        log_extra.insert(
+                                            "interaction_status".to_owned(),
+                                            Value::String(status.to_owned()),
+                                        );
+                                    }
+                                    if observer.has_continuation_token() {
+                                        log_extra.insert(
+                                            "has_continuation_token".to_owned(),
+                                            Value::Bool(true),
+                                        );
+                                    }
+                                    if stream_incomplete {
+                                        log_extra.insert(
+                                            "stream_incomplete".to_owned(),
+                                            Value::Bool(true),
+                                        );
+                                    }
                                     log_extra.insert(
                                         "usageQuality".to_owned(),
                                         Value::String(observer.usage_quality().as_str().to_owned()),
@@ -2682,7 +2844,7 @@ pub(super) async fn run_stream_pipeline(
                                     provider: Some(provider.id.clone()),
                                     account: account_id.clone(),
                                     api_key_id: Some(identity.key_id.clone()),
-                                    first_byte_ms: first_byte_ms,
+                                    first_byte_ms,
                                     error: last_error.clone(),
                                 },
                                 failure_log_extra(
@@ -2697,6 +2859,9 @@ pub(super) async fn run_stream_pipeline(
                             );
                             drop(permit.take());
                             return Err(StreamPipelineError { client_gone });
+                        }
+                        if calls_interactions {
+                            break 'plan;
                         }
                         if should_retry(0, attempt, max_retries) {
                             let wait = pending_wait

@@ -8,7 +8,8 @@ export type GatewayChatProtocol =
   | "openai_responses"
   | "openai_chat_completions"
   | "anthropic_messages"
-  | "gemini_generate_content";
+  | "gemini_generate_content"
+  | "gemini_interactions";
 
 /** 兼容别名：历史组件仍用 GatewayProviderProtocol 表示聊天 wire。 */
 export type GatewayProviderProtocol = GatewayChatProtocol;

@@ -201,18 +201,26 @@ async fn streaming_native_gemini_raw_preserves_bytes() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// W2-3:Interactions 没有流式契约;`stream=true` 在规划层被拒绝,
-/// 不触达上游、不把 Gemini `candidates[]` 流冒充成 interactions 表示。
+/// Interactions 原生流式已支持:成功 SSE 必须原字节透传,不再被规划层拒绝。
 #[tokio::test]
-async fn interactions_streaming_is_rejected_before_upstream() {
+async fn interactions_streaming_native_raw_preserves_bytes() {
     let server = MockServer::start().await;
+    let sse = concat!(
+        "event: interaction.created\ndata: {\"event_type\":\"interaction.created\",\"interaction\":{\"id\":\"interaction_1\",\"status\":\"in_progress\",\"model\":\"m-test\"}}\n\n",
+        "event: interaction.completed\ndata: {\"event_type\":\"interaction.completed\",\"interaction\":{\"id\":\"interaction_1\",\"status\":\"completed\",\"model\":\"m-test\"}}\n\n",
+    );
     Mock::given(method("POST"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw("{}", "application/json"))
+        .and(path("/interactions"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse, "text/event-stream"))
+        .expect(1)
         .mount(&server)
         .await;
     let (app, dir) = build_app(
-        "interactions-stream-reject",
-        json!([provider_entry(&server.uri(), json!({"protocol":"gemini"}))]),
+        "interactions-stream-success",
+        json!([provider_entry(
+            &server.uri(),
+            json!({"protocol":"gemini", "type":"gemini_interactions"})
+        )]),
         json!([]),
     )
     .await;
@@ -231,15 +239,10 @@ async fn interactions_streaming_is_rejected_before_upstream() {
         ))
         .unwrap();
     let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let text = String::from_utf8_lossy(&bytes);
-    assert!(text.contains("gemini_interactions"), "{text}");
-    assert_eq!(
-        server.received_requests().await.unwrap().len(),
-        0,
-        "规划拒绝必须发生在上游调用前"
-    );
+    assert_eq!(bytes.as_ref(), sse.as_bytes());
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 400,
+    "status": "INVALID_ARGUMENT",
+    "message": "Interactions background requests are not supported"
+  }
+}

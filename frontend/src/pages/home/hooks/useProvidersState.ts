@@ -29,7 +29,7 @@ import {
   uniqueProviderId
 } from "../shared/index";
 import { api, hasBridge } from "@/lib/api";
-import { normalizeProviderEndpointBaseUrl } from "@/lib/url";
+import { normalizeProviderEndpointBaseUrl, providerEndpointUrlError, providerEndpointUrlForMode } from "@/lib/url";
 import type {
   GatewayDecisionProtocol,
   ProviderClientFingerprintOverride,
@@ -74,7 +74,7 @@ function protocolFamily(protocol: GatewayProviderProtocol): "anthropic" | "gemin
   if (protocol === "anthropic_messages") {
     return "anthropic";
   }
-  return protocol === "gemini_generate_content" ? "gemini" : "openai";
+  return protocol === "gemini_generate_content" || protocol === "gemini_interactions" ? "gemini" : "openai";
 }
 
 function configuredChatWires(provider: GatewayProviderConfig): GatewayProviderProtocol[] {
@@ -128,7 +128,7 @@ function normalizeEndpoints(provider: GatewayProviderConfig): void {
       continue;
     }
     const wire = rawWire as ProviderEndpointProtocol;
-    const urlMode = wire === "gemini_generate_content" ? "base" : endpoint.urlMode === "full" ? "full" : "base";
+    const urlMode = providerEndpointDescriptor(wire).supportsFullUrl && endpoint.urlMode === "full" ? "full" : "base";
     endpoint.api_base_url = normalizeProviderEndpointBaseUrl(endpoint.api_base_url, wire, urlMode);
     endpoint.urlMode = urlMode === "full" ? "full" : "base";
   }
@@ -394,6 +394,15 @@ export function useProvidersState({
     providerIndex: number,
     wire: GatewayProviderProtocol
   ) {
+    const candidate = draftConfig.Providers[providerIndex]?.endpoints?.[wire];
+    if (isConfiguredProviderEndpoint(candidate)) {
+      const candidateMode = providerEndpointDescriptor(wire).supportsFullUrl && candidate.urlMode === "full" ? "full" : "base";
+      const error = providerEndpointUrlError(candidate.api_base_url, wire, candidateMode);
+      if (error) {
+        setActionError(t(error));
+        return;
+      }
+    }
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       if (!provider) {
@@ -401,13 +410,14 @@ export function useProvidersState({
       }
       const current = toProviderProtocol(provider.type);
       const target = provider.endpoints?.[wire];
-      // 存量未知 Gemini 主类型只读；未配置 wire 不允许“只改协议”。
+      // 未配置 wire 不允许“只改协议”；Interactions 与 GenerateContent 一样可提升为默认。
       if (!current || current === wire || !isConfiguredProviderEndpoint(target) || !isGatewayChatProtocol(wire)) {
         return config;
       }
+      const targetUrlMode = providerEndpointDescriptor(wire).supportsFullUrl && target.urlMode === "full" ? "full" : "base";
       const endpoints = { ...(provider.endpoints ?? {}) };
       delete endpoints[wire];
-      const oldUrlMode = current === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
+      const oldUrlMode = providerEndpointDescriptor(current).supportsFullUrl && provider.urlMode === "full" ? "full" : "base";
       if (provider.api_base_url?.trim()) {
         endpoints[current] = {
           api_base_url: normalizeProviderEndpointBaseUrl(provider.api_base_url, current, oldUrlMode),
@@ -417,7 +427,6 @@ export function useProvidersState({
       provider.endpoints = Object.keys(endpoints).length > 0 ? endpoints : undefined;
       provider.type = wire;
       provider.protocol = protocolFamily(wire);
-      const targetUrlMode = wire === "gemini_generate_content" ? "base" : target.urlMode === "full" ? "full" : "base";
       provider.api_base_url = normalizeProviderEndpointBaseUrl(target.api_base_url, wire, targetUrlMode);
       provider.urlMode = targetUrlMode === "full" ? "full" : undefined;
       pruneInvalidModelWires(provider);
@@ -510,6 +519,18 @@ export function useProvidersState({
   }
 
   function setProviderBaseUrl(providerIndex: number, baseUrl: string) {
+    const currentProvider = draftConfig.Providers[providerIndex];
+    const currentProtocol = toProviderProtocol(currentProvider?.type);
+    const urlMode = currentProtocol && providerEndpointDescriptor(currentProtocol).supportsFullUrl
+      ? currentProvider?.urlMode === "full" ? "full" : "base"
+      : "base";
+    if (currentProtocol) {
+      const error = providerEndpointUrlError(baseUrl, currentProtocol, urlMode);
+      if (error) {
+        setActionError(t(error));
+        return;
+      }
+    }
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       if (!provider) {
@@ -519,10 +540,10 @@ export function useProvidersState({
       if (!protocol) {
         return config;
       }
-      // Gemini 固定 Base；Full 模式其他协议只 trim，不归一化。
-      const urlMode = protocol === "gemini_generate_content" ? "base" : provider.urlMode === "full" ? "full" : "base";
-      provider.api_base_url = normalizeProviderEndpointBaseUrl(baseUrl, protocol, urlMode);
-      if (protocol === "gemini_generate_content") {
+      // GenerateContent 固定 Base；Full 模式其他协议只 trim，不归一化。
+      const effectiveMode = providerEndpointDescriptor(protocol).supportsFullUrl && provider.urlMode === "full" ? "full" : "base";
+      provider.api_base_url = normalizeProviderEndpointBaseUrl(baseUrl, protocol, effectiveMode);
+      if (!providerEndpointDescriptor(protocol).supportsFullUrl) {
         provider.urlMode = undefined;
       }
       return config;
@@ -535,19 +556,34 @@ export function useProvidersState({
    *  full 落 "full" 键;base 摘键(等于默认不落库)。已保存的地址不重写
    *  —— 切到 full 后再编辑输入框即按原样落库(见 setProviderBaseUrl)。 */
   function setProviderUrlMode(providerIndex: number, urlMode: ProviderUrlMode) {
+    const currentProvider = draftConfig.Providers[providerIndex];
+    const protocol = toProviderProtocol(currentProvider?.type);
+    if (protocol && !providerEndpointDescriptor(protocol).supportsFullUrl && urlMode === "full") {
+      setActionError(t("Gemini endpoints only support Base URL mode."));
+      return;
+    }
+    if (protocol) {
+      const nextUrl = providerEndpointUrlForMode(currentProvider?.api_base_url ?? "", protocol, urlMode);
+      const error = providerEndpointUrlError(nextUrl, protocol, urlMode);
+      if (error) {
+        setActionError(t(error));
+        return;
+      }
+    }
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       if (!provider) {
         return config;
       }
-      const protocol = toProviderProtocol(provider.type);
-      if (!protocol) {
+      const providerProtocol = toProviderProtocol(provider.type);
+      if (!providerProtocol) {
         return config;
       }
-      if (protocol === "gemini_generate_content" && urlMode === "full") {
+      if (!providerEndpointDescriptor(providerProtocol).supportsFullUrl && urlMode === "full") {
         setActionError(t("Gemini endpoints only support Base URL mode."));
         return config;
       }
+      provider.api_base_url = providerEndpointUrlForMode(provider.api_base_url ?? "", providerProtocol, urlMode);
       provider.urlMode = urlMode === "full" ? "full" : undefined;
       return config;
     });
@@ -560,6 +596,18 @@ export function useProvidersState({
     providerIndex: number,
     endpoints: GatewayProviderConfig["endpoints"]
   ) {
+    for (const [rawWire, endpoint] of Object.entries(endpoints ?? {})) {
+      if (!endpoint || !isGatewayChatProtocol(rawWire) && rawWire !== "openai_decisions" && rawWire !== "systemone") {
+        continue;
+      }
+      const wire = rawWire as ProviderEndpointProtocol;
+      const urlMode = providerEndpointDescriptor(wire).supportsFullUrl && endpoint.urlMode === "full" ? "full" : "base";
+      const error = providerEndpointUrlError(endpoint.api_base_url, wire, urlMode);
+      if (error) {
+        setActionError(t(error));
+        return;
+      }
+    }
     const next = buildConfigUpdate((config) => {
       const provider = config.Providers[providerIndex];
       if (!provider) {

@@ -1,0 +1,11 @@
+event: interaction.created
+id: eof_001
+data: {"event_id":"eof_001","event_type":"interaction.created","interaction":{"id":"interaction_eof_001","status":"in_progress","model":"gemini-3.8-flash"}}
+
+event: step.start
+id: eof_002
+data: {"event_id":"eof_002","event_type":"step.start","index":0,"step":{"type":"model_output","content":[]}}
+
+event: step.delta
+id: eof_003
+data: {"event_id":"eof_003","event_type":"step.delta","index":0,"delta":{"type":"text","text":"truncated

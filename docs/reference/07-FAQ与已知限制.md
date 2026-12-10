@@ -1,6 +1,6 @@
 # 07 · FAQ 与已知限制
 
-> 最后核验:2026-12-06。排障速查 + 已接受限制登记。Python 时代的历史 bug 记录已随重写消失,只保留仍适用的根因模式(完整历史见 git 与方案归档)。
+> 最后核验:2026-12-09。排障速查 + 已接受限制登记。Python 时代的历史 bug 记录已随重写消失,只保留仍适用的根因模式(完整历史见 git 与方案归档)。
 
 ## 1. 常见问题
 
@@ -172,6 +172,16 @@ curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
   下线**：表单里没有入口，后端也不再执行；配置里残留的 `rpm`/`tpm` 等字
   段不生效，下次保存密钥时会被清掉。
 
+### Google Interactions 为什么被拒绝 / 流为什么提前结束
+
+- **只能用显式 `供应商/模型`**：聚合模型（`wrouter/...`）与 Interactions 上游的组合在请求前拒绝；不会退回全池或静默换供应商。
+- **安全默认不可配置绕过**：调用 Interactions 上游时 `max_retries=0`，连接错误、429、5xx 都不重试、不 fallback；`Idempotency-Key` 不查旧响应、不写完成条目。`background:true` 请求前拒绝。
+- **不是所有客户端都能转**：当前只开放原生 Interactions，以及 OpenAI Chat/Responses → Interactions 的 JSON + SSE；反向转换（P5）和 Anthropic/Gemini → Interactions（P6）尚未实施。
+- **流式/非流媒体类型必须匹配**：`stream:true` 收到 2xx JSON，或 `stream:false` 收到 2xx SSE，返回 502 `UPSTREAM_PROTOCOL_ERROR`，不合成 JSON、不把 SSE 当非流响应。
+- **终态后最多再等 500ms**：原生 Interactions 会继续原样输出完整尾随 frame，直到 EOF 或 500ms 截止；日志出现 `stream_incomplete` 表示截止时上游仍未 EOF，或 EOF 残片未构成完整事件。残片字节仍会输出，但不会判为成功。
+- **Full URL 必须是 `/interactions` 结尾**：允许版本前缀与 query，拒绝 fragment；保存、检测、运行时使用同一校验。
+- **原生错误与转换错误不同**：原生路径遇到可识别的 Google 非 2xx 错误体，状态码与字节 Raw 返回；Chat/Responses 转换路径按客户端协议重新编码错误。
+
 ### 模型管理：点击添加即落库
 
 - 供应商与聚合模型的「添加」不再有草稿态：点击即生成默认名
@@ -204,6 +214,7 @@ curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
 | TD-12 | 旧数据格式不兼容 | Accepted | 只保证**最新数据格式**可用:旧配置键不再读取、旧 SQLite 内嵌正文/采集行不再并回、旧代理模式不迁移;不自动迁移、不删除历史行。**升级前必须备份数据目录**;旧设置可能丢失、旧日志正文可能不可读。详见 [04 §8](./04-功能与兼容性.md) |
 | TD-13 | OAuth / RBAC 未实现 | Accepted | 无 OAuth 账户连接器、无多用户/RBAC;代码签名/自动更新/macOS 发布轨另见 TD-1/2/3 |
 | TD-14 | 从旧 Electron 版升级需先卸载 | Accepted | 否则新壳装进旧安装目录、旧 Electron 文件残留；NSIS 把上次安装目录记在 `HKCU\Software\wrouter\WRouter`，卸载器**不删**该键 |
+| TD-15 | Interactions 反向转换与 P6 扩展 | Accepted | P5 的 Interactions → OpenAI Chat/Responses、P6 的 Anthropic/Gemini → Interactions 未实施；跨协议暂不支持多模态、签名/加密推理、内置工具、状态引用与未知 step。原生 Relay 与 Chat/Responses 正向 JSON+SSE 已实现 |
 
 ## 3. 快速链接
 

@@ -22,7 +22,10 @@ use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 
 use wr_domain::protocol as protocol_convert;
-use wr_domain::provider::{Provider, ProviderProtocol, ProviderProxyOverride, UrlMode};
+use wr_domain::provider::endpoint_wire;
+use wr_domain::provider::{
+    EndpointSource, Provider, ProviderProtocol, ProviderProxyOverride, SelectedEndpoint, UrlMode,
+};
 use wr_domain::python_semantics::{py_bool, py_str};
 use wr_infra::proxy::{
     ProxyDecision, ProxyPreset, describe_proxy_source, resolve_proxy_decision_with_override,
@@ -52,7 +55,7 @@ fn frontend_protocol_family(frontend: &str) -> Option<&'static str> {
     match frontend {
         "openai_chat_completions" | "openai_chat" | "openai" | "openai_responses" => Some("openai"),
         "anthropic_messages" | "anthropic" => Some("anthropic"),
-        "gemini_generate_content" | "gemini" => Some("gemini"),
+        "gemini_generate_content" | "gemini_interactions" | "gemini" => Some("gemini"),
         _ => None,
     }
 }
@@ -64,6 +67,7 @@ fn frontend_protocol_client(frontend: &str) -> Option<&'static str> {
         "openai_responses" => Some("openai_responses"),
         "anthropic_messages" | "anthropic" => Some("anthropic"),
         "gemini_generate_content" | "gemini" => Some("gemini"),
+        "gemini_interactions" => Some("gemini_interactions"),
         _ => None,
     }
 }
@@ -129,6 +133,9 @@ const ENDPOINT_SUFFIX_STRIP_RULES: &[(&str, &str)] = &[
     ("/responses", ""),
     ("/v1/messages", "/v1"),
     ("/messages", ""),
+    ("/v1beta/interactions", "/v1beta"),
+    ("/v1/interactions", "/v1"),
+    ("/interactions", ""),
     ("/v1/embeddings", "/v1"),
     ("/embeddings", ""),
     ("/v1/models", "/v1"),
@@ -372,6 +379,14 @@ fn probe_body(client_protocol: &str, model: &str) -> Value {
             "max_output_tokens": PROBE_MAX_TOKENS,
             "stream": false,
         })
+    } else if client_protocol == endpoint_wire::GEMINI_INTERACTIONS {
+        // Interactions 最小探针必须显式关闭流式与存储，避免误触 SSE 或持久化。
+        json!({
+            "model": model,
+            "input": PROBE_PROMPT,
+            "stream": false,
+            "store": false,
+        })
     } else if client_protocol == "gemini" {
         // Gemini 原生非流式请求;流式由 URL action 区分,不在 body 写 stream。
         json!({
@@ -416,6 +431,29 @@ pub(crate) fn response_output_text(client_protocol: &str, data: &Value) -> Strin
             _ => String::new(),
         }
     };
+    if client_protocol == endpoint_wire::GEMINI_INTERACTIONS {
+        // 原生 Interactions 可给聚合文本，也可只给 steps；思考文本同样证明
+        // 模型已实际执行，但空白文本不算有效输出。
+        if let Some(text) = map.get("output_text").and_then(Value::as_str)
+            && !text.trim().is_empty()
+        {
+            return text.trim().to_owned();
+        }
+        for step in map
+            .get("steps")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            for key in ["content", "text", "thought"] {
+                let text = step.get(key).map(first_text).unwrap_or_default();
+                if !text.is_empty() {
+                    return text;
+                }
+            }
+        }
+        return String::new();
+    }
     if client_protocol == "openai_responses" {
         if let Some(output) = map.get("output").and_then(Value::as_array) {
             for item in output {
@@ -483,6 +521,46 @@ pub(crate) fn response_output_text(client_protocol: &str, data: &Value) -> Strin
     String::new()
 }
 
+/// Interactions 非流式成功必须同时满足 id、终态与输出形状；非 completed
+/// 的合法状态（含 requires_action/requires_continuation）不能算探针成功。
+fn interactions_response_error(data: &Value) -> Option<String> {
+    let Some(map) = data.as_object() else {
+        return Some("Upstream returned an invalid JSON response.".to_owned());
+    };
+    if map
+        .get("id")
+        .and_then(Value::as_str)
+        .is_none_or(|id| id.trim().is_empty())
+    {
+        return Some("Upstream returned an invalid Interactions id.".to_owned());
+    }
+    let status = map
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match status {
+        "completed" => {}
+        "queued"
+        | "in_progress"
+        | "requires_action"
+        | "requires_continuation"
+        | "cancelled"
+        | "incomplete"
+        | "failed"
+        | "budget_exceeded" => {
+            return Some(format!(
+                "Upstream Interactions status is '{status}', not 'completed'."
+            ));
+        }
+        _ => {
+            return Some(format!(
+                "Upstream returned an unknown Interactions status '{status}'."
+            ));
+        }
+    }
+    None
+}
+
 /// `_response_has_error`:OpenAI `{"error": {...}}` 或裸 `{"error": "..."}`。
 fn response_has_error(data: &Value) -> bool {
     data.as_object()
@@ -490,7 +568,7 @@ fn response_has_error(data: &Value) -> bool {
         .is_some_and(|err| err.is_object() || err.is_string())
 }
 
-/// `_response_has_usage`:usage 为 dict 且 total_tokens>0,或四键任一 >0。
+/// `_response_has_usage`:usage 为 dict 且 total_tokens>0,或各协议计数任一 >0。
 fn response_has_usage(data: &Value) -> bool {
     let Some(usage) = data
         .as_object()
@@ -514,6 +592,10 @@ fn response_has_usage(data: &Value) -> bool {
     for key in [
         "input_tokens",
         "output_tokens",
+        "total_input_tokens",
+        "total_output_tokens",
+        "total_thought_tokens",
+        "total_cached_tokens",
         "prompt_tokens",
         "completion_tokens",
         "promptTokenCount",
@@ -559,12 +641,14 @@ fn response_usage(data: &Value) -> Value {
     let prompt = pick(&[
         "prompt_tokens",
         "input_tokens",
+        "total_input_tokens",
         "promptTokenCount",
         "inputTokenCount",
     ]);
     let completion = pick(&[
         "completion_tokens",
         "output_tokens",
+        "total_output_tokens",
         "candidatesTokenCount",
         "outputTokenCount",
     ]);
@@ -788,7 +872,19 @@ pub async fn probe_model_protocol_with_headers(
             "duration_ms": 0.0,
         });
     };
-    // openai_responses 声明原生 Responses 支持,端点保持 /v1/responses。
+    let Some(probe_source) = wr_domain::semantic::SourceProtocol::parse(client_protocol) else {
+        return json!({
+            "ok": false, "status": Value::Null, "endpoint": base_url,
+            "message": "This API format does not support real chat probing.",
+            "duration_ms": 0.0,
+        });
+    };
+    // 声明原生线格式，让 URL 与 payload 转换共用运行时同款端点选择语义。
+    let style = match frontend_protocol {
+        "openai_responses" => Some("openai_responses"),
+        endpoint_wire::GEMINI_INTERACTIONS => Some(endpoint_wire::GEMINI_INTERACTIONS),
+        _ => None,
+    };
     let provider = probe_provider(
         base_url,
         api_key,
@@ -796,16 +892,36 @@ pub async fn probe_model_protocol_with_headers(
         provider_headers,
         client_fingerprint,
         url_mode_full,
-        (frontend_protocol == "openai_responses").then_some("openai_responses"),
+        style,
     );
-    let url = protocol_convert::endpoint_with_query(
-        client_protocol,
+    let selected = SelectedEndpoint {
+        source: EndpointSource::Main,
+        key: provider.canonical_wire_protocol().to_owned(),
+        base_url: provider.base_url.clone(),
+        url_mode: provider.url_mode,
+        family: provider.protocol,
+        native_responses: provider.serves_openai_responses_natively(),
+        protocol_style: provider.protocol_style.clone(),
+        models: None,
+    };
+    let url = match protocol_convert::endpoint_for_selected(
         &provider,
+        &selected,
+        probe_source,
         model,
         false,
         wr_domain::protocol::client_fingerprint::resolve_fingerprint_query(&provider, None)
             .as_deref(),
-    );
+    ) {
+        Ok(url) => url,
+        Err(error) => {
+            return json!({
+                "ok": false, "status": Value::Null, "endpoint": base_url,
+                "message": error, "duration_ms": 0.0, "usage": Value::Null,
+                "warning": Value::Null,
+            });
+        }
+    };
     // 2026-10-17 脱敏审查:Gemini query 鉴权线的 url 带 `?key=<api_key>`,
     // 回显给管理面的 endpoint 只保留剥掉 query 的形态(凭据不进探测结果;
     // 实际请求仍用完整 url)。
@@ -816,20 +932,26 @@ pub async fn probe_model_protocol_with_headers(
         }
         shown
     };
-    let body = match protocol_convert::upstream_payload(
-        client_protocol,
-        &probe_body(client_protocol, model),
-        &provider,
-    ) {
-        Ok(body) => body,
-        // 语义矩阵不支持组合(embeddings×anthropic/gemini 等):探针直接
-        // 报不支持,不再把不兼容 payload 发往上游。
-        Err(failure) => {
-            return json!({
-                "ok": false, "status": Value::Null, "endpoint": endpoint_display,
-                "message": failure.message().to_owned(),
-                "duration_ms": 0.0,
-            });
+    // Interactions 探针本身就是原生线格式，不能经 OpenAI→Interactions
+    // 转换器改写 input；其余协议继续复用运行时语义转换。
+    let body = if client_protocol == endpoint_wire::GEMINI_INTERACTIONS {
+        probe_body(client_protocol, model)
+    } else {
+        match protocol_convert::upstream_payload(
+            client_protocol,
+            &probe_body(client_protocol, model),
+            &provider,
+        ) {
+            Ok(body) => body,
+            // 语义矩阵不支持组合(embeddings×anthropic/gemini 等):探针直接
+            // 报不支持,不再把不兼容 payload 发往上游。
+            Err(failure) => {
+                return json!({
+                    "ok": false, "status": Value::Null, "endpoint": endpoint_display,
+                    "message": failure.message().to_owned(),
+                    "duration_ms": 0.0,
+                });
+            }
         }
     };
     // 实探与转发同一出站头构造(20261016_03 批3):preset 生效;passthrough
@@ -941,23 +1063,39 @@ pub async fn probe_model_protocol_with_headers(
             error_detail = "Upstream returned an error object.".to_owned();
         }
     }
+    if ok
+        && client_protocol == endpoint_wire::GEMINI_INTERACTIONS
+        && let Some(error) = interactions_response_error(&data)
+    {
+        ok = false;
+        error_detail = error;
+    }
     if ok && response_output_text(client_protocol, &data).is_empty() {
         ok = false;
         error_detail =
             "Upstream returned an empty response — the model may not be available.".to_owned();
     }
-    if ok && !response_has_usage(&data) {
+    let interactions = client_protocol == endpoint_wire::GEMINI_INTERACTIONS;
+    let usage_reported = response_has_usage(&data);
+    if ok && !interactions && !usage_reported {
         ok = false;
         error_detail =
             "Upstream did not report token usage — the model may not have been invoked.".to_owned();
     }
     // 2026-12-01:第 5 门降级 —— 名称回显不一致只记警告,不翻转 ok。
-    let warning = if ok {
-        model_echo_warning(model, &response_model_echo_for(client_protocol, &data))
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
+    // Interactions 的 usage 是可选观测数据：缺失只标 unknown，不推翻成功。
+    let mut warnings = Vec::new();
+    if ok {
+        if interactions && !usage_reported {
+            warnings.push("Upstream did not report token usage; usage is unknown.".to_owned());
+        }
+        if let Some(warning) =
+            model_echo_warning(model, &response_model_echo_for(client_protocol, &data))
+        {
+            warnings.push(warning);
+        }
+    }
+    let warning = warnings.join(" ");
 
     let message = if ok {
         status_message
@@ -1204,7 +1342,7 @@ pub async fn check_connectivity(
     }))
 }
 
-/// P3:从 Base URL 发现四种聊天协议,或逐个探测已配置决策端点。
+/// P3:从 Base URL 发现五种聊天协议,或逐个探测已配置决策端点。
 /// 只检测、不保存;决策多端点并发上限 3 且逐端点返回错误。
 pub async fn detect_endpoints(
     payload: &Map<String, Value>,
@@ -1271,21 +1409,56 @@ async fn detect_chat_endpoints(
         .and_then(Value::as_str)
         .map(UrlMode::parse)
         .unwrap_or_default();
-    if url_mode.is_full() {
-        return Err("full URL mode cannot detect multiple protocols; use base URL mode".to_owned());
+    let full = url_mode.is_full();
+    let declared_wire = ["protocol", "wire"]
+        .iter()
+        .find_map(|key| payload.get(*key).and_then(Value::as_str))
+        .or_else(|| {
+            payload
+                .get("protocols")
+                .and_then(Value::as_array)
+                .filter(|items| items.len() == 1)
+                .and_then(|items| items.first())
+                .and_then(Value::as_str)
+        });
+    // Full 模式没有可枚举的公共路径：显式单 wire 或旧前端未传 protocol、
+    // 但地址本身以 /interactions 结尾时，才按 Interactions 逐端点检测。
+    let multiple_declared = payload
+        .get("protocols")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.len() > 1);
+    if full && multiple_declared {
+        return Err("full URL mode can only detect gemini_interactions; use base URL mode for multiple protocols".to_owned());
     }
-    let base = normalize_detection_base(&base_raw);
+    let full_wire = declared_wire.or_else(|| {
+        let path = base_raw.split(['?', '#']).next().unwrap_or(&base_raw);
+        path.ends_with("/interactions")
+            .then_some(endpoint_wire::GEMINI_INTERACTIONS)
+    });
+    if full && full_wire != Some(endpoint_wire::GEMINI_INTERACTIONS) {
+        return Err("full URL mode can only detect gemini_interactions; use base URL mode for multiple protocols".to_owned());
+    }
+    let base = if full {
+        base_raw.clone()
+    } else {
+        normalize_detection_base(&base_raw)
+    };
     if base.is_empty() {
         return Err("baseUrl is empty after normalization".to_owned());
     }
     let models = str_list(py_iter(payload.get("models"))?);
     let api_key = pick_api_key(payload);
-    let wires = [
-        "openai_chat_completions",
-        "openai_responses",
-        "anthropic_messages",
-        "gemini_generate_content",
-    ];
+    let wires: &[&str] = if full {
+        &[endpoint_wire::GEMINI_INTERACTIONS]
+    } else {
+        &[
+            endpoint_wire::OPENAI_CHAT,
+            endpoint_wire::OPENAI_RESPONSES,
+            endpoint_wire::ANTHROPIC_MESSAGES,
+            endpoint_wire::GEMINI_GENERATE_CONTENT,
+            endpoint_wire::GEMINI_INTERACTIONS,
+        ]
+    };
     let fingerprint = payload.get("clientFingerprint").cloned();
     let headers = payload.get("headers").and_then(Value::as_object).cloned();
     let mut results = Vec::new();
@@ -1307,7 +1480,7 @@ async fn detect_chat_endpoints(
                 "candidates".to_owned(),
                 Value::Array(vec![json!({
                     "baseUrl": base,
-                    "urlMode": "base",
+                    "urlMode": if full { "full" } else { "base" },
                     "protocols": [wire],
                 })]),
             );
@@ -1349,7 +1522,13 @@ async fn detect_chat_endpoints(
                     "warning": Value::Null}),
             }
         };
-        results.push(detection_result(wire, &base, "base", &raw, Value::Null));
+        results.push(detection_result(
+            wire,
+            &base,
+            if full { "full" } else { "base" },
+            &raw,
+            Value::Null,
+        ));
     }
     Ok(json!({ "results": results }))
 }
@@ -1744,6 +1923,18 @@ impl ListAuth {
 /// `base_url` 已由调用方定形(base 模式剥端点后缀 / full 模式原样)。
 fn model_list_candidates(base_url: &str, protocol: &str) -> Vec<String> {
     let base = base_url.trim_end_matches('/');
+    if protocol == endpoint_wire::GEMINI_INTERACTIONS {
+        // Full Interactions 可能带 query：只替换 path 尾部，query 原样保留，
+        // 避免生成 `/interactions/models` 或把路径拼到 query 后面。
+        let (path, query) = base.split_once('?').unwrap_or((base, ""));
+        let stripped = strip_endpoint_suffix(path);
+        let suffix = if query.is_empty() {
+            String::new()
+        } else {
+            format!("?{query}")
+        };
+        return vec![format!("{stripped}/models{suffix}")];
+    }
     // Gemini 家族:含 /v1(含 /v1beta)→ 同版本段下 /models;根 →
     // /v1beta/models。
     if protocol.starts_with("gemini") {
@@ -1773,8 +1964,14 @@ fn gemini_model_list_url(provider: &Provider, url: &str) -> String {
         .and_then(Value::as_str)
         .is_some_and(|mode| mode.eq_ignore_ascii_case("query"));
     if query_mode && !provider.api_key.is_empty() {
-        // 直接复用运行时 Gemini URL 构造的 query-key 编码,不复制编码实现。
-        let auth_url = protocol_convert::endpoint("gemini", provider, "", false);
+        // 直接复用运行时 Gemini URL 构造的 query-key 编码；临时 Base 视图
+        // 避免 Full Interactions 地址短路后取不到鉴权 query。
+        let auth_provider = Provider {
+            base_url: String::new(),
+            url_mode: UrlMode::Base,
+            ..provider.clone()
+        };
+        let auth_url = protocol_convert::endpoint("gemini", &auth_provider, "", false);
         if let Some((_, query)) = auth_url.split_once('?') {
             append(query.to_owned());
         }

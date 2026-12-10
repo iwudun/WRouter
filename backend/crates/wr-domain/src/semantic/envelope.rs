@@ -1,6 +1,5 @@
 //! 客户端错误信封编码(B7)。形态与旧 `format_error_for_protocol`
-//! 五种信封逐字段一致(`protocol/mod.rs`;gemini_interactions 沿用
-//! openai 形态的缺口为 **声明沿用**,见矩阵 §1.6 #11 的 B7 决策)。
+//! 五种信封线级形态一致(`protocol/mod.rs`)。
 
 use serde_json::{Map, Value, json};
 
@@ -57,7 +56,9 @@ pub fn encode_error(
             attempts_json(&mut error_obj);
             json!({ "type": "error", "error": Value::Object(error_obj) })
         }
-        SourceProtocol::Gemini | SourceProtocol::GeminiStream => {
+        SourceProtocol::Gemini
+        | SourceProtocol::GeminiStream
+        | SourceProtocol::GeminiInteractions => {
             let mut error_obj = Map::new();
             error_obj.insert("code".to_owned(), json!(status));
             error_obj.insert("status".to_owned(), Value::String(error_type));
@@ -68,15 +69,6 @@ pub fn encode_error(
                     json!([{ "@type": "ErrorReason", "reason": code }]),
                 );
             }
-            attempts_json(&mut error_obj);
-            json!({ "error": Value::Object(error_obj) })
-        }
-        // B7 决策:gemini_interactions 错误信封声明沿用 openai 形态
-        // (与其成功响应的 Responses 信封并存;矩阵 §1.6 #11)。
-        SourceProtocol::GeminiInteractions => {
-            let mut error_obj = Map::new();
-            error_obj.insert("message".to_owned(), Value::String(error.message.clone()));
-            error_obj.insert("type".to_owned(), Value::String(error_type));
             attempts_json(&mut error_obj);
             json!({ "error": Value::Object(error_obj) })
         }

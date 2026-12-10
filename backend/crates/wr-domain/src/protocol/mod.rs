@@ -13,9 +13,7 @@
 //!   语义管线接线(门禁 + 原生透传格 + 转换报告);
 //! - [`convert`] — vendor 请求参数修正(`vendor_compat.py` 镜像,
 //!   传输 hook,非协议转换);
-//! - [`gemini`] — Gemini interactions 协议专项 helper
-//!   (`interaction_to_gemini` / `build_gemini_contents`,passthrough
-//!   分派调用;schema/usage 归一已归位 `semantic::gemini`)。
+//! - [`gemini`] — Gemini GenerateContent 请求构造 helper。
 //!
 //! 保留在 protocol/ 的判定依据(20261013_01 B3,固化分工):本文件是
 //! wire 机制本体(端点/请求头/错误信封/分派);[`convert`] 由
@@ -35,13 +33,17 @@ pub mod client_fingerprint;
 pub mod client_identity;
 pub mod contract;
 pub mod convert;
-pub mod decisions;
 pub mod correction;
+pub mod decisions;
 pub mod gemini;
 
 use serde_json::{Map, Value, json};
 
-use crate::provider::{Provider, ProviderProtocol, UrlMode, client_protocol};
+use crate::protocol::contract::Operation;
+use crate::provider::{
+    Provider, ProviderProtocol, SelectedEndpoint, UrlMode, client_protocol, endpoint_wire,
+    validate_interactions_full_url,
+};
 use crate::semantic::SourceProtocol;
 use crate::semantic::diagnostic::ConversionReport;
 
@@ -131,23 +133,16 @@ fn append_endpoint(base: &str, suffix: &str) -> String {
     }
 }
 
-/// 计算上游请求 URL(`query` 无指纹语境的退化形式)。
+/// 计算上游请求 URL（query 无指纹语境的退化形式）。
 ///
-/// 端点由**上游形态**决定(provider.protocol + style),不按客户端协议名
-/// 逐一枚举分支 —— 任何对话入口(chat / responses / anthropic / gemini /
-/// gemini_stream)打到只提供 Responses 的 provider 都必须走 `/responses`,
-/// 否则请求体(已按上游语义转换)与端点不匹配,真实上游直接 400。此前
-/// 只识别 openai/gemini 两种入口名,anthropic 与 gemini_stream 会误落
-/// `/chat/completions`(2026-10-13 实测)。`stream` 仅影响 gemini 原生
-/// 形态的 URL 动作。
+/// 端点由**选中端点 wire**决定，不再按客户端协议名逐一枚举分支。
+/// `stream` 仅影响 Gemini GenerateContent 的 action。
 pub fn endpoint(protocol: &str, provider: &Provider, model: &str, stream: bool) -> String {
     endpoint_with_query(protocol, provider, model, stream, None)
 }
 
-/// [`endpoint`] 的指纹变体(方案 20261016_03 §3.4):`query` 为指纹层
-/// 静态/透传 query(passthrough allowlist 或 preset 端点键),以 `?`/`&`
-/// 追加到端点之后;`None` 时与 [`endpoint`] 完全一致。full URL 模式维持
-/// 短路原样 —— 用户填什么打什么,指纹 query 属 base 模式语义。
+/// [`endpoint`] 的指纹变体。Full URL 模式维持原样短路；指纹 query 只追加
+/// 到 Base 模式。旧入口按主端点 canonical wire 派生目标 operation。
 pub fn endpoint_with_query(
     protocol: &str,
     provider: &Provider,
@@ -155,63 +150,103 @@ pub fn endpoint_with_query(
     stream: bool,
     query: Option<&str>,
 ) -> String {
-    // 20261014_01:完整 URL 模式 —— 用户填什么打什么,不做任何路径运算
-    // (网关转发与实探共用本函数,一处短路全链生效)。Gemini 家族端点必须
-    // 拼模型名与 action(`/models/{model}:generateContent`),原样 URL 无法
-    // 表达;手改/导入配置可能带出 full+gemini 组合,宽容回落 base 模式而
-    // 不是拒绝请求(前端已对 Gemini 格式隐藏该开关,这里是后端保险)。
-    if provider.url_mode == UrlMode::Full && provider.protocol != ProviderProtocol::Gemini {
-        return provider.base_url.trim().to_owned();
+    if protocol == client_protocol::OPENAI_EMBEDDINGS {
+        if provider.url_mode == UrlMode::Full && provider.protocol != ProviderProtocol::Gemini {
+            return provider.base_url.trim().to_owned();
+        }
+        return append_endpoint(provider.base_url.trim_end_matches('/'), "/embeddings");
     }
-    let base = provider.base_url.trim_end_matches('/');
-    let target = provider.protocol;
-    let native_responses = provider.serves_openai_responses_natively();
-    // interactions 客户端:专用 `/interactions` 端点(仅 gemini 上游可达,
-    // 非 gemini 已被组合门禁拒绝)。
-    let mut url = if protocol == client_protocol::GEMINI_INTERACTIONS {
-        let mut path = format!("{base}/interactions");
-        if let Some(query) = gemini_query_key(provider) {
-            path.push('?');
-            path.push_str(&query);
-        }
-        path
-    } else {
-        match target {
-            ProviderProtocol::Gemini => {
-                let action = if stream || protocol == client_protocol::GEMINI_STREAM {
-                    "streamGenerateContent"
-                } else {
-                    "generateContent"
-                };
-                let model_name = uri_encode(if model.is_empty() { "unknown" } else { model });
-                let path = format!("{base}/models/{model_name}:{action}");
-                if !path.contains('?')
-                    && let Some(query) = gemini_query_key(provider)
-                {
-                    return format!("{path}?{query}");
-                }
-                path
-            }
-            ProviderProtocol::Anthropic => append_endpoint(base, "/messages"),
-            ProviderProtocol::OpenAi => {
-                if protocol == client_protocol::OPENAI_EMBEDDINGS {
-                    return append_endpoint(base, "/embeddings");
-                }
-                if native_responses {
-                    // A2/A3 + gap5:provider 原生只提供 Responses 端点 —— 所有
-                    // 对话入口经语义转换后都打到 `/responses`。
-                    return append_endpoint(base, "/responses");
-                }
-                append_endpoint(base, "/chat/completions")
-            }
-        }
+    let selected = SelectedEndpoint {
+        source: crate::provider::EndpointSource::Main,
+        key: provider.canonical_wire_protocol().to_owned(),
+        base_url: provider.base_url.clone(),
+        url_mode: provider.url_mode,
+        family: provider.protocol,
+        native_responses: provider.serves_openai_responses_natively(),
+        protocol_style: provider.protocol_style.clone(),
+        models: None,
     };
+    // 旧入口：embeddings 已在上方短路，这里只剩聊天协议客户端。
+    let source = SourceProtocol::parse(protocol).unwrap_or(SourceProtocol::OpenAi);
+    endpoint_for_selected(provider, &selected, source, model, stream, query)
+        .unwrap_or_else(|_| provider.base_url.trim().to_owned())
+}
+
+/// 按本次实际选中的端点构造 URL。Interactions Full 在运行时再次校验，
+/// 与保存/检测阶段共用同一领域规则。目标操作与交换计划共用
+/// [`contract::effective_target_operation`]，embeddings 客户端不会因端点
+/// wire 的默认聊天操作而落到 `/chat/completions`。
+pub fn endpoint_for_selected(
+    provider: &Provider,
+    selected: &SelectedEndpoint,
+    source: SourceProtocol,
+    model: &str,
+    stream: bool,
+    query: Option<&str>,
+) -> Result<String, String> {
+    let wire_operation =
+        contract::operation_for_wire(&selected.key, stream).map_err(|error| error.to_string())?;
+    let operation = contract::effective_target_operation(source, provider.protocol, wire_operation);
+    let base = selected.base_url.trim().trim_end_matches('/');
+    match operation {
+        Operation::GeminiInteractions => {
+            if selected.url_mode == UrlMode::Full {
+                validate_interactions_full_url(&selected.base_url)?;
+                return Ok(selected.base_url.trim().to_owned());
+            }
+            let mut url = format!("{base}/interactions");
+            if !url.contains('?')
+                && let Some(key_query) = gemini_query_key(provider)
+            {
+                url.push('?');
+                url.push_str(&key_query);
+            }
+            append_query(&mut url, query);
+            Ok(url)
+        }
+        Operation::GeminiGenerateContent | Operation::GeminiStreamGenerateContent => {
+            let action = if operation == Operation::GeminiStreamGenerateContent {
+                "streamGenerateContent"
+            } else {
+                "generateContent"
+            };
+            let model_name = uri_encode(if model.is_empty() { "unknown" } else { model });
+            let mut url = format!("{base}/models/{model_name}:{action}");
+            if !url.contains('?')
+                && let Some(key_query) = gemini_query_key(provider)
+            {
+                url.push('?');
+                url.push_str(&key_query);
+            }
+            append_query(&mut url, query);
+            Ok(url)
+        }
+        Operation::ChatCompletions
+        | Operation::Responses
+        | Operation::Messages
+        | Operation::Embeddings => {
+            if selected.url_mode == UrlMode::Full {
+                return Ok(selected.base_url.trim().to_owned());
+            }
+            let suffix = match operation {
+                Operation::ChatCompletions => "/chat/completions",
+                Operation::Responses => "/responses",
+                Operation::Messages => "/messages",
+                Operation::Embeddings => "/embeddings",
+                _ => unreachable!("filtered above"),
+            };
+            let mut url = append_endpoint(base, suffix);
+            append_query(&mut url, query);
+            Ok(url)
+        }
+    }
+}
+
+fn append_query(url: &mut String, query: Option<&str>) {
     if let Some(query) = query.filter(|text| !text.is_empty()) {
-        let separator = if url.contains('?') { '&' } else { '?' };
-        url.push(separator);
+        url.push(if url.contains('?') { '&' } else { '?' });
         url.push_str(query);
     }
-    url
 }
 
 /// 决策端点 URL：`openai_decisions → /decisions`、`systemone → /systemone`。
@@ -362,13 +397,7 @@ impl ConversionFailure {
     }
 }
 
-/// 转换 + vendor 修正出站请求体(B6 起经语义管线;原生透传格保持
-/// clone 保真)。chat-completions 形态(openai 家族非原生 Responses
-/// provider)时套用厂商参数修正(A5;幂等 hook,重试逐候选重跑,
-/// 输入恒为原始客户端 payload)。
-///
-/// 失败路径:矩阵 unsupported 格(embeddings×anthropic/gemini、
-/// interactions×非 gemini)返回 [`ConversionFailure`]。
+/// 转换 + vendor 修正出站请求体（旧入口按主端点 wire 派生目标操作）。
 pub fn upstream_payload(
     protocol: &str,
     payload: &Value,
@@ -377,18 +406,34 @@ pub fn upstream_payload(
     upstream_payload_with_report(protocol, payload, provider).map(|(value, _)| value)
 }
 
-/// [`upstream_payload`] 的报告变体:额外返回本次转换的策略与诊断
-/// (阶段 D 的 semantic conversion report;旧交互路径为 `None`)。
-///
-/// 诊断只用于 trace/debug,不进入客户端响应(方案 §3.5)。
+/// [`upstream_payload`] 的报告变体。
 pub fn upstream_payload_with_report(
     protocol: &str,
     payload: &Value,
     provider: &Provider,
 ) -> Result<(Value, Option<ConversionReport>), ConversionFailure> {
-    let (converted, report) = upstream_payload_impl_with_report(protocol, payload, provider)?;
+    let stream = protocol == client_protocol::GEMINI_STREAM
+        || payload
+            .get("stream")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let selected = main_selected_endpoint(provider);
+    upstream_payload_for_selected_with_report(protocol, payload, provider, &selected, stream)
+}
+
+/// 生产入口：目标 operation 来自本次实际选中的端点。
+#[allow(clippy::result_large_err)]
+pub fn upstream_payload_for_selected_with_report(
+    protocol: &str,
+    payload: &Value,
+    provider: &Provider,
+    selected: &SelectedEndpoint,
+    stream: bool,
+) -> Result<(Value, Option<ConversionReport>), ConversionFailure> {
+    let (converted, report) =
+        upstream_payload_impl_for_selected(protocol, payload, provider, selected, stream)?;
     if provider.protocol == ProviderProtocol::OpenAi
-        && !provider.serves_openai_responses_natively()
+        && selected.key == endpoint_wire::OPENAI_CHAT
         && matches!(
             protocol,
             client_protocol::OPENAI
@@ -406,46 +451,63 @@ pub fn upstream_payload_with_report(
     Ok((converted, report))
 }
 
-fn upstream_payload_impl_with_report(
+#[allow(clippy::result_large_err)]
+fn upstream_payload_impl_for_selected(
     protocol: &str,
     payload: &Value,
     provider: &Provider,
+    selected: &SelectedEndpoint,
+    stream: bool,
 ) -> Result<(Value, Option<ConversionReport>), ConversionFailure> {
-    let source = match crate::semantic::SourceProtocol::parse(protocol) {
-        Some(source) => source,
-        None => return Ok((payload.clone(), None)),
+    let Some(source) = crate::semantic::SourceProtocol::parse(protocol) else {
+        return Ok((payload.clone(), None));
     };
     let target = provider.protocol;
     let native_responses = provider.serves_openai_responses_natively();
-    crate::semantic::ensure_combination_supported(source, target)
-        .map_err(|error| ConversionFailure { error })?;
-    // 原生透传格:同协议 wire 保真,不经语义模型(方案决策 #3)。
-    let passthrough = match (source, target) {
-        (SourceProtocol::OpenAi, ProviderProtocol::OpenAi) if !native_responses => true,
-        (SourceProtocol::OpenAiResponses, ProviderProtocol::OpenAi) if native_responses => true,
-        (SourceProtocol::Anthropic, ProviderProtocol::Anthropic) => true,
-        (SourceProtocol::Gemini, ProviderProtocol::Gemini) => true,
-        // embeddings:仅 openai 上游经门禁到达,原样透传。
-        (SourceProtocol::OpenAiEmbeddings, _) => true,
-        // gemini_stream×gemini:同协议流式透传(流式信号在 URL 动作);
-        // ×OpenAI/Anthropic 上游自阶段 E 起走语义转换(E2)。
-        (SourceProtocol::GeminiStream, ProviderProtocol::Gemini) => true,
-        _ => false,
+    let source_operation =
+        Operation::for_source(source, stream).map_err(|error| ConversionFailure {
+            error: crate::semantic::SemanticError::unsupported(error.to_string()),
+        })?;
+    let target_operation = if source == SourceProtocol::OpenAiEmbeddings
+        && target == ProviderProtocol::OpenAi
+    {
+        Operation::Embeddings
+    } else {
+        contract::operation_for_wire(&selected.key, stream).map_err(|error| ConversionFailure {
+            error: crate::semantic::SemanticError::unsupported(error.to_string()),
+        })?
     };
-    if passthrough {
-        // 透传不是「没有策略」:报告策略显式记为 NativePassthrough。
+    crate::semantic::adapter::ensure_combination_supported_for_operation(
+        source,
+        target,
+        target_operation,
+    )
+    .map_err(|error| ConversionFailure { error })?;
+    if source_operation == target_operation || source == SourceProtocol::OpenAiEmbeddings {
         return Ok((payload.clone(), Some(ConversionReport::passthrough())));
     }
-    // interactions×gemini:interactions API 面的协议专项 helper(浅变换:
-    // input → contents 数组,保留其余键)。上游 /interactions 端点本身就吃
-    // `input` 形态,不经语义内核(E2 决策:保留为明确标记的协议专项
-    // helper,而非伪造语义转换;×非 gemini 已被门禁拒绝)。
-    if source == SourceProtocol::GeminiInteractions {
-        return Ok((gemini::interaction_to_gemini(payload), None));
+    crate::semantic::convert_request_for_operation(
+        source,
+        target,
+        target_operation,
+        native_responses,
+        payload,
+    )
+    .map(|(value, report)| (value, Some(report)))
+    .map_err(|error| ConversionFailure { error })
+}
+
+fn main_selected_endpoint(provider: &Provider) -> SelectedEndpoint {
+    SelectedEndpoint {
+        source: crate::provider::EndpointSource::Main,
+        key: provider.canonical_wire_protocol().to_owned(),
+        base_url: provider.base_url.clone(),
+        url_mode: provider.url_mode,
+        family: provider.protocol,
+        native_responses: provider.serves_openai_responses_natively(),
+        protocol_style: provider.protocol_style.clone(),
+        models: None,
     }
-    crate::semantic::convert_request(source, target, native_responses, payload)
-        .map(|(value, report)| (value, Some(report)))
-        .map_err(|error| ConversionFailure { error })
 }
 
 // ---------------------------------------------------------------------------
@@ -586,6 +648,24 @@ pub fn try_decode_response_with_report(
     protocol: &str,
     provider: &Provider,
 ) -> Result<(Value, Option<crate::semantic::ConversionReport>), ConversionFailure> {
+    let selected = main_selected_endpoint(provider);
+    let stream = protocol == client_protocol::GEMINI_STREAM;
+    try_decode_response_for_selected_with_report(
+        status, value, protocol, provider, &selected, stream, "",
+    )
+}
+
+/// 生产入口：按本次实际选中的端点与 requested model 解码响应。
+#[allow(clippy::result_large_err)]
+pub fn try_decode_response_for_selected_with_report(
+    status: u16,
+    value: &Value,
+    protocol: &str,
+    provider: &Provider,
+    selected: &SelectedEndpoint,
+    stream: bool,
+    requested_model: &str,
+) -> Result<(Value, Option<crate::semantic::ConversionReport>), ConversionFailure> {
     if status >= 400 {
         let body_for_classification = if value.is_object() {
             value.clone()
@@ -600,30 +680,43 @@ pub fn try_decode_response_with_report(
         return Ok((value.clone(), None));
     };
     let target = provider.protocol;
-    // G-7:非流响应面与请求面使用同一能力门禁;不再等到底层编码器
-    // 偶然失败才拒绝 unsupported 组合。
-    if let Err(error) = crate::semantic::ensure_combination_supported(source, target) {
-        return Err(ConversionFailure { error });
-    }
-    let native_responses = provider.serves_openai_responses_natively();
-    // 原生透传格(clone 保真)与阶段 C 收敛面(gemini_stream 响应面)。
-    let passthrough = match (source, target) {
-        (SourceProtocol::OpenAi, ProviderProtocol::OpenAi) if !native_responses => true,
-        (SourceProtocol::OpenAiResponses, ProviderProtocol::OpenAi) if native_responses => true,
-        (SourceProtocol::Anthropic, ProviderProtocol::Anthropic) => true,
-        (SourceProtocol::Gemini, ProviderProtocol::Gemini) => true,
-        (SourceProtocol::GeminiStream, ProviderProtocol::Gemini) => true,
-        (SourceProtocol::OpenAiEmbeddings, _) => true,
-        (SourceProtocol::GeminiInteractions, ProviderProtocol::Gemini) => false,
-        (SourceProtocol::GeminiInteractions, _) => true,
-        _ => false,
+    let target_operation = if source == SourceProtocol::OpenAiEmbeddings
+        && target == ProviderProtocol::OpenAi
+    {
+        Operation::Embeddings
+    } else {
+        contract::operation_for_wire(&selected.key, stream).map_err(|error| ConversionFailure {
+            error: crate::semantic::SemanticError::unsupported(error.to_string()),
+        })?
     };
-    if passthrough {
+    crate::semantic::adapter::ensure_combination_supported_for_operation(
+        source,
+        target,
+        target_operation,
+    )
+    .map_err(|error| ConversionFailure { error })?;
+    let source_operation = match source {
+        SourceProtocol::OpenAi => Operation::ChatCompletions,
+        SourceProtocol::OpenAiResponses => Operation::Responses,
+        SourceProtocol::OpenAiEmbeddings => Operation::Embeddings,
+        SourceProtocol::Anthropic => Operation::Messages,
+        SourceProtocol::Gemini => Operation::GeminiGenerateContent,
+        SourceProtocol::GeminiStream => Operation::GeminiStreamGenerateContent,
+        SourceProtocol::GeminiInteractions => Operation::GeminiInteractions,
+    };
+    if source_operation == target_operation {
         return Ok((value.clone(), None));
     }
-    crate::semantic::convert_response(source, target, native_responses, value)
-        .map(|(converted, report)| (converted, Some(report)))
-        .map_err(|error| ConversionFailure { error })
+    crate::semantic::convert_response_for_operation(
+        source,
+        target,
+        target_operation,
+        provider.serves_openai_responses_natively(),
+        value,
+        requested_model,
+    )
+    .map(|(converted, report)| (converted, Some(report)))
+    .map_err(|error| ConversionFailure { error })
 }
 
 // ---------------------------------------------------------------------------
@@ -753,12 +846,23 @@ pub fn format_error_for_protocol(
     )
 }
 
+/// Google Interactions 专属错误信封。
+pub fn interactions_error(status: u16, code: &str, message: &str) -> Value {
+    json!({
+        "error": {
+            "code": status,
+            "status": code,
+            "message": message,
+        }
+    })
+}
+
 /// 流式错误事件名(镜像 `sse_encoding.encode_sse_error`)。
 /// anthropic / gemini 用 `error`,openai_responses 用 `response.failed`,
 /// openai 系无 event 行。
 pub fn sse_error_event_name(protocol: &str) -> Option<&'static str> {
     match protocol {
-        "anthropic" | "gemini" | "gemini_stream" => Some("error"),
+        "anthropic" | "gemini" | "gemini_stream" | "gemini_interactions" => Some("error"),
         "openai_responses" => Some("response.failed"),
         _ => None,
     }
@@ -978,6 +1082,42 @@ mod endpoint_tests {
         assert_eq!(
             endpoint("gemini", &full_gemini, "m-1", true),
             "https://gw.example.com/llm/gemini/models/m-1:streamGenerateContent"
+        );
+    }
+
+    #[test]
+    fn interactions_endpoint_uses_selected_wire_and_full_validation() {
+        let mut base = provider("https://relay.example/v1beta");
+        base.protocol = ProviderProtocol::Gemini;
+        base.protocol_style = Some(endpoint_wire::GEMINI_INTERACTIONS.to_owned());
+        assert_eq!(
+            endpoint("openai", &base, "m", false),
+            "https://relay.example/v1beta/interactions"
+        );
+        assert_eq!(
+            endpoint_with_query("openai", &base, "m", true, Some("tenant=a")),
+            "https://relay.example/v1beta/interactions?tenant=a"
+        );
+
+        let mut full = provider("https://relay.example/custom/interactions?tenant=a");
+        full.protocol = ProviderProtocol::Gemini;
+        full.protocol_style = Some(endpoint_wire::GEMINI_INTERACTIONS.to_owned());
+        full.url_mode = UrlMode::Full;
+        assert_eq!(
+            endpoint("openai", &full, "m", false),
+            "https://relay.example/custom/interactions?tenant=a"
+        );
+        let selected = main_selected_endpoint(&full);
+        assert!(
+            endpoint_for_selected(&full, &selected, SourceProtocol::OpenAi, "m", false, None)
+                .is_ok()
+        );
+
+        full.base_url = "https://relay.example/custom/not-interactions".to_owned();
+        let selected = main_selected_endpoint(&full);
+        assert!(
+            endpoint_for_selected(&full, &selected, SourceProtocol::OpenAi, "m", false, None)
+                .is_err()
         );
     }
 

@@ -31,9 +31,9 @@ pub mod settings;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
+use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post};
-use axum::Router;
 use serde_json::{Value, json};
 use std::future::IntoFuture;
 
@@ -58,7 +58,12 @@ pub fn management_router(
     deps: SharedGatewayDeps,
     store: std::sync::Arc<wr_infra::sqlite::SqliteStore>,
 ) -> Router {
-    management_router_with_control(settings, deps, store, service_control::ServiceControl::new())
+    management_router_with_control(
+        settings,
+        deps,
+        store,
+        service_control::ServiceControl::new(),
+    )
 }
 
 /// 管理面路由 + 服务控制通道(20261102_01 P6)。
@@ -104,11 +109,21 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
     json!({
         "schema": "wrouter.capabilities",
         "version": 1,
-        "protocols": ["openai.chat.completions","openai.responses","openai.embeddings","openai.decisions","anthropic.messages","systemone"],
-        "managementRpc": ["getConfig","saveConfig","getStatus","getProviders","probeProvider",
-            "getProviderHealth","getRequestLogDetail","getCallLogs","getUsageStats",
-            "getApiKeyLastUsed","getApiKeyQuotaUsage","getProfiles","applyProfile","stopProfile",
-            "applyGatewayAddress"],
+        "protocols": [
+            "openai.chat.completions", "openai.responses", "openai.embeddings",
+            "openai.decisions", "anthropic.messages", "systemone",
+            "gemini.generateContent", "gemini.streamGenerateContent", "gemini.interactions",
+        ],
+        "managementRpc": [
+            "applyGatewayAddress", "checkProviderConnectivity", "detectProviderEndpoints",
+            "clearCredentialCooldown", "exportData", "fetchProviderModels",
+            "getApiKeyLastUsed", "getApiKeyQuotaUsage", "getAppInfo", "getCallLogs",
+            "getConfig", "getGatewayStatus", "getProviderAccountSnapshots",
+            "getProviderCredentialStats", "getRequestLogDetail", "getRequestLogTrace",
+            "getRuntimeControl", "getUpdateStatus", "getUsageStats", "probeProviderCandidates",
+            "saveApiKeys", "saveConfig", "setGatewayEnabled", "stopService",
+            "testApiEndpoints", "testProxyPreset",
+        ],
         "restEndpoints": [
             "GET /api/v1/health",
             "GET /api/v1/capabilities",
@@ -128,9 +143,22 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
             "GET /api/v1/usage",
             "POST /api/wr/rpc",
             "GET /api/wr/session",
+            "POST /v1beta/models/{model}:generateContent",
+            "POST /v1beta/models/{model}:streamGenerateContent",
             "POST /v1/decisions",
-            "POST /v1/systemone"
+            "POST /v1/systemone",
+            "POST /v1/interactions",
+            "POST /v1beta/interactions",
+            "GET /v1/models",
         ],
+        "protocolConversion": {
+            "engine": "semantic",
+            "strategies": ["native_passthrough", "semantic", "lossy", "unsupported"],
+            "diagnostics": [
+                "dropped_field", "downgraded_content", "regenerated_id",
+                "unmapped_enum", "opaque_preserved", "merged_content", "adjusted_value",
+            ],
+        },
         "ports": {
             "gateway": settings.gateway_port,
             "management": settings.web_port,
@@ -756,4 +784,27 @@ pub fn install_panic_hook() {
         tracing::error!(target: "panic", "panic at {location}: {message}");
         default_hook(info);
     }));
+}
+
+#[cfg(test)]
+mod capabilities_tests {
+    use super::*;
+
+    #[test]
+    fn fallback_matches_contract_protocols_routes_rpc_and_diagnostics() {
+        // 防止契约文件缺失时的降级响应悄悄少报新协议或新路由。
+        let contract: Value = serde_json::from_str(include_str!(
+            "../../../../contracts/wrouter-capabilities.json"
+        ))
+        .expect("capabilities contract must be valid JSON");
+        let fallback = capabilities_fallback(&settings::Settings::from_env());
+        for key in ["protocols", "restEndpoints", "managementRpc"] {
+            assert_eq!(fallback[key], contract[key], "capabilities {key} drifted");
+        }
+        assert_eq!(
+            fallback["protocolConversion"]["diagnostics"],
+            contract["protocolConversion"]["diagnostics"],
+            "conversion diagnostics drifted"
+        );
+    }
 }

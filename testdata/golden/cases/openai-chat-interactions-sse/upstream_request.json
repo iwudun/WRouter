@@ -1,0 +1,19 @@
+{
+  "case_id": "openai-chat-interactions-sse",
+  "spec_ref": "20261209_01 P4 · openai × gemini_interactions SSE",
+  "captured_at": "2026-12-10T09:57:28",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "openai-chat-interactions-sse",
+      "path": "/openai-chat-interactions-sse/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 732,
+      "body_sha256": "651a2d2303076ef7f094a188ec47734d132e1afc818e1fc65099b5d4383aec31",
+      "body": "{\"model\":\"m-golden\",\"stream\":true,\"store\":false,\"input\":[{\"type\":\"user_input\",\"content\":[{\"type\":\"text\",\"text\":\"What is the weather in Shanghai?\"}]},{\"type\":\"function_call\",\"id\":\"call_weather_001\",\"name\":\"get_weather\",\"arguments\":{\"city\":\"Shanghai\"}},{\"type\":\"function_result\",\"name\":\"get_weather\",\"call_id\":\"call_weather_001\",\"result\":{\"temperature_c\":22,\"condition\":\"sunny\"}},{\"type\":\"user_input\",\"content\":[{\"type\":\"text\",\"text\":\"Summarize that in one sentence.\"}]}],\"generation_config\":{\"tool_choice\":\"auto\"},\"tools\":[{\"type\":\"function\",\"name\":\"get_weather\",\"parameters\":{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"additionalProperties\":false},\"description\":\"Get current weather for a city.\"}]}"
+    }
+  ]
+}

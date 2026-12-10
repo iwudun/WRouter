@@ -237,7 +237,8 @@ async fn gemini_binding_rejects_unsupported_embedding_matrix_before_upstream() {
         body["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("unsupported protocol combination")
+            .contains("unsupported protocol combination"),
+        "{body}"
     );
     assert_eq!(attached.received_requests().await.unwrap().len(), 0);
     let _ = std::fs::remove_dir_all(dir);
@@ -384,4 +385,43 @@ async fn blank_main_endpoint_fails_before_upstream_for_json_and_stream() {
         assert_eq!(attempt["upstream_request"], Value::Null);
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+#[tokio::test]
+async fn interactions_client_without_interactions_endpoint_is_rejected_before_upstream() {
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ok_chat()))
+        .mount(&upstream)
+        .await;
+    let (app, dir) = build_app(
+        "endpoint-interactions-missing",
+        json!([provider_entry(&upstream.uri(), json!({}))]),
+        json!([]),
+    )
+    .await;
+    let (status, body, _) = send_json(
+        app,
+        "/v1/interactions",
+        json!({
+            "model": "prov-test/m-test",
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": "hi"}]}],
+            "stream": false,
+        }),
+        &[],
+    )
+    .await;
+    assert!(
+        matches!(status, StatusCode::BAD_REQUEST | StatusCode::BAD_GATEWAY),
+        "{body}"
+    );
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unsupported protocol combination"),
+        "{body}"
+    );
+    assert_eq!(upstream.received_requests().await.unwrap().len(), 0);
+    let _ = std::fs::remove_dir_all(dir);
 }

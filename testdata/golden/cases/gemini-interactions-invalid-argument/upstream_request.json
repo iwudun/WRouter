@@ -1,0 +1,19 @@
+{
+  "case_id": "gemini-interactions-invalid-argument",
+  "spec_ref": "20261209_01 P4b · Google HTTP 错误",
+  "captured_at": "2026-12-09T14:42:22",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "gemini-interactions-invalid-argument",
+      "path": "/gemini-interactions-invalid-argument/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 59,
+      "body_sha256": "aa723dc75b2951b8b63713b6e95f5ba0cfbcfb3261c73051d968ff79525fa4b8",
+      "body": "{\"model\":\"m-golden\",\"input\":\"\",\"stream\":false,\"store\":true}"
+    }
+  ]
+}

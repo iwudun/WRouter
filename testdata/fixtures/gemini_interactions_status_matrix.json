@@ -1,0 +1,130 @@
+{
+  "_contract": {
+    "sdk": "@google/genai",
+    "version": "3.8.0",
+    "source_repository": "https://github.com/googleapis/js-genai",
+    "source_tag": "v3.8.0",
+    "source_commit": "8d0d9a2f29f1e8aff310adc769bfee5a67d57444"
+  },
+  "description": "Native Interactions status matrix. terminal describes the current hop; success is deliberately false for continuation, action-required, cancelled, incomplete, failed, and unknown states.",
+  "cases": [
+    {
+      "status": "completed",
+      "classification": "success",
+      "terminal": true,
+      "success": true,
+      "interaction": {
+        "id": "interaction_status_completed",
+        "status": "completed"
+      }
+    },
+    {
+      "status": "requires_continuation",
+      "classification": "continuation",
+      "terminal": true,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_continuation",
+        "status": "requires_continuation",
+        "continuation_token": "opaque_continuation_token"
+      }
+    },
+    {
+      "status": "requires_action",
+      "classification": "action_required",
+      "terminal": true,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_action",
+        "status": "requires_action"
+      }
+    },
+    {
+      "status": "queued",
+      "classification": "non_terminal",
+      "terminal": false,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_queued",
+        "status": "queued"
+      }
+    },
+    {
+      "status": "idle",
+      "classification": "non_terminal",
+      "terminal": false,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_idle",
+        "status": "idle"
+      }
+    },
+    {
+      "status": "in_progress",
+      "classification": "non_terminal",
+      "terminal": false,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_in_progress",
+        "status": "in_progress"
+      }
+    },
+    {
+      "status": "failed",
+      "classification": "failure",
+      "terminal": true,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_failed",
+        "status": "failed",
+        "errors": [
+          {
+            "code": "INTERNAL",
+            "message": "The interaction failed."
+          }
+        ]
+      }
+    },
+    {
+      "status": "budget_exceeded",
+      "classification": "failure",
+      "terminal": true,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_budget",
+        "status": "budget_exceeded"
+      }
+    },
+    {
+      "status": "cancelled",
+      "classification": "cancelled",
+      "terminal": true,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_cancelled",
+        "status": "cancelled"
+      }
+    },
+    {
+      "status": "incomplete",
+      "classification": "incomplete",
+      "terminal": true,
+      "success": false,
+      "interaction": {
+        "id": "interaction_status_incomplete",
+        "status": "incomplete"
+      }
+    },
+    {
+      "status": "future_status",
+      "classification": "unknown",
+      "terminal": false,
+      "success": false,
+      "diagnostic": "UnmappedEnum",
+      "interaction": {
+        "id": "interaction_status_future",
+        "status": "future_status"
+      }
+    }
+  ]
+}

@@ -148,11 +148,12 @@ describe("ModelFormDialog", () => {
     }));
   });
 
-  it("Gemini 进入协议绑定下拉", async () => {
-    await mountDialog({ configuredWires: ["openai_chat_completions", "gemini_generate_content"] });
+  it("Gemini 两种线格式进入协议绑定下拉", async () => {
+    await mountDialog({ configuredWires: ["openai_chat_completions", "gemini_generate_content", "gemini_interactions"] });
     const formatSelect = container!.querySelector<HTMLSelectElement>("select[aria-label='Protocol binding']");
     expect(formatSelect).toBeTruthy();
     expect(Array.from(formatSelect!.options).some((option) => option.value === "gemini_generate_content")).toBe(true);
+    expect(Array.from(formatSelect!.options).some((option) => option.value === "gemini_interactions")).toBe(true);
     expect(Array.from(formatSelect!.options).some((option) => option.value === "openai_decisions")).toBe(false);
   });
 

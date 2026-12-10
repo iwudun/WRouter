@@ -16,7 +16,7 @@ export type EndpointDescriptor = {
   authFamily: "openai" | "anthropic" | "gemini";
   canBeDefault: boolean;
   supportsFullUrl: boolean;
-  probeStrategy: "chat" | "gemini" | "decisions" | "systemone";
+  probeStrategy: "chat" | "gemini" | "gemini_interactions" | "decisions" | "systemone";
 };
 
 /** 端点菜单、默认切换、模型绑定和检测策略的唯一元数据来源。 */
@@ -60,6 +60,16 @@ export const PROVIDER_ENDPOINT_DESCRIPTORS = {
     canBeDefault: true,
     supportsFullUrl: false,
     probeStrategy: "gemini"
+  },
+  gemini_interactions: {
+    wire: "gemini_interactions",
+    kind: "chat",
+    label: "Gemini Interactions",
+    pathHint: "/interactions",
+    authFamily: "gemini",
+    canBeDefault: true,
+    supportsFullUrl: true,
+    probeStrategy: "gemini_interactions"
   },
   openai_decisions: {
     wire: "openai_decisions",

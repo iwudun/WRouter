@@ -9,6 +9,7 @@
 
 use serde_json::Value;
 
+use crate::protocol::contract::Operation;
 use crate::provider::ProviderProtocol;
 use crate::semantic::diagnostic::ConversionReport;
 use crate::semantic::error::SemanticError;
@@ -18,10 +19,12 @@ use crate::semantic::model::{RequestKind, SemanticRequest, SemanticResponse, Sou
 /// `native_responses`:openai 上游以 `style=openai_responses` 原生提供
 /// Responses 端点(`serves_openai_responses_natively`)。
 /// `kind`:请求种类(gemini 上游的 interactions 形态分流)。
+/// `target_operation`:本次选中端点的真实上游操作，不能用源操作替代。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OutboundContext {
     pub native_responses: bool,
     pub kind: RequestKind,
+    pub target_operation: Operation,
 }
 
 /// 适配器产物:值 + 转换报告(策略与诊断)。
@@ -98,18 +101,12 @@ pub trait InboundAdapter: Sync {
     fn decode_request(&self, raw: &Value) -> Result<Decoded<SemanticRequest>, SemanticError>;
 
     /// 语义响应 → 客户端协议形态。
-    fn encode_response(
-        &self,
-        response: &SemanticResponse,
-    ) -> Result<Decoded<Value>, SemanticError>;
+    fn encode_response(&self, response: &SemanticResponse)
+    -> Result<Decoded<Value>, SemanticError>;
 
     /// 语义错误 → 客户端错误信封 `(http_status, body)`
     /// (B7;线级形态与旧 `format_error_for_protocol` 一致)。
-    fn encode_error(
-        &self,
-        error: &SemanticError,
-        attempts: Option<&[String]>,
-    ) -> (u16, Value);
+    fn encode_error(&self, error: &SemanticError, attempts: Option<&[String]>) -> (u16, Value);
 }
 
 /// 上流出站适配器:语义模型 → 上游协议形态。
@@ -161,6 +158,20 @@ pub fn outbound(protocol: ProviderProtocol) -> &'static dyn OutboundAdapter {
     }
 }
 
+/// 按真实目标操作取 Outbound 适配器；Interactions 与 GenerateContent 分线。
+pub fn outbound_for_operation(
+    target: ProviderProtocol,
+    operation: Operation,
+) -> &'static dyn OutboundAdapter {
+    match operation {
+        Operation::GeminiInteractions => &super::interactions::InteractionsOutbound,
+        Operation::Responses if target == ProviderProtocol::OpenAi => {
+            &super::openai_responses::Outbound
+        }
+        _ => outbound(target),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 矩阵门禁(§1.6 缺口 #2/#3/#4 的显式化)
 // ---------------------------------------------------------------------------
@@ -177,18 +188,55 @@ pub fn ensure_combination_supported(
     source: SourceProtocol,
     target: ProviderProtocol,
 ) -> Result<(), SemanticError> {
-    if source == SourceProtocol::OpenAiEmbeddings
-        && matches!(target, ProviderProtocol::Anthropic | ProviderProtocol::Gemini)
-    {
+    let operation =
+        if source == SourceProtocol::GeminiInteractions && target == ProviderProtocol::Gemini {
+            Operation::GeminiInteractions
+        } else {
+            default_operation_for_target(target)
+        };
+    ensure_combination_supported_for_operation(source, target, operation)
+}
+
+fn default_operation_for_target(target: ProviderProtocol) -> Operation {
+    match target {
+        ProviderProtocol::OpenAi => Operation::ChatCompletions,
+        ProviderProtocol::Anthropic => Operation::Messages,
+        ProviderProtocol::Gemini => Operation::GeminiGenerateContent,
+    }
+}
+
+/// 方向性矩阵门禁；目标 operation 必须来自选中端点，不能由客户端协议猜测。
+#[allow(clippy::result_large_err)]
+pub fn ensure_combination_supported_for_operation(
+    source: SourceProtocol,
+    target: ProviderProtocol,
+    target_operation: Operation,
+) -> Result<(), SemanticError> {
+    if source == SourceProtocol::OpenAiEmbeddings && target != ProviderProtocol::OpenAi {
         return Err(SemanticError::unsupported(format!(
-            "WRouter 不支持 openai_embeddings 入口转发到 {} 上游(协议转换矩阵 unsupported 格)",
+            "WRouter unsupported protocol combination: openai_embeddings -> {} (协议转换矩阵 unsupported 格)",
             target.as_str()
         )));
     }
-    if source == SourceProtocol::GeminiInteractions && target != ProviderProtocol::Gemini {
+    if source == SourceProtocol::GeminiInteractions
+        && target_operation != Operation::GeminiInteractions
+    {
         return Err(SemanticError::unsupported(format!(
-            "WRouter 不支持 gemini_interactions 入口转发到 {} 上游(协议转换矩阵 unsupported 格)",
-            target.as_str()
+            "WRouter 不支持 gemini_interactions 入口转发到 {} 操作(P5 前仅支持原生 Interactions)",
+            target_operation.as_str()
+        )));
+    }
+    if target_operation == Operation::GeminiInteractions
+        && !matches!(
+            source,
+            SourceProtocol::OpenAi
+                | SourceProtocol::OpenAiResponses
+                | SourceProtocol::GeminiInteractions
+        )
+    {
+        return Err(SemanticError::unsupported(format!(
+            "WRouter 不支持 {} 入口转发到 Interactions 上游(首期仅 OpenAI Chat/Responses)",
+            source.as_str()
         )));
     }
     Ok(())

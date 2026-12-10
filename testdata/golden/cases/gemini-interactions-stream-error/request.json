@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/v1/interactions",
+  "headers": {},
+  "body": {
+    "model": "prov-gemini-interactions-stream-error/m-golden",
+    "input": "Say hi",
+    "stream": true,
+    "store": true
+  }
+}

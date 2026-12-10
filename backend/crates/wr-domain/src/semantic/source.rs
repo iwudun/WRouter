@@ -16,10 +16,13 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::protocol::contract::Operation;
 use crate::provider::ProviderProtocol;
 use crate::semantic::ir::{SnapshotFormat, StreamUpdate};
 use crate::semantic::model::{FinishReason, SemanticEvent, Usage as SemanticUsage};
-use crate::semantic::stream::{DecodedFrame, StreamStatus, StreamViolation, decode_upstream_frame};
+use crate::semantic::stream::{
+    DecodedFrame, StreamStatus, StreamViolation, decode_upstream_frame_for_operation,
+};
 use crate::sse::SseEvent;
 use crate::usage::Usage;
 use crate::wire::record::{RawRecord, RecordOrigin, RecordView, Representation};
@@ -29,6 +32,7 @@ use crate::wire::sse::SseView;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameIdentity {
     pub protocol: ProviderProtocol,
+    pub operation: Operation,
     pub profile: Option<Arc<str>>,
     pub offset: u64,
     pub received_at_ms: i64,
@@ -43,8 +47,17 @@ pub struct FrameIdentity {
 
 impl FrameIdentity {
     pub fn from_record(protocol: ProviderProtocol, record: &RawRecord) -> Self {
+        Self::from_record_for_operation(protocol, default_operation(protocol), record)
+    }
+
+    pub fn from_record_for_operation(
+        protocol: ProviderProtocol,
+        operation: Operation,
+        record: &RawRecord,
+    ) -> Self {
         Self {
             protocol,
+            operation,
             profile: record.source().profile.clone(),
             offset: record.offset(),
             received_at_ms: record.received_at_ms(),
@@ -57,8 +70,17 @@ impl FrameIdentity {
 
     /// 兼容旧 `SseEvent` 消费路径(无原始记录身份;仅测试/过渡使用)。
     pub fn synthetic(protocol: ProviderProtocol, representation: Representation) -> Self {
+        Self::synthetic_for_operation(protocol, default_operation(protocol), representation)
+    }
+
+    pub fn synthetic_for_operation(
+        protocol: ProviderProtocol,
+        operation: Operation,
+        representation: Representation,
+    ) -> Self {
         Self {
             protocol,
+            operation,
             profile: None,
             offset: 0,
             received_at_ms: 0,
@@ -67,6 +89,14 @@ impl FrameIdentity {
             raw_len: 0,
             terminated: true,
         }
+    }
+}
+
+fn default_operation(protocol: ProviderProtocol) -> Operation {
+    match protocol {
+        ProviderProtocol::OpenAi => Operation::ChatCompletions,
+        ProviderProtocol::Anthropic => Operation::Messages,
+        ProviderProtocol::Gemini => Operation::GeminiStreamGenerateContent,
     }
 }
 
@@ -144,7 +174,14 @@ impl SourceFacts {
                     terminal = Some(FrameTerminal::Failed);
                     recognized = true;
                 }
-                SemanticEvent::Opaque { raw } => opaque.push(raw.clone()),
+                SemanticEvent::Opaque { raw } => {
+                    if raw.get("protocol").and_then(Value::as_str) == Some("gemini_interactions")
+                        && raw.get("kind").and_then(Value::as_str) == Some("interaction_metadata")
+                    {
+                        recognized = true;
+                    }
+                    opaque.push(raw.clone());
+                }
                 _ => recognized = true,
             }
         }
@@ -169,11 +206,22 @@ impl SourceFacts {
     /// 从旧 `SseEvent` 构造(**测试便利入口**;生产接线使用
     /// [`Self::from_record`] / [`Self::from_decoded`])。
     pub fn from_sse(protocol: ProviderProtocol, event: &SseEvent) -> Self {
+        Self::from_sse_for_operation(protocol, default_operation(protocol), event)
+    }
+
+    pub fn from_sse_for_operation(
+        protocol: ProviderProtocol,
+        operation: Operation,
+        event: &SseEvent,
+    ) -> Self {
         let identity = FrameIdentity {
             raw_len: event.raw.len(),
-            ..FrameIdentity::synthetic(protocol, Representation::Sse)
+            ..FrameIdentity::synthetic_for_operation(protocol, operation, Representation::Sse)
         };
-        Self::from_decoded(identity, decode_upstream_frame(protocol, event))
+        Self::from_decoded(
+            identity,
+            decode_upstream_frame_for_operation(operation, event),
+        )
     }
 
     /// 从无损记录构造;SSE 与 NDJSON 各自按其视图解释,不互相冒充。
@@ -181,11 +229,19 @@ impl SourceFacts {
         protocol: ProviderProtocol,
         record: &RawRecord,
     ) -> Result<Self, SourceFactError> {
-        let identity = FrameIdentity::from_record(protocol, record);
+        Self::from_record_for_operation(protocol, default_operation(protocol), record)
+    }
+
+    pub fn from_record_for_operation(
+        protocol: ProviderProtocol,
+        operation: Operation,
+        record: &RawRecord,
+    ) -> Result<Self, SourceFactError> {
+        let identity = FrameIdentity::from_record_for_operation(protocol, operation, record);
         match record.view() {
             RecordView::Sse(view) => Ok(Self::from_decoded(
                 identity,
-                decode_upstream_frame(protocol, &sse_event_of(view)),
+                decode_upstream_frame_for_operation(operation, &sse_event_of(view)),
             )),
             RecordView::Ndjson(view) => {
                 let content = record.content();
@@ -211,7 +267,7 @@ impl SourceFacts {
                 };
                 Ok(Self::from_decoded(
                     identity,
-                    decode_upstream_frame(protocol, &event),
+                    decode_upstream_frame_for_operation(operation, &event),
                 ))
             }
             RecordView::Json(_) | RecordView::Opaque => Err(
@@ -322,6 +378,10 @@ pub const CONTINUATION_PREFIX_MAX_BYTES: usize = 1024 * 1024;
 #[derive(Debug)]
 pub struct SourceObserver {
     protocol: ProviderProtocol,
+    operation: Operation,
+    interaction_id: Option<String>,
+    interaction_status: Option<String>,
+    has_continuation_token: bool,
     lifecycle: crate::semantic::stream::StreamLifecycle,
     usage: Usage,
     attempt_usage: Usage,
@@ -347,8 +407,16 @@ pub struct SourceObserver {
 
 impl SourceObserver {
     pub fn new(protocol: ProviderProtocol) -> Self {
+        Self::new_for_operation(protocol, default_operation(protocol))
+    }
+
+    pub fn new_for_operation(protocol: ProviderProtocol, operation: Operation) -> Self {
         Self {
             protocol,
+            operation,
+            interaction_id: None,
+            interaction_status: None,
+            has_continuation_token: false,
             lifecycle: crate::semantic::stream::StreamLifecycle::new(),
             usage: Usage::empty(),
             attempt_usage: Usage::empty(),
@@ -375,6 +443,22 @@ impl SourceObserver {
         self.protocol
     }
 
+    pub fn operation(&self) -> Operation {
+        self.operation
+    }
+
+    pub fn interaction_id(&self) -> Option<&str> {
+        self.interaction_id.as_deref()
+    }
+
+    pub fn interaction_status(&self) -> Option<&str> {
+        self.interaction_status.as_deref()
+    }
+
+    pub fn has_continuation_token(&self) -> bool {
+        self.has_continuation_token
+    }
+
     /// 消费一帧的全部源事实。未知/无效事件仍计入 Received。
     ///
     /// 返回 false 表示该帧是同一序列域内的确切重放(同序号 + 同内容),
@@ -396,6 +480,19 @@ impl SourceObserver {
 
         let mut accepted_any = false;
         for event in &facts.events {
+            if let SemanticEvent::Opaque { raw } = event
+                && raw.get("protocol").and_then(Value::as_str) == Some("gemini_interactions")
+                && raw.get("kind").and_then(Value::as_str) == Some("interaction_metadata")
+            {
+                if let Some(id) = raw.get("id").and_then(Value::as_str) {
+                    self.interaction_id = Some(id.to_owned());
+                }
+                if let Some(status) = raw.get("status").and_then(Value::as_str) {
+                    self.interaction_status = Some(status.to_owned());
+                }
+                self.has_continuation_token |=
+                    raw.get("has_continuation_token").and_then(Value::as_bool) == Some(true);
+            }
             match self.lifecycle.observe(event) {
                 Ok(()) => {
                     accepted_any = true;
@@ -549,6 +646,9 @@ impl SourceObserver {
         self.lifecycle = crate::semantic::stream::StreamLifecycle::new();
         self.quality = UsageQuality::Unknown;
         self.saw_finish = false;
+        self.interaction_id = None;
+        self.interaction_status = None;
+        self.has_continuation_token = false;
         self.accepted_text.clear();
         self.committed_text_len = 0;
         self.continuation_text_exceeded = false;
@@ -567,6 +667,9 @@ impl SourceObserver {
         self.quality = UsageQuality::Unknown;
         self.saw_finish = false;
         self.continuation = true;
+        self.interaction_id = None;
+        self.interaction_status = None;
+        self.has_continuation_token = false;
         self.continuation_text_exceeded = false;
         self.last_sequence = None;
         self.last_sequence_raw_len = 0;
@@ -601,7 +704,7 @@ impl SourceObserver {
     pub fn terminal(&self) -> bool {
         matches!(
             self.lifecycle.status(),
-            StreamStatus::Complete | StreamStatus::Incomplete
+            StreamStatus::Complete | StreamStatus::Incomplete | StreamStatus::Failed
         )
     }
 

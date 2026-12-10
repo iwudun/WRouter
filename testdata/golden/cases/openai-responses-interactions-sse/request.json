@@ -1,0 +1,62 @@
+{
+  "method": "POST",
+  "path": "/v1/responses",
+  "headers": {},
+  "body": {
+    "model": "prov-openai-responses-interactions-sse/m-golden",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "What is the weather in Shanghai?"
+          }
+        ]
+      },
+      {
+        "type": "function_call",
+        "id": "fc_weather_001",
+        "call_id": "call_weather_001",
+        "name": "get_weather",
+        "arguments": "{\"city\":\"Shanghai\"}"
+      },
+      {
+        "type": "function_call_output",
+        "call_id": "call_weather_001",
+        "output": "{\"temperature_c\":22,\"condition\":\"sunny\"}"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_text",
+            "text": "Summarize that in one sentence."
+          }
+        ]
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "name": "get_weather",
+        "description": "Get current weather for a city.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ],
+          "additionalProperties": false
+        },
+        "strict": true
+      }
+    ],
+    "parallel_tool_calls": false,
+    "stream": true
+  }
+}

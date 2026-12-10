@@ -1,0 +1,20 @@
+event: interaction.created
+data: {"event_id":"evt_001","event_type":"interaction.created","interaction":{"id":"interaction_stream_001","status":"in_progress","model":"gemini-3.8-flash","created":"2026-12-09T10:01:00Z"}}
+event: interaction.status_update
+data: {"event_id":"evt_002","event_type":"interaction.status_update","interaction_id":"interaction_stream_001","status":"in_progress","usage":{"total_input_tokens":9,"total_output_tokens":0,"total_tokens":9}}
+event: step.start
+data: {"event_id":"evt_003","event_type":"step.start","index":0,"step":{"type":"thought","summary":[]}}
+event: step.delta
+data: {"event_id":"evt_004","event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"A short greeting is enough."}}}
+event: step.stop
+data: {"event_id":"evt_005","event_type":"step.stop","index":0,"step_usage":{"total_thought_tokens":2}}
+event: step.start
+data: {"event_id":"evt_006","event_type":"step.start","index":1,"step":{"type":"model_output","content":[]}}
+event: step.delta
+data: {"event_id":"evt_007","event_type":"step.delta","index":1,"delta":{"type":"text","text":"你好。"}}
+event: step.stop
+data: {"event_id":"evt_008","event_type":"step.stop","index":1,"usage":{"total_output_tokens":4}}
+event: future.opaque
+data: {"event_type":"future.opaque","sequence":9,"payload":{"keep":["unknown",{"nested":true}]}}
+event: interaction.completed
+data: {"event_id":"evt_010","event_type":"interaction.completed","interaction":{"id":"interaction_stream_001","status":"completed","model":"gemini-3.8-flash","created":"2026-12-09T10:01:00Z","updated":"2026-12-09T10:01:02Z","steps":[{"type":"thought","summary":[{"type":"text","text":"A short greeting is enough."}]},{"type":"model_output","content":[{"type":"text","text":"你好。"}]}],"usage":{"total_input_tokens":9,"total_output_tokens":4,"total_thought_tokens":2,"total_tokens":13}}}

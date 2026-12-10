@@ -2,6 +2,7 @@
 
 use super::delivery::{EmissionBatch, SourceSpan};
 use super::*;
+use wr_domain::protocol::contract::Operation;
 use wr_domain::semantic::client_stream::ClientStream;
 use wr_domain::semantic::source::{SourceFacts, SourceObserver};
 use wr_domain::wire::record::RawRecord;
@@ -9,6 +10,7 @@ use wr_domain::wire::record::RawRecord;
 /// 把一条无损记录解释成源事实并编码为待提交帧。
 pub(super) struct RecordEncoder<'a> {
     pub(super) provider: &'a Provider,
+    pub(super) target_operation: Operation,
     pub(super) observer: &'a mut SourceObserver,
     pub(super) pump: &'a mut ClientStream,
     /// P3-1:原生 Raw 执行器 —— 输出原记录字节,不经 ClientStream 重建。
@@ -24,14 +26,45 @@ pub(super) struct RecordEncoder<'a> {
 }
 
 impl RecordEncoder<'_> {
+    /// EOF 残片只做字节投递，不解释为语义事件，也不进入 observer。
+    pub(super) fn encode_residual(&mut self, record: &RawRecord) -> EmissionBatch {
+        *self.observed_bytes = self.observed_bytes.saturating_add(record.byte_len());
+        if self.capture_enabled {
+            let len = record.byte_len();
+            if len <= self.capture_budget.saturating_sub(*self.captured_bytes) {
+                *self.captured_bytes = self.captured_bytes.saturating_add(len);
+                self.response_chunks
+                    .push(String::from_utf8_lossy(record.raw_bytes()).into_owned());
+            }
+        }
+        EmissionBatch {
+            frames: vec![record.raw_bytes().to_vec()],
+            has_content: false,
+            source: Some(SourceSpan {
+                start: record.offset(),
+                end: record.end_offset(),
+            }),
+        }
+    }
+
     pub(super) fn encode(
         &mut self,
         record: &RawRecord,
         observation_only: bool,
     ) -> Result<Option<EmissionBatch>, String> {
-        let facts = SourceFacts::from_record(self.provider.protocol, record)
-            .map_err(|error| error.to_string())?;
+        let facts = SourceFacts::from_record_for_operation(
+            self.provider.protocol,
+            self.target_operation,
+            record,
+        )
+        .map_err(|error| error.to_string())?;
         *self.observed_bytes = self.observed_bytes.saturating_add(record.byte_len());
+        if self.target_operation == Operation::GeminiInteractions
+            && !self.native_raw
+            && !facts.recognized
+        {
+            return Err("unsupported unknown Interactions stream event".to_owned());
+        }
         if self.capture_enabled {
             let len = record.byte_len();
             if len <= self.capture_budget.saturating_sub(*self.captured_bytes) {

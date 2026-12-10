@@ -447,6 +447,36 @@ async fn fetch_models_gemini_paginates_strips_prefix_and_sends_api_key() {
 }
 
 #[tokio::test]
+async fn fetch_models_interactions_full_derives_models_and_keeps_query() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/llm/v1/models"))
+        .and(query_param("channel", "test"))
+        .and(query_param("key", "sk-gemini"))
+        .and(|request: &wiremock::Request| !request.headers.contains_key("x-goog-api-key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "models": [{"name": "models/gemini-pro"}],
+        })))
+        .mount(&server)
+        .await;
+    let payload = json!({
+        "baseUrl": format!("{}/llm/v1/interactions?channel=test", server.uri()),
+        "protocol": "gemini_interactions",
+        "apiKey": "sk-gemini",
+        "urlMode": "full",
+        "headers": {"x-wrouter-gemini-key-mode": "query"},
+    });
+    let result = fetch_provider_models(payload.as_object().unwrap(), None)
+        .await
+        .unwrap();
+    assert_eq!(result["ok"], Value::Bool(true), "{result}");
+    assert_eq!(result["models"], json!(["gemini-pro"]));
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(!requests[0].url.path().contains("interactions"));
+}
+
+#[tokio::test]
 async fn fetch_models_full_url_mode_keeps_path_verbatim() {
     let server = MockServer::start().await;
     // full 模式地址原样追加候选;若走了 strip 路径(/v1/models 根路径)
@@ -509,6 +539,174 @@ fn gemini_response() -> Value {
         "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 1, "totalTokenCount": 4},
         "modelVersion": "gemini-2.5-pro",
     })
+}
+
+fn interactions_response() -> Value {
+    json!({
+        "id": "interaction-1",
+        "status": "completed",
+        "model": "gemini-pro",
+        "steps": [{"type": "thought", "thought": "thinking"}],
+        "usage": {
+            "total_input_tokens": 9,
+            "total_output_tokens": 4,
+            "total_tokens": 13,
+            "total_thought_tokens": 2,
+            "total_cached_tokens": 1,
+        },
+    })
+}
+
+#[tokio::test]
+async fn interactions_probe_base_body_usage_and_thought_output() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/interactions"))
+        .and(header("x-goog-api-key", "sk-gemini"))
+        .and(body_string_contains("\"model\":\"gemini-pro\""))
+        .and(body_string_contains(
+            "\"input\":\"Respond with the single word: ok\"",
+        ))
+        .and(body_string_contains("\"stream\":false"))
+        .and(body_string_contains("\"store\":false"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(interactions_response()))
+        .mount(&server)
+        .await;
+    let result = probe_model_protocol(
+        &server.uri(),
+        "sk-gemini",
+        "gemini_interactions",
+        "gemini-pro",
+        None,
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(result["ok"], Value::Bool(true), "{result}");
+    assert_eq!(
+        result["usage"],
+        json!({"prompt_tokens": 9, "completion_tokens": 4})
+    );
+    assert_eq!(result["warning"], "");
+}
+
+#[tokio::test]
+async fn interactions_probe_full_query_and_missing_usage_warns() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/llm/v1/interactions"))
+        .and(query_param("channel", "test"))
+        .and(header("x-goog-api-key", "sk-gemini"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "interaction-2", "status": "completed", "model": "gemini-pro",
+            "output_text": "ok",
+        })))
+        .mount(&server)
+        .await;
+    let result = probe_model_protocol(
+        &format!("{}/llm/v1/interactions?channel=test", server.uri()),
+        "sk-gemini",
+        "gemini_interactions",
+        "gemini-pro",
+        None,
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(result["ok"], Value::Bool(true), "{result}");
+    assert_eq!(result["usage"], Value::Null);
+    assert_eq!(
+        result["warning"],
+        "Upstream did not report token usage; usage is unknown."
+    );
+    assert_eq!(
+        result["endpoint"],
+        format!("{}/llm/v1/interactions", server.uri())
+    );
+}
+
+#[tokio::test]
+async fn interactions_probe_base_query_key_and_custom_header() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1beta/interactions"))
+        .and(query_param("key", "sk gemini/+"))
+        .and(|request: &wiremock::Request| !request.headers.contains_key("x-goog-api-key"))
+        .and(header("x-custom-auth", "custom-secret"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(interactions_response()))
+        .mount(&server)
+        .await;
+    let headers = json!({
+        "x-wrouter-gemini-key-mode": "query",
+        "x-custom-auth": "custom-secret",
+    });
+    let result = probe_model_protocol_with_headers(
+        "gemini_interactions",
+        ProbeRequest {
+            base_url: &format!("{}/v1beta", server.uri()),
+            api_key: "sk gemini/+",
+            model: "gemini-pro",
+            proxy_config: None,
+            url_mode_full: false,
+            client_fingerprint: None,
+            provider_headers: headers.as_object(),
+        },
+    )
+    .await;
+    assert_eq!(result["ok"], Value::Bool(true), "{result}");
+    assert!(!result.to_string().contains("custom-secret"));
+}
+
+#[tokio::test]
+async fn interactions_probe_rejects_invalid_full_path_without_request() {
+    let server = MockServer::start().await;
+    let result = probe_model_protocol(
+        &format!("{}/llm/v1/not-interactions", server.uri()),
+        "sk-gemini",
+        "gemini_interactions",
+        "gemini-pro",
+        None,
+        true,
+        None,
+    )
+    .await;
+    assert_eq!(result["ok"], Value::Bool(false), "{result}");
+    assert!(
+        result["message"]
+            .as_str()
+            .unwrap()
+            .contains("must end with /interactions")
+    );
+    assert_eq!(server.received_requests().await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn interactions_probe_requires_id_and_completed_status() {
+    let server = MockServer::start().await;
+    for body in [
+        json!({"id": "", "status": "completed", "output_text": "ok"}),
+        json!({"id": "i1", "status": "requires_action", "output_text": "ok"}),
+        json!({"id": "i1", "status": "future_status", "output_text": "ok"}),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/interactions"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&server)
+            .await;
+    }
+    for _ in 0..3 {
+        let result = probe_model_protocol(
+            &server.uri(),
+            "sk",
+            "gemini_interactions",
+            "gemini-pro",
+            None,
+            false,
+            None,
+        )
+        .await;
+        assert_eq!(result["ok"], Value::Bool(false), "{result}");
+    }
 }
 
 #[tokio::test]
@@ -730,7 +928,7 @@ async fn detection_without_key_or_model_sends_no_requests() {
         let report = detect_endpoints(payload.as_object().unwrap(), None)
             .await
             .unwrap();
-        assert_eq!(report["results"].as_array().unwrap().len(), 4);
+        assert_eq!(report["results"].as_array().unwrap().len(), 5);
         assert!(
             report["results"]
                 .as_array()
@@ -1327,16 +1525,18 @@ async fn detect_endpoints_probes_chat_and_anthropic() {
         .await
         .unwrap();
     let rows = result["results"].as_array().unwrap();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     assert_eq!(rows[0]["wire"], "openai_chat_completions");
     assert_eq!(rows[0]["ok"], Value::Bool(true));
     assert!(rows[0]["durationMs"].as_f64().is_some());
     assert!(rows[0]["detectedAt"].as_i64().is_some());
     assert_eq!(rows[2]["wire"], "anthropic_messages");
     assert_eq!(rows[2]["ok"], Value::Bool(true));
+    assert_eq!(rows[4]["wire"], "gemini_interactions");
+    assert_eq!(rows[4]["ok"], Value::Bool(false));
 }
 
-/// detectProviderEndpoints RPC:旧 chat 载荷(kind 缺省)兼容并返回四行。
+/// detectProviderEndpoints RPC:旧 chat 载荷(kind 缺省)兼容并返回五行。
 #[tokio::test]
 async fn rpc_detect_provider_endpoints_legacy_chat_payload() {
     let (app, _store, _deps) = build_app("rpc-detect-chat").await;
@@ -1364,11 +1564,65 @@ async fn rpc_detect_provider_endpoints_legacy_chat_payload() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["ok"], Value::Bool(true), "{body}");
     let rows = body["value"]["results"].as_array().unwrap();
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     assert!(rows.iter().all(|row| row["urlMode"] == "base"));
     assert_eq!(rows[3]["wire"], "gemini_generate_content");
     assert_eq!(rows[3]["ok"], Value::Bool(true), "{body}");
     assert_eq!(rows[3]["baseUrl"], format!("{}/v1beta", server.uri()));
+    assert_eq!(rows[4]["wire"], "gemini_interactions");
+}
+
+#[tokio::test]
+async fn detect_interactions_full_accepts_single_declared_wire_and_keeps_query() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/custom/interactions"))
+        .and(query_param("channel", "test"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(interactions_response()))
+        .mount(&server)
+        .await;
+    let base = format!("{}/custom/interactions?channel=test", server.uri());
+    // 显式 protocol / 单元素 protocols / 旧前端不传 protocol 三种形态兼容。
+    for protocol_fields in [
+        json!({"protocol": "gemini_interactions"}),
+        json!({"protocols": ["gemini_interactions"]}),
+        json!({}),
+    ] {
+        let mut payload = json!({
+            "baseUrl": base, "urlMode": "full",
+            "apiKey": "sk", "models": ["gemini-pro"],
+        });
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(protocol_fields.as_object().unwrap().clone());
+        let report = detect_endpoints(payload.as_object().unwrap(), None)
+            .await
+            .unwrap();
+        let rows = report["results"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["wire"], "gemini_interactions");
+        assert_eq!(rows[0]["urlMode"], "full");
+        assert_eq!(rows[0]["ok"], Value::Bool(true), "{report}");
+        assert_eq!(rows[0]["baseUrl"], base);
+    }
+}
+
+#[tokio::test]
+async fn detect_interactions_full_rejects_other_or_multi_protocol_payloads() {
+    for payload in [
+        json!({"baseUrl": "https://example.test/v1/other", "urlMode": "full", "apiKey": "sk", "models": ["m"]}),
+        json!({"baseUrl": "https://example.test/v1/interactions", "urlMode": "full", "protocols": ["gemini_interactions", "openai"], "apiKey": "sk", "models": ["m"]}),
+        json!({"baseUrl": "https://example.test/v1/interactions", "urlMode": "full", "protocol": "openai", "apiKey": "sk", "models": ["m"]}),
+    ] {
+        let error = detect_endpoints(payload.as_object().unwrap(), None)
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("full URL mode can only detect gemini_interactions"),
+            "{error}"
+        );
+    }
 }
 
 /// decision RPC:Full URL 逐端点失败隔离,结果保留 wire/baseUrl/urlMode。

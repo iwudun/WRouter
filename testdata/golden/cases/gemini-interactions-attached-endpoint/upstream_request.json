@@ -1,0 +1,19 @@
+{
+  "case_id": "gemini-interactions-attached-endpoint",
+  "spec_ref": "20261209_01 P3 · 附加 Interactions 端点选择",
+  "captured_at": "2026-12-09T14:39:41",
+  "requests": [
+    {
+      "method": "POST",
+      "upstream": "gemini-interactions-attached-endpoint-interactions",
+      "path": "/gemini-interactions-attached-endpoint-interactions/interactions",
+      "content_type": "application/json",
+      "headers": {
+        "accept": "*/*"
+      },
+      "body_bytes": 65,
+      "body_sha256": "1cf9b00c918734039083161aae654b45a5602183072cadf944b60c2b58ec145d",
+      "body": "{\"model\":\"m-golden\",\"input\":\"Say hi\",\"stream\":false,\"store\":true}"
+    }
+  ]
+}

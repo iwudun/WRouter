@@ -79,6 +79,17 @@ python scripts/verify/sdk_smoke.py
 
 脚本启动本地 `wr-cli` + 回环 mock 上游,用 OpenAI / Anthropic Python SDK 覆盖 **同协议/跨协议 × 非流/流** 八条链路,校验客户端解析的文本、工具调用与终态。本次记录版本:openai 3.46.0、anthropic 2.6.0；不访问公网供应商。
 
+## Google Interactions 契约 fixture 类型检查（P0）
+
+```bash
+npm --prefix scripts/verify ci --ignore-scripts
+npm --prefix scripts/verify run test:interactions-fixtures
+```
+
+`scripts/verify/package.json` 是**私有开发依赖**，锁定 `@google/genai@3.8.0` 与 TypeScript 5.9.3；fixture 形状来源为 js-genai `v3.8.0` / commit `8d0d9a2f29f1e8aff310adc769bfee5a67d57444`。检查覆盖原生 `Interaction`、七类官方 SSE 事件、未知 opaque 事件、状态矩阵、Google HTTP/流内错误，以及 Chat/Responses → Interactions 的文本、工具、usage 和交错顺序样本。
+
+这是**契约 fixture / 类型检查**，不接入运行时，也不替代 Rust 字节保真测试或真实 SDK 冒烟。EOF 残片 `testdata/fixtures/gemini_interactions_stream_eof_fragment.bin` 保留原始不完整 SSE 字节，供后续 Rust 分帧与截断测试消费。
+
 ## 上游字节基线(2026-11-05 B-5)
 
 样本不只钉「客户端看到什么」,还钉**「网关发给厂商的字节是什么」**。协议转换的错误
