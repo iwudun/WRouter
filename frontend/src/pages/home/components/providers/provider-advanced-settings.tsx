@@ -9,13 +9,11 @@ import { BUILTIN_CLIENT_FINGERPRINT_PRESETS, useAppText } from "../../shared";
 // 核心路径(名称/地址/格式/密钥/模型)前置。字段组件原样复用,折叠只是
 // 展示层:档位变化仍经原 onChange 上抛(草稿态)或即时落库(详情页)。
 //
-// 两处宿主的默认展开规则:
-//   新建供应商表单 —— 草稿恒为默认值,不传 defaultOpen(恒收起);
-//   供应商详情面板 —— 有非默认配置时传 true(状态可预期:已配置的事实
-//   不藏进折叠,避免用户忘配过代理后排障漏查)。
+// 两处宿主的默认展开规则(20261210 收敛):恒收起 —— 新建供应商表单与
+// 供应商详情面板都不传 defaultOpen;已配置的事实由收起态标题行的
+// 「已配置项摘要」展示,只列非默认项(全默认不显示),不靠展开状态传达。
 //
-// 收起态标题行带「已配置项摘要」,只列非默认项(全默认不显示)。两个
-// *Summary 帮助函数供宿主拼摘要,joinAdvancedSummary 以「 · 」连接。
+// 两个 *Summary 帮助函数供宿主拼摘要,joinAdvancedSummary 以「 · 」连接。
 
 export function providerProxySummary(
   t: (value: string) => string,
@@ -63,7 +61,7 @@ export function ProviderAdvancedSettings({
   className?: string;
   /** 展开内容列的间距(两宿主节奏不同:详情 space-y-4 / 表单 space-y-3)。 */
   contentClassName?: string;
-  /** 有非默认配置时展开(详情页宿主);新建表单草稿恒收起。 */
+  /** 初始展开(默认 false:两处宿主均恒收起,摘要行承担已配置事实)。 */
   defaultOpen?: boolean;
   /** 收起态标题行的已配置摘要(仅非默认项;空 = 全默认不显示)。 */
   summary?: string;

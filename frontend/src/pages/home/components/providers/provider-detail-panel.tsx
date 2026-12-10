@@ -201,13 +201,9 @@ export function ProviderDetailPanel({
   }
 
   // 20261017:高级设置折叠区(网络代理/客户端指纹/自定义请求头)。
-  // 「有非默认配置」= 折叠区默认展开(已配置的事实不藏进折叠);收起态
-  // 标题行只摘要非默认项。
+  // 20261210:默认恒收起 —— 已配置的事实由收起态标题行的摘要展示
+  // (只列非默认项),展开与否不再依赖配置状态。
   const advancedHeaderCount = Object.keys(provider.headers ?? {}).length;
-  const advancedConfigured =
-    proxyDraft.mode !== "inherit" ||
-    fingerprintDraft.clientFingerprintMode !== "off" ||
-    advancedHeaderCount > 0;
   const advancedSummaryItems = [
     providerProxySummary(t, proxyDraft.mode, proxyDraft.presetId, proxyPresets),
     providerFingerprintSummary(
@@ -457,12 +453,9 @@ export function ProviderDetailPanel({
           </Field>
 
           {/* 20261017:高级设置折叠区(网络代理/客户端指纹/自定义请求头;
-              API 密钥之后)。有非默认配置时默认展开,收起态标题行只摘要
-              非默认项。三字段组件/交互原样保留,仅收纳进折叠层。 */}
-          <ProviderAdvancedSettings
-            defaultOpen={advancedConfigured}
-            summaryItems={advancedSummaryItems}
-          >
+              API 密钥之后)。20261210:默认恒收起,已配置项由收起态标题行
+              摘要展示。三字段组件/交互原样保留,仅收纳进折叠层。 */}
+          <ProviderAdvancedSettings summaryItems={advancedSummaryItems}>
             <ProviderProxyField
               mode={proxyDraft.mode}
               onChange={changeProxy}
