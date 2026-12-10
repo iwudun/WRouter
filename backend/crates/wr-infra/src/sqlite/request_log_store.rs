@@ -26,6 +26,7 @@ use wr_app::ports::{LogBodies, PendingRequestLog, PortError, PruneStats, Request
 use crate::python_semantics::{py_bool, py_int, py_str};
 
 use super::SqliteStore;
+use super::engine::wal_checkpoint_truncate;
 use super::usage_store::{
     DecodeSource, HistogramSamples, ProviderCatalog, RowDims, UsageSums, catalog_from_providers,
     decode_tps_sample, dims_from_item, float_or, histogram_samples_for_item, is_error_item,
@@ -1448,13 +1449,24 @@ impl RequestLogStore for SqliteStore {
     }
 
     /// 归还空闲页。两条语句都不能开在事务里 → 走 autocommit 通道。
+    ///
+    /// 20261210:顺序改为 VACUUM → TRUNCATE。VACUUM 是单个写事务,会把
+    /// 整库重写进 WAL —— 旧顺序(先 TRUNCATE 后 VACUUM)压缩完 WAL 恰好
+    /// 停在 ≈ 库大小,之后不再回落(实测 143MB)。TRUNCATE 读结果行的
+    /// busy 列:被读者挡住时报错(带帧数),由调用方 warn、维护轮下轮
+    /// 重试;此前 `execute_batch` 不读结果行,busy 会被静默当成成功。
     async fn compact(&self) -> Result<(), PortError> {
         self.engine
             .write_autocommit(|connection| {
-                connection
-                    .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
-                    .context("wal_checkpoint")?;
                 connection.execute_batch("VACUUM").context("VACUUM")?;
+                let (busy, wal_frames, checkpointed) = wal_checkpoint_truncate(connection)?;
+                if busy != 0 {
+                    return Err(PortError::storage(format!(
+                        "wal_checkpoint(TRUNCATE) after VACUUM blocked by readers \
+                         (busy=1, wal_frames={wal_frames}, checkpointed={checkpointed}); \
+                         will retry next maintenance round"
+                    )));
+                }
                 Ok(())
             })
             .await

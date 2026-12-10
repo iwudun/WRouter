@@ -1,15 +1,20 @@
 //! 日志维护后台任务(方案 #14 R4.11;镜像 Python
 //! `application/log_maintenance.py::LogMaintenanceService`)。
 //!
-//! 一轮 = 迁移 → 保留清理 → 视情况压缩:
+//! 一轮 = 迁移 → 保留清理 → WAL 截断 → 视情况压缩:
 //! 1. **迁移**:把「正文内联在 payload 里」的旧格式行改写成拆分格式
 //!    (幂等,按 100 行一批小事务,不长时间挤占实流量);
 //! 2. **保留**:分档过期 —— 正文走短窗(`WROUTER_BODY_RETENTION_DAYS`,
 //!    默认 7 天,可被 `observability.bodyRetentionDays` 覆盖),元数据走长窗
 //!    (`WROUTER_LOG_RETENTION_DAYS`,默认 **0 = 永久**,即 C3 的「元数据
 //!    永久保留」);
-//! 3. **压缩**:一轮释放的正文量达到阈值才 `VACUUM`(重建很贵,且需要约
-//!    等于库大小的空闲磁盘)。
+//! 3. **WAL 截断**:`wal_checkpoint(TRUNCATE)` 每轮无条件尝试,与 VACUUM
+//!    解绑(20261210):截断便宜(WAL 已完全回填时只是把文件截到 0),
+//!    被读者挡住只 warn、下轮重试。低流量日子 VACUUM 阈值达不到也不影响
+//!    WAL 归零;写路径另有 `journal_size_limit`(engine.rs)常态兜底;
+//! 4. **压缩**:一轮释放的正文量达到阈值才 `VACUUM`(重建很贵,且需要约
+//!    等于库大小的空闲磁盘);compact 内部是 VACUUM → TRUNCATE —— 旧顺序
+//!    先截断后 VACUUM,WAL 会停在 ≈ 库大小(见 request_log_store)。
 //!
 //! 调度事实与 Python 一致:默认间隔 3600s,**启动即跑第一轮**;单轮失败
 //! 只记录日志、不终止循环(维护任务绝不能把服务带崩);停机时由调用方
@@ -101,6 +106,12 @@ impl LogMaintenanceService {
             Err(error) => {
                 tracing::warn!(target: "wrouter.maintenance", %error, "prune_logs_failed");
             }
+        }
+        // WAL 截断(20261210):每轮无条件尝试,与 VACUUM 阈值解绑。被读者
+        // 钉住旧快照时 truncate_wal 报 busy(消息带帧数)—— 低流量日子
+        // VACUUM 阈值达不到时 WAL 也能归零,挡住则下轮重试,维护中断不了。
+        if let Err(error) = self.store.truncate_wal().await {
+            tracing::warn!(target: "wrouter.maintenance", %error, "wal_truncate_failed");
         }
         if stats.bytes_deleted >= VACUUM_THRESHOLD_BYTES {
             match self.store.compact().await {

@@ -86,6 +86,13 @@ impl SqliteStore {
         self.engine.path()
     }
 
+    /// WAL 截断入口(维护轮调用,与 VACUUM 解绑;见
+    /// `wr-server` 的 `LogMaintenanceService`)。被读者挡住时返回 Err,
+    /// 消息携带帧数 —— 调用方 warn 后下轮重试。
+    pub async fn truncate_wal(&self) -> Result<(), PortError> {
+        self.engine.truncate_wal().await
+    }
+
     /// 停机等价物:排空写队列后关闭写线程(R4.11「停机不丢」)。
     pub async fn close(&self) {
         self.engine.close().await;

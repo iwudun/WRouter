@@ -118,6 +118,28 @@ impl DbEngine {
         self.dispatch(f, false).await
     }
 
+    /// 对 WAL 做一次 `wal_checkpoint(TRUNCATE)`,把已完全回填的 WAL 文件
+    /// 截断到 0。checkpoint 不能开在事务里 → 走 autocommit 通道。
+    ///
+    /// 为什么必须读 PRAGMA 的结果行:`execute_batch` 会把它丢掉,而被读者
+    /// 钉住旧快照时 PRAGMA 不报错、只返回 `busy=1` 的一行 —— 截断没发生
+    /// 却会被静默当成成功。这里把 busy!=0 升级为错误(消息携带帧数),
+    /// 由调用方 warn 后下轮重试;已回填的帧在 busy 轮里仍然完成了回填。
+    pub async fn truncate_wal(&self) -> Result<(), PortError> {
+        self.write_autocommit(|connection| {
+            let (busy, wal_frames, checkpointed) = wal_checkpoint_truncate(connection)?;
+            if busy != 0 {
+                return Err(PortError::storage(format!(
+                    "wal_checkpoint(TRUNCATE) blocked by readers \
+                     (busy=1, wal_frames={wal_frames}, checkpointed={checkpointed}); \
+                     will retry next maintenance round"
+                )));
+            }
+            Ok(())
+        })
+        .await
+    }
+
     async fn dispatch<T, F>(&self, f: F, in_transaction: bool) -> Result<T, PortError>
     where
         T: Send + 'static,
@@ -221,17 +243,44 @@ where
     }
 }
 
+/// `PRAGMA wal_checkpoint(TRUNCATE)` 的同步执行 + 结果行读取。
+/// 返回 (busy, wal_frames, checkpointed):busy=1 表示有读者钉住旧快照、
+/// 截断没有发生。PRAGMA 路径不使用 busy_timeout 等待读者(实测与 3.46.0
+/// 源码一致:xBusy 为空,拿到锁失败立即返回 busy 行),不会阻塞写线程。
+pub(crate) fn wal_checkpoint_truncate(
+    connection: &Connection,
+) -> Result<(i64, i64, i64), PortError> {
+    connection
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })
+        .map_err(|e| PortError::storage(format!("wal_checkpoint(TRUNCATE): {e}")))
+}
+
 fn apply_pragmas(connection: &Connection) -> Result<(), rusqlite::Error> {
     // 顺序与 Python `_connect` 一致:foreign_keys → journal_mode → busy_timeout。
     // 20261017_02 批4:synchronous=NORMAL(WAL 官方推荐组合)——提交不再
     // 每次 fsync WAL(仅 checkpoint 时),慢盘上每批落库省 10-100ms。
     // 权衡:断电(非应用崩溃)可能丢最后几条已应答事务;WAL 内一致性不受
     // 影响,Python 侧读写同一文件也不受影响(synchronous 是连接级)。
+    // 20261210:journal_size_limit=64MB —— WAL 文件停在「历史最高水位」:
+    // VACUUM 是单个写事务,会把整库重写进 WAL,压缩后文件反而 ≈ 库大小;
+    // 被读者钉住而错过 autocheckpoint 时也只有回填、没有缩文件。设上限后,
+    // WAL 被完整回填且写连接从头复用(复位)时超限即截断到上限。正常水位
+    // ~4MB(autocheckpoint 1000 页),64MB 留足读者钉住期间的增长余量;
+    // 维护轮的显式 truncate(见 maintenance.rs)负责归零,这里只兜底。
+    // 仅写连接需要(只有写连接做 checkpoint/复位);连接级 pragma,Python
+    // 侧读写同一库不受影响。
     connection.execute_batch(
         "PRAGMA foreign_keys=ON;
          PRAGMA journal_mode=WAL;
          PRAGMA synchronous=NORMAL;
-         PRAGMA busy_timeout=10000;",
+         PRAGMA busy_timeout=10000;
+         PRAGMA journal_size_limit=67108864;",
     )
 }
 
