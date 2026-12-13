@@ -23,7 +23,7 @@ node scripts/validate-capabilities.mjs
 
 ## 自检
 
-- [ ] 每个提交带 `Signed-off-by`（`git commit -s`）
+- [ ] 每个提交都有与作者一致的 `Signed-off-by`（`git commit -s`）
 - [ ] 基于最新 `master`，CI 通过
 - [ ] 未提交构建产物、密钥或本地配置
 - [ ] 未混入格式化 / 无关重构

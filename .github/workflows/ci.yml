@@ -9,30 +9,38 @@ permissions:
   contents: read
 
 jobs:
+  # 只在 PR 上跑：PR 里的每个提交都要有与作者一致的 Signed-off-by（DCO）
   dco:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
+          # 检出 PR 的头提交。默认检出的是 GitHub 生成的合并提交，它没有签名
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - name: 校验 DCO 签名
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          git fetch --no-tags origin "${BASE_REF}"
+          commits="$(git rev-list --reverse "origin/${BASE_REF}..HEAD")"
           missing=0
-          for sha in $(git rev-list "origin/${{ github.base_ref }}..HEAD"); do
-            if ! git log -1 --format=%B "$sha" | grep -q '^Signed-off-by: '; then
-              echo "::error::提交 $sha 缺少 Signed-off-by（请用 git commit -s）"
-              missing=1
+          for sha in ${commits}; do
+            author="$(git log -1 --format='%an <%ae>' "${sha}")"
+            if git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "${sha}" | grep -qxF -- "${author}"; then
+              continue
             fi
+            echo "::error::提交 ${sha:0:7}（$(git log -1 --format=%s "${sha}")）缺少与作者 ${author} 一致的 Signed-off-by（请用 git commit -s）"
+            missing=1
           done
-          exit $missing
+          exit "${missing}"
 
   frontend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -49,8 +57,8 @@ jobs:
   contracts-and-version:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -61,7 +69,7 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.98.0
       - uses: Swatinem/rust-cache@v2
         with:
