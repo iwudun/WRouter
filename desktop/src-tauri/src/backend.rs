@@ -207,6 +207,7 @@ pub fn build_settings() -> Settings {
     }
     let mut settings = Settings::from_env();
     settings.host = "127.0.0.1".to_owned();
+    settings.web_host = "127.0.0.1".to_owned();
     settings.serve_ui = true;
     settings.parent_pid = None;
     settings.ready_file = None;

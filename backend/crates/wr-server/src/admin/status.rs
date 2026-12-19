@@ -39,7 +39,8 @@ pub async fn svc_gateway_status(state: &AdminState) -> Value {
         "ok": true,
         "name": s.app_name,
         "version": VERSION,
-        "endpoint": address.endpoint_url(),
+        // 展示用端点:通配绑定(0.0.0.0/::)回落 127.0.0.1,不展示不可用地址。
+        "endpoint": address.display_endpoint_url(),
         // 20261102_01 P6:state 不再硬编码 "running" —— 真实反映网关面
         // 启停状态(running / stopped / starting / error)。
         "state": state.control.gateway_state(),
@@ -49,7 +50,8 @@ pub async fn svc_gateway_status(state: &AdminState) -> Value {
         // 前端据此决定「退出」按钮是「退出应用」还是「停止服务」。
         "coreManagedExternally": s.managed_by.can_stop_from_page(),
         "generatedConfigFile": "",
-        "networkEndpoints": [],
+        // 其他电脑可用的局域网端点(回环监听时为空)。
+        "networkEndpoints": crate::lan::network_endpoints(&address.host, address.port),
         "ports": {
             "gateway": address.port,
             "web": s.web_port,

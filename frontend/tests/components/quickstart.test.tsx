@@ -127,6 +127,31 @@ describe("QuickstartView", () => {
     expect(modelB.getAttribute("title")).toBe("Provider B/model-b");
   });
 
+  it("局域网端点列表展示在网关地址下方，0.0.0.0 回落为本机回环", () => {
+    render(
+      <AppI18nContext.Provider value={appCopy.zh}>
+        <QuickstartView
+          apiKeys={[apiKey]}
+          endpoint="http://0.0.0.0:3460"
+          networkEndpoints={[
+            { address: "192.168.1.10", interfaceName: "以太网", endpoint: "http://192.168.1.10:3460" }
+          ]}
+          onOpenApiKeys={vi.fn()}
+          onOpenCallLogs={vi.fn()}
+          onOpenProviders={vi.fn()}
+          onOpenSettings={vi.fn()}
+          providers={providers}
+          running
+        />
+      </AppI18nContext.Provider>
+    );
+    expect(screen.getByText("http://127.0.0.1:3460")).toBeTruthy();
+    expect(screen.queryByText("http://0.0.0.0:3460")).toBeNull();
+    expect(screen.getByText("局域网地址")).toBeTruthy();
+    expect(screen.getByText("http://192.168.1.10:3460")).toBeTruthy();
+    expect(screen.getByText("以太网")).toBeTruthy();
+  });
+
   it("模型条目复用管理页卡片布局与元信息，但只保留复制操作", () => {
     mountView();
     fireEvent.click(screen.getByRole("tab", { name: /3、获取模型/ }));

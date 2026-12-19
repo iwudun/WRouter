@@ -78,6 +78,8 @@ AppImage 已下线(纯后端无对应形态);安装包为 `wrouter-<ver>-1.el8.x
 - 地址来源为「环境变量」时输入框只读,需修改 `WROUTER_HOST` / `WROUTER_GATEWAY_PORT` 后重启;网关暂停时需先恢复再修改。
 - 端口占用、绑定失败或切换失败会显示错误并保留输入;后端恢复旧配置,不会把旧监听提前关闭。
 - 非回环 Host 会让网关监听局域网/网卡地址。管理面仍有自己的 token 鉴权,但数据面路由密钥与暴露面也要按网络安全策略管理。
+- **允许局域网访问**:监听地址分区顶部的开关开启后直接把 Host 设为 `0.0.0.0`(关闭回 `127.0.0.1`),切换同样走 `applyGatewayAddress` 热生效。开启后面板列出主机各网卡的局域网端点(`http://<局域网IP>:<端口>`,来自 `getGatewayStatus.networkEndpoints` / `getRuntimeControl.networkEndpoints`)与接入三步(防火墙放行 TCP、其他电脑配置 Base URL + 路由密钥、`curl .../health` 验证),并给出对应平台的防火墙命令。通配绑定下界面展示端点统一回落为 `http://127.0.0.1:<端口>`,不再出现不可用的 `0.0.0.0`。
+- **管理面绑定与环境变量解耦**:管理面只认 `WROUTER_WEB_HOST`(缺省 `127.0.0.1`),`WROUTER_HOST` 只影响网关面默认地址;为开局域网访问设置 `WROUTER_HOST=0.0.0.0` 不会把管理面暴露到所有网卡。非回环 `WROUTER_WEB_HOST` 会在启动日志告警。
 
 手工调用示例:
 

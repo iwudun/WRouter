@@ -11,6 +11,7 @@ import {
   GatewayStatus,
   isMacPlatform, isWindowsPlatform,
   NavigationId,
+  normalizeDisplayEndpoint,
   NumberUnitPreference,
   ProviderPricingTarget,
   readNumberUnitPreference,
@@ -321,7 +322,8 @@ function AppCore() {
 
   const providers = useMemo(() => draftConfig.Providers.map((provider, index) => ({ provider, index })), [draftConfig.Providers]);
   const providerDeleteItem = providerDeleteIndex === undefined ? undefined : draftConfig.Providers[providerDeleteIndex];
-  const gatewayEndpoint = gatewayStatus.endpoint || draftConfig.routerEndpoint;
+  // 展示用端点:通配绑定(0.0.0.0/::)回落到本机回环,避免把不可用地址展示给用户。
+  const gatewayEndpoint = normalizeDisplayEndpoint(gatewayStatus.endpoint || draftConfig.routerEndpoint);
   const gatewayStartupError = gatewayStatus.state === "error"
     ? translateAppErrorMessage(copy, gatewayStatus.lastError || "Service did not start.")
     : "";
@@ -387,7 +389,7 @@ function AppCore() {
               compactLayout={compactLayout}
               copy={copy}
               // 20261101_03:左下角网关行展示的运行地址(去协议前缀)。
-              gatewayAddress={(gatewayStatus.endpoint || draftConfig.routerEndpoint).replace(/^https?:\/\//, "")}
+              gatewayAddress={gatewayEndpoint.replace(/^https?:\/\//, "")}
               gatewayEventsStatus={gatewayEventsStatus}
               gatewayStartupError={gatewayStartupError}
               isDevShell={isDevShell}
@@ -438,6 +440,7 @@ function AppCore() {
                   quickstart: {
                     apiKeys,
                     endpoint: gatewayEndpoint,
+                    networkEndpoints: gatewayStatus.networkEndpoints ?? [],
                     onOpenApiKeys: () => setActiveView("api-keys"),
                     onOpenCallLogs: () => setActiveView("call-logs"),
                     onOpenProviders: () => setActiveView("providers"),

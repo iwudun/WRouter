@@ -131,6 +131,12 @@ impl GatewayAddress {
             format!("http://{}:{}", self.host, self.port)
         }
     }
+
+    /// 面向界面展示的端点:通配绑定(`0.0.0.0` / `::`)回落本机回环,
+    /// 避免把不可用的 `http://0.0.0.0:3460` 当成客户端地址。
+    pub fn display_endpoint_url(&self) -> String {
+        crate::lan::display_endpoint(&self.host, self.port)
+    }
 }
 
 /// 网关任务收到的热切换请求。listener 已由管理面预绑定，切换到它不会

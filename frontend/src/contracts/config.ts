@@ -399,8 +399,12 @@ export type RuntimeControl = {
   canExit: boolean;
   /** 网关面错误描述(正常时为 null)。 */
   gatewayError?: string | null;
-  /** 网关面地址(如 http://127.0.0.1:3460)。 */
+  /** 网关面展示地址(通配绑定回落 127.0.0.1,如 http://127.0.0.1:3460)。 */
   gatewayEndpoint: string;
+  /** 网关实际绑定地址(如 127.0.0.1 / 0.0.0.0 / 192.168.1.10)。 */
+  gatewayBindHost?: string;
+  /** 其他电脑可用的局域网端点(仅非回环监听时有值)。 */
+  networkEndpoints?: GatewayNetworkEndpoint[];
   /** 网关地址来源；env 表示由启动环境变量固定，界面不可改。 */
   gatewayAddressSource: GatewayAddressSource;
   /** 网关面当前状态。 */
@@ -431,8 +435,10 @@ export type ApplyGatewayAddressRequest = {
 
 export type ApplyGatewayAddressResult = {
   gatewayAddressSource: GatewayAddressSource;
+  gatewayBindHost?: string;
   gatewayEndpoint: string;
   managementEndpoint: string;
+  networkEndpoints?: GatewayNetworkEndpoint[];
   ok: boolean;
   state: GatewayControlState;
 };

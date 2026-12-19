@@ -255,6 +255,14 @@ fn apply_gateway_address_rebinds_and_persists() {
         "回执未报告新网关地址: {response}"
     );
     assert!(
+        response.contains("\"gatewayBindHost\":\"127.0.0.1\""),
+        "回执未报告实际绑定地址: {response}"
+    );
+    assert!(
+        response.contains("\"networkEndpoints\":[]"),
+        "回环地址不应报告局域网端点: {response}"
+    );
+    assert!(
         wait_for_gateway_closed(old_port, Duration::from_secs(15)),
         "旧网关端口仍被占用(port={old_port})"
     );
@@ -391,6 +399,23 @@ fn runtime_control_reports_capabilities() {
     assert!(
         response.contains("\"exitAction\":\"stopService\""),
         "独立进程下 exitAction 应为 stopService: {response}"
+    );
+    // 回环监听:展示端点为本机回环、实际绑定地址回传、无局域网端点。
+    assert!(
+        response.contains("\"gatewayEndpoint\":\"http://127.0.0.1:"),
+        "gatewayEndpoint 应为回环地址: {response}"
+    );
+    assert!(
+        response.contains("\"gatewayBindHost\":\"127.0.0.1\""),
+        "gatewayBindHost 应为 127.0.0.1: {response}"
+    );
+    assert!(
+        response.contains("\"networkEndpoints\":[]"),
+        "回环监听不应有局域网端点: {response}"
+    );
+    assert!(
+        response.contains("\"managementEndpoint\":\"http://127.0.0.1:"),
+        "管理面端点应为本机回环: {response}"
     );
 
     let _ = stop_tx.send(());

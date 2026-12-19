@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Activity, Database, FileText, LoaderCircle, Power
+  Activity, Check, Copy, Database, FileText, LoaderCircle, Power
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +11,10 @@ import { api, hasBridge } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import type { ApplyGatewayAddressRequest, RuntimeControl } from "@/contracts/app";
 import {
-  AppConfig, AppCopy, AppInfo, AppLanguagePreference, Field, formatAppError,  formatSystemOption,
-       languageDisplayName, NumberUnitPreference,
-   ResolvedLanguage, ResolvedTheme, SelectControl,
+  AppConfig, AppCopy, AppInfo, AppLanguagePreference, copyTextToClipboard, Field, FieldLabelHint,
+  formatAppError, formatSystemOption, isLoopbackHost, isWindowsPlatform,
+  languageDisplayName, NumberUnitPreference,
+  ResolvedLanguage, ResolvedTheme, SelectControl,
   SettingsPageId, themeDisplayName,
 } from "../../shared/index";
 import { AboutSettingsPage } from "./settings-about";
@@ -305,6 +306,8 @@ export function ServerSettingsSection({
   const [portDraft, setPortDraft] = useState(String(config.PORT));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [copiedId, setCopiedId] = useState("");
+  const copyResetTimer = useRef<number>();
   const dirty = hostDraft !== config.HOST || portDraft !== String(config.PORT);
 
   useEffect(() => {
@@ -333,16 +336,32 @@ export function ServerSettingsSection({
   const paused = control ? !control.gatewayEnabled : false;
   const applying = control?.gatewayState === "applying";
   const applyDisabled = busy || !control || envLocked || paused || applying || !validHost || !validPort || unchanged;
-  const nonLoopback = Boolean(normalizedHost)
-    && normalizedHost !== "localhost"
-    && normalizedHost !== "127.0.0.1"
-    && normalizedHost !== "::1";
+  const nonLoopback = Boolean(normalizedHost) && !isLoopbackHost(normalizedHost);
+  // 局域网开关反映「已生效」的绑定地址(通配 0.0.0.0 或指定局域网 IP 都算开启)。
+  const boundHost = control?.gatewayBindHost ?? config.HOST;
+  const lanEnabled = !isLoopbackHost(boundHost);
+  const toggleDisabled = busy || !control || envLocked || paused || applying || !validPort;
+  const networkEndpoints = control?.networkEndpoints ?? [];
+  const isWindows = isWindowsPlatform(typeof navigator === "undefined" ? "" : navigator.platform);
+  const firewallPort = validPort ? parsedPort : config.PORT;
+  const firewallCommand = isWindows
+    ? `netsh advfirewall firewall add rule name="WRouter Gateway" dir=in action=allow protocol=TCP localport=${firewallPort} profile=private`
+    : `sudo firewall-cmd --add-port=${firewallPort}/tcp --permanent && sudo firewall-cmd --reload`;
 
-  async function applyAddress() {
-    if (applyDisabled) {
+  async function copyValue(id: string, value: string) {
+    if (!value) {
       return;
     }
-    const request: ApplyGatewayAddressRequest = { host: normalizedHost, port: parsedPort };
+    await copyTextToClipboard(value);
+    setCopiedId(id);
+    if (copyResetTimer.current !== undefined) {
+      window.clearTimeout(copyResetTimer.current);
+    }
+    copyResetTimer.current = window.setTimeout(() => setCopiedId(""), 1300);
+  }
+
+  async function applyAddressTo(nextHost: string, nextPort: number) {
+    const request: ApplyGatewayAddressRequest = { host: nextHost, port: nextPort };
     setBusy(true);
     setError("");
     try {
@@ -362,10 +381,43 @@ export function ServerSettingsSection({
     }
   }
 
+  async function applyAddress() {
+    if (applyDisabled) {
+      return;
+    }
+    await applyAddressTo(normalizedHost, parsedPort);
+  }
+
+  async function toggleLanAccess(enabled: boolean) {
+    if (toggleDisabled) {
+      return;
+    }
+    await applyAddressTo(enabled ? "0.0.0.0" : "127.0.0.1", parsedPort);
+  }
+
   return (
     <section className="grid grid-cols-1 gap-3">
       <h4 className="text-body-lg font-semibold text-foreground">{t("Listen address")}</h4>
       <div className="grid grid-cols-1 gap-3 rounded-md border border-border/70 bg-card/70 p-3">
+        <div className="flex min-w-0 items-center justify-between gap-3 rounded-md border border-border bg-muted/20 px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1">
+              <span className="text-body font-medium text-foreground">{t("Allow LAN access")}</span>
+              <FieldLabelHint>{t("LAN access hint")}</FieldLabelHint>
+            </div>
+            {lanEnabled ? (
+              <div className="mt-0.5 text-caption leading-4 text-muted-foreground">
+                {t("LAN access uses plain HTTP. Enable it only on trusted networks.")}
+              </div>
+            ) : null}
+          </div>
+          <Switch
+            aria-label={t("Allow LAN access")}
+            checked={lanEnabled}
+            disabled={toggleDisabled}
+            onCheckedChange={(checked) => void toggleLanAccess(checked)}
+          />
+        </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <Field label={t("Host")}>
             <Input
@@ -385,7 +437,66 @@ export function ServerSettingsSection({
             />
           </Field>
         </div>
-        {nonLoopback ? (
+        {lanEnabled ? (
+          <div className="grid gap-2 rounded-md border border-border bg-muted/20 p-3">
+            <div className="text-caption font-medium text-muted-foreground">{t("LAN addresses")}</div>
+            {networkEndpoints.length === 0 ? (
+              <div className="text-caption leading-4 text-muted-foreground">
+                {t("No LAN address detected. Check the host network connection.")}
+              </div>
+            ) : (
+              <div className="grid gap-1.5">
+                {networkEndpoints.map((endpoint) => (
+                  <div
+                    className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1.5"
+                    key={endpoint.endpoint}
+                  >
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
+                      title={endpoint.endpoint}
+                    >
+                      {endpoint.endpoint}
+                    </span>
+                    {endpoint.interfaceName ? (
+                      <span className="shrink-0 text-caption text-muted-foreground">{endpoint.interfaceName}</span>
+                    ) : null}
+                    <CopyIconAction
+                      copied={copiedId === `lan:${endpoint.endpoint}`}
+                      copiedLabel={t("Copied")}
+                      label={t("Copy endpoint")}
+                      onClick={() => void copyValue(`lan:${endpoint.endpoint}`, endpoint.endpoint)}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+            <ol className="grid list-decimal gap-1 pl-4 text-caption leading-4 text-muted-foreground">
+              <li>{t("Allow inbound TCP in the host firewall (private network).")}</li>
+              <li>{t("On other computers, set the base URL to the LAN address above and send a routing key.")}</li>
+              <li>
+                {t("Verify connectivity:")}{" "}
+                <span className="break-all font-mono text-foreground">
+                  curl {(networkEndpoints[0]?.endpoint ?? "http://<LAN IP>:<port>") + "/health"}
+                </span>
+              </li>
+            </ol>
+            <div className="flex min-w-0 items-center gap-2">
+              <code
+                className="min-w-0 flex-1 truncate rounded bg-muted/60 px-2 py-1 font-mono text-caption text-foreground"
+                title={firewallCommand}
+              >
+                {firewallCommand}
+              </code>
+              <CopyIconAction
+                copied={copiedId === "firewall"}
+                copiedLabel={t("Copied")}
+                label={t("Copy firewall command")}
+                onClick={() => void copyValue("firewall", firewallCommand)}
+              />
+            </div>
+          </div>
+        ) : null}
+        {nonLoopback && !lanEnabled ? (
           <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-caption text-amber-700 dark:text-amber-300">
             {t("Gateway will listen on a non-loopback address")}
           </div>
@@ -431,6 +542,33 @@ export function ServerSettingsSection({
         </div>
       </div>
     </section>
+  );
+}
+
+/** 行内复制按钮(复制成功后 1.3s 显示对勾)。 */
+function CopyIconAction({
+  copied,
+  copiedLabel,
+  label,
+  onClick
+}: {
+  copied: boolean;
+  copiedLabel: string;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      aria-label={copied ? copiedLabel : label}
+      className="h-6 w-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+      onClick={onClick}
+      size="iconSm"
+      title={copied ? copiedLabel : label}
+      type="button"
+      variant="ghost"
+    >
+      {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+    </Button>
   );
 }
 

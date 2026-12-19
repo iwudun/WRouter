@@ -23,6 +23,7 @@ uuid = { workspace = true }
 reqwest = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
+if-addrs = { workspace = true }
 
 [dev-dependencies]
 tower = { workspace = true }

@@ -93,6 +93,22 @@ export function isWindowsPlatform(platform: string): boolean {
   return platform.toLowerCase().includes("win");
 }
 
+/** 是否回环主机名(仅本机可访问)。 */
+export function isLoopbackHost(host: string): boolean {
+  const normalized = host.trim().replace(/^\[|\]$/g, "").toLowerCase();
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1";
+}
+
+/**
+ * 展示用网关端点:通配绑定(0.0.0.0 / [::])回落到本机回环,
+ * 避免把不可用的 `http://0.0.0.0:3460` 当成客户端地址展示。
+ */
+export function normalizeDisplayEndpoint(endpoint: string): string {
+  return endpoint
+    .replace(/^(https?:\/\/)0\.0\.0\.0(?=[:/]|$)/, "$1127.0.0.1")
+    .replace(/^(https?:\/\/)\[::\](?=[:/]|$)/, "$1127.0.0.1");
+}
+
 export function detectSystemTheme(): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }

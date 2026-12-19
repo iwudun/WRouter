@@ -18,12 +18,14 @@ const fallbackRuntimeControl: RuntimeControl = {
   canExit: true,
   canPause: true,
   exitAction: "stopService",
+  gatewayBindHost: "127.0.0.1",
   gatewayEnabled: true,
   gatewayEndpoint: "http://127.0.0.1:3460",
   gatewayAddressSource: "config",
   gatewayState: "running",
   managedBy: "systemd",
   managementEndpoint: "http://127.0.0.1:3462",
+  networkEndpoints: [],
   restartHint: "systemctl --user start wrouter.service"
 };
 

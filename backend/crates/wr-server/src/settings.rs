@@ -20,7 +20,12 @@ pub const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 pub struct Settings {
     pub app_name: String,
     pub version: String,
+    /// 网关面默认绑定地址(`WROUTER_HOST`,缺省 127.0.0.1)。
     pub host: String,
+    /// 管理面(3462)绑定地址(`WROUTER_WEB_HOST`,缺省 127.0.0.1)。
+    /// 与 `host` 解耦:为开局域网访问设置 `WROUTER_HOST=0.0.0.0` 时
+    /// 管理面仍只监听回环,不会把管理面暴露到所有网卡。
+    pub web_host: String,
     pub gateway_port: u16,
     pub web_port: u16,
     pub proxy_port: u16,
@@ -75,6 +80,7 @@ impl Settings {
             app_name: "WRouter".to_owned(),
             version: super::VERSION.to_owned(),
             host: std::env::var("WROUTER_HOST").unwrap_or_else(|_| "127.0.0.1".to_owned()),
+            web_host: resolve_web_host(std::env::var("WROUTER_WEB_HOST").ok().as_deref()),
             gateway_port: int_env("WROUTER_GATEWAY_PORT", 3460),
             web_port: int_env("WROUTER_WEB_PORT", 3462),
             proxy_port: int_env("WROUTER_PROXY_PORT", 3463),
@@ -132,6 +138,14 @@ fn path_env(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+}
+
+/// 管理面绑定地址:`WROUTER_WEB_HOST` 显式覆盖,缺省/空值回落回环。
+fn resolve_web_host(raw: Option<&str>) -> String {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("127.0.0.1")
+        .to_owned()
 }
 
 /// Python `_int_env`:解析失败静默回退默认值。
@@ -197,7 +211,16 @@ fn resolve_auth_token(data_dir: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::int_env;
+    use super::{int_env, resolve_web_host};
+
+    #[test]
+    fn web_host_defaults_to_loopback_and_honors_override() {
+        assert_eq!(resolve_web_host(None), "127.0.0.1");
+        assert_eq!(resolve_web_host(Some("")), "127.0.0.1");
+        assert_eq!(resolve_web_host(Some("   ")), "127.0.0.1");
+        assert_eq!(resolve_web_host(Some(" 0.0.0.0 ")), "0.0.0.0");
+        assert_eq!(resolve_web_host(Some("192.168.1.10")), "192.168.1.10");
+    }
 
     #[test]
     fn int_env_falls_back_like_python() {

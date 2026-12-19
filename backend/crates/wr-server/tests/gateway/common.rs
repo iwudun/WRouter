@@ -184,6 +184,7 @@ pub(super) fn test_settings() -> wr_server::settings::Settings {
         app_name: "WRouter".to_owned(),
         version: wr_server::VERSION.to_owned(),
         host: "127.0.0.1".to_owned(),
+        web_host: "127.0.0.1".to_owned(),
         gateway_port: 3460,
         web_port: 3462,
         proxy_port: 3463,

@@ -48,7 +48,7 @@ pub async fn ensure_default_routing_key(
             port: gateway_port,
             source: crate::service_control::GatewayAddressSource::Default,
         }
-        .endpoint_url();
+        .display_endpoint_url();
         config.gateway_address_present = true;
         changed = true;
     }

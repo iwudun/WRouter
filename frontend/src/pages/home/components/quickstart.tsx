@@ -9,11 +9,13 @@ import { cn } from "@/lib/utils";
 import {
   apiKeyExpirationStatus,
   copyTextToClipboard,
+  normalizeDisplayEndpoint,
   providerDisplayIcon,
   useAppText,
   type ApiKeyListItem,
   type GatewayProviderConfig,
 } from "../shared/index";
+import type { GatewayNetworkEndpoint } from "@/contracts/app";
 import { ProviderPresetIcon } from "./providers/providers-deep-link";
 import { ProviderModelCardMetadata } from "./providers/provider-model-card-metadata";
 
@@ -24,6 +26,7 @@ type InfoTab = "endpoint" | "keys" | "models";
 export function QuickstartView({
   apiKeys,
   endpoint,
+  networkEndpoints = [],
   onOpenApiKeys,
   onOpenCallLogs,
   onOpenProviders,
@@ -32,8 +35,10 @@ export function QuickstartView({
   running
 }: {
   apiKeys: ApiKeyListItem[];
-  /** 网关回环地址(含协议,如 http://127.0.0.1:3460);未配置时为空串。 */
+  /** 网关展示地址(含协议,如 http://127.0.0.1:3460);未配置时为空串。 */
   endpoint: string;
+  /** 其他电脑可用的局域网端点(回环监听时为空)。 */
+  networkEndpoints?: GatewayNetworkEndpoint[];
   onOpenApiKeys: () => void;
   onOpenCallLogs: () => void;
   onOpenProviders: () => void;
@@ -46,7 +51,7 @@ export function QuickstartView({
   const [selectedProviderName, setSelectedProviderName] = useState("");
   const [copiedId, setCopiedId] = useState("");
   const copyResetTimer = useRef<number>();
-  const baseUrl = endpoint.trim().replace(/\/+$/, "");
+  const baseUrl = normalizeDisplayEndpoint(endpoint.trim()).replace(/\/+$/, "");
 
   const tabs: Array<{ action: string; description: string; icon: typeof Globe; id: InfoTab; onOpen: () => void; step: number; title: string }> = [
     {
@@ -130,6 +135,37 @@ export function QuickstartView({
           />
         </div>
       </div>
+      {networkEndpoints.length > 0 ? (
+        <div className="grid gap-1.5">
+          <span className="text-caption font-medium text-muted-foreground">{t("LAN addresses")}</span>
+          <div className="grid gap-1.5">
+            {networkEndpoints.map((item) => (
+              <div
+                className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-muted/20 px-2.5 py-1.5"
+                key={item.endpoint}
+              >
+                <span
+                  className="min-w-0 flex-1 truncate font-mono text-caption text-foreground"
+                  title={item.endpoint}
+                >
+                  {item.endpoint}
+                </span>
+                {item.interfaceName ? (
+                  <span className="shrink-0 text-caption text-muted-foreground">{item.interfaceName}</span>
+                ) : null}
+                <CopyIconButton
+                  copied={copiedId === `lan:${item.endpoint}`}
+                  label={t("Copy endpoint")}
+                  onClick={() => void copyValue(`lan:${item.endpoint}`, item.endpoint)}
+                />
+              </div>
+            ))}
+          </div>
+          <span className="text-caption leading-4 text-muted-foreground">
+            {t("Other computers use a LAN address above with a routing key.")}
+          </span>
+        </div>
+      ) : null}
       {baseUrl ? (
         <div className="grid gap-1.5">
           <ProtocolRow

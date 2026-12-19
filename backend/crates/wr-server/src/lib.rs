@@ -24,6 +24,7 @@ pub mod admin;
 pub mod first_run;
 pub mod gateway;
 pub mod gateway_dispatch;
+pub mod lan;
 pub mod logging;
 pub mod service_control;
 pub mod settings;
@@ -222,7 +223,7 @@ pub(crate) fn write_ready_file(
     }
     let payload = json!({
         "pid": std::process::id(),
-        "host": settings.host,
+        "host": settings.web_host,
         "port": settings.web_port,
         "gatewayPort": gateway_port,
         "apiVersion": "v1",
@@ -233,7 +234,7 @@ pub(crate) fn write_ready_file(
 }
 
 /// 解析启动时的网关数据面地址：显式环境变量优先，其次持久化配置。
-/// 管理面仍使用 `Settings.host/web_port`，不随网关地址变化。
+/// 管理面仍使用 `Settings.web_host/web_port`，不随网关地址变化。
 fn resolve_gateway_address(
     settings: &settings::Settings,
     config: &wr_infra::config::AppConfig,
@@ -382,12 +383,21 @@ where
     let maintenance =
         gateway::maintenance::LogMaintenanceService::from_settings(store.clone(), &shared);
     let maintenance_task = tokio::spawn(maintenance.run_forever());
-    let mgmt_listener = tokio::net::TcpListener::bind((settings.host.as_str(), settings.web_port))
+    // 管理面绑定独立于 `WROUTER_HOST`(网关默认地址):只认 `web_host`,
+    // 避免为开局域网访问把管理面也绑到所有网卡。
+    if !lan::is_loopback_host(&settings.web_host) {
+        tracing::warn!(
+            target: "wrouter.cli",
+            host = %settings.web_host,
+            "管理面绑定在非回环地址(WROUTER_WEB_HOST)，请确认网络环境可信"
+        );
+    }
+    let mgmt_listener = tokio::net::TcpListener::bind((settings.web_host.as_str(), settings.web_port))
         .await
         .map_err(|error| {
             anyhow::anyhow!(
                 "bind management {}:{} failed: {error}",
-                settings.host,
+                settings.web_host,
                 settings.web_port
             )
         })?;
@@ -403,7 +413,7 @@ where
                     gateway_address.endpoint_url()
                 )
             })?;
-    tracing::info!(target: "wrouter.cli", "WRouter {} 管理面 http://{}:{} 网关面 {}", VERSION, settings.host, settings.web_port, gateway_address.endpoint_url());
+    tracing::info!(target: "wrouter.cli", "WRouter {} 管理面 http://{}:{} 网关面 {}", VERSION, lan::display_host(&settings.web_host), settings.web_port, gateway_address.endpoint_url());
     // 单一停机信号 → 广播给管理面/网关面两个 server(见函数文档)。
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     // 「网关面已收尾」信号 → 管理面据此收尾(**顺序停机**,见 mgmt_stop)。

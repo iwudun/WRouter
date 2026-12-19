@@ -33,6 +33,11 @@ use crate::service_control::ManagedBy;
 /// 浏览器渲染,避免页面先断、提示后到。
 const STOP_DELAY_MS: u64 = 1200;
 
+/// 管理面展示端点:管理面绑定地址独立于网关地址(`web_host`)。
+fn management_endpoint(state: &AdminState) -> String {
+    crate::lan::display_endpoint(&state.settings.web_host, state.settings.web_port)
+}
+
 /// RPC `getRuntimeControl`:后端自报运行时控制能力。
 pub fn svc_runtime_control(state: &AdminState) -> Value {
     let managed: ManagedBy = state.settings.managed_by;
@@ -53,8 +58,11 @@ pub fn svc_runtime_control(state: &AdminState) -> Value {
         "gatewayState": state.control.gateway_state(),
         "gatewayEnabled": state.control.gateway_enabled(),
         "gatewayError": state.control.gateway_error(),
-        "gatewayEndpoint": gateway.endpoint_url(),
-        "managementEndpoint": format!("http://{}:{}", state.settings.host, state.settings.web_port),
+        // 展示用端点:通配绑定回落 127.0.0.1;实际绑定地址见 gatewayBindHost。
+        "gatewayEndpoint": gateway.display_endpoint_url(),
+        "gatewayBindHost": gateway.host,
+        "networkEndpoints": crate::lan::network_endpoints(&gateway.host, gateway.port),
+        "managementEndpoint": management_endpoint(state),
         "gatewayAddressSource": gateway.source.as_str(),
     })
 }
@@ -129,8 +137,10 @@ pub async fn svc_apply_gateway_address(
         return Ok(json!({
             "ok": true,
             "state": state.control.gateway_state(),
-            "gatewayEndpoint": current.endpoint_url(),
-            "managementEndpoint": format!("http://{}:{}", state.settings.host, state.settings.web_port),
+            "gatewayEndpoint": current.display_endpoint_url(),
+            "gatewayBindHost": current.host,
+            "networkEndpoints": crate::lan::network_endpoints(&current.host, current.port),
+            "managementEndpoint": management_endpoint(state),
             "gatewayAddressSource": current.source.as_str(),
         }));
     }
@@ -152,7 +162,8 @@ pub async fn svc_apply_gateway_address(
     next.port = i64::from(port);
     next.gateway.insert("host".to_owned(), json!(host));
     next.gateway.insert("port".to_owned(), json!(next.port));
-    next.router_endpoint = address.endpoint_url();
+    // 展示字段存回环/实际可用地址,绑定地址仍由 host/gateway.host 保存。
+    next.router_endpoint = address.display_endpoint_url();
     next.gateway_address_present = true;
     super::config::persist_and_reload(state, &next, "config").await?;
 
@@ -180,8 +191,10 @@ pub async fn svc_apply_gateway_address(
     Ok(json!({
         "ok": true,
         "state": state.control.gateway_state(),
-        "gatewayEndpoint": address.endpoint_url(),
-        "managementEndpoint": format!("http://{}:{}", state.settings.host, state.settings.web_port),
+        "gatewayEndpoint": address.display_endpoint_url(),
+        "gatewayBindHost": address.host,
+        "networkEndpoints": crate::lan::network_endpoints(&address.host, address.port),
+        "managementEndpoint": management_endpoint(state),
         "gatewayAddressSource": address.source.as_str(),
     }))
 }

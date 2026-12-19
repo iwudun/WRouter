@@ -12,12 +12,14 @@ function control(overrides: Partial<RuntimeControl> = {}): RuntimeControl {
     canExit: true,
     canPause: true,
     exitAction: "stopService",
+    gatewayBindHost: "127.0.0.1",
     gatewayEnabled: true,
     gatewayEndpoint: "http://127.0.0.1:3460",
     gatewayAddressSource: "config",
     gatewayState: "running",
     managedBy: "systemd",
     managementEndpoint: "http://127.0.0.1:3462",
+    networkEndpoints: [],
     restartHint: "systemctl --user start wrouter.service",
     ...overrides
   };
@@ -100,5 +102,59 @@ describe("ServerSettingsSection 监听地址", () => {
     fireEvent.click(screen.getByRole("button", { name: "应用地址" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect((screen.getByLabelText("端口") as HTMLInputElement).value).toBe("3461");
+  });
+
+  it("开启允许局域网访问直接应用 0.0.0.0", async () => {
+    const applyGatewayAddress = vi.fn(async () => ({
+      gatewayAddressSource: "config" as const,
+      gatewayBindHost: "0.0.0.0",
+      gatewayEndpoint: "http://127.0.0.1:3460",
+      managementEndpoint: "http://127.0.0.1:3462",
+      networkEndpoints: [],
+      ok: true,
+      state: "running" as const
+    }));
+    mount({ applyGatewayAddress });
+    const toggle = screen.getByRole("switch", { name: "允许局域网访问" });
+    await waitFor(() => expect((toggle as HTMLInputElement).disabled).toBe(false));
+    expect((toggle as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(applyGatewayAddress).toHaveBeenCalledWith({ host: "0.0.0.0", port: 3460 }));
+  });
+
+  it("局域网开启时展示局域网地址与接入引导，并可关闭回 127.0.0.1", async () => {
+    const applyGatewayAddress = vi.fn(async () => ({
+      gatewayAddressSource: "config" as const,
+      gatewayBindHost: "127.0.0.1",
+      gatewayEndpoint: "http://127.0.0.1:3460",
+      managementEndpoint: "http://127.0.0.1:3462",
+      networkEndpoints: [],
+      ok: true,
+      state: "running" as const
+    }));
+    mount({
+      applyGatewayAddress,
+      getRuntimeControl: vi.fn(async () => control({
+        gatewayBindHost: "0.0.0.0",
+        networkEndpoints: [
+          { address: "192.168.1.10", interfaceName: "以太网", endpoint: "http://192.168.1.10:3460" }
+        ]
+      }))
+    });
+    expect(await screen.findByText("http://192.168.1.10:3460")).toBeTruthy();
+    const toggle = screen.getByRole("switch", { name: "允许局域网访问" });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText("局域网地址")).toBeTruthy();
+    expect(screen.getByText(/curl http:\/\/192\.168\.1\.10:3460\/health/)).toBeTruthy();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(applyGatewayAddress).toHaveBeenCalledWith({ host: "127.0.0.1", port: 3460 }));
+  });
+
+  it("局域网开启但没有可用地址时给出提示", async () => {
+    mount({
+      getRuntimeControl: vi.fn(async () => control({ gatewayBindHost: "0.0.0.0", networkEndpoints: [] }))
+    });
+    expect(await screen.findByText("未检测到可用的局域网地址，请检查主机的网络连接。")).toBeTruthy();
   });
 });

@@ -79,6 +79,9 @@ sha1 = "0.10"
 x509-parser = "0.16"
 time = "0.3"
 
+# ---- 本机网卡枚举(局域网地址展示;跨平台读取接口名与 IPv4) ----
+if-addrs = "0.16"
+
 # ---- 测试专用(tower-util 供 axum oneshot 测试) ----
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
