@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use cpui::{App, AppControl, FileDialog, FileDialogOutcome, Ui, Window};
 use cpui_desktop::SingleInstance;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
+use wr_viewmodel::dto::{AppConfig, AppInfo, GatewayStatus, RuntimeControl};
 
 use crate::backend::{BackendEvent, BackendHandle};
 use crate::client::error::ManagementError;
@@ -92,69 +94,13 @@ pub enum SlotKind {
     RuntimeControl,
 }
 
-/// `getGatewayStatus` 的展示子集。
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct GatewayInfo {
-    pub name: String,
-    pub version: String,
-    pub endpoint: String,
-    pub state: String,
-    pub enabled: bool,
-    pub last_error: Option<String>,
-}
-
-impl GatewayInfo {
-    pub fn from_value(value: &Value) -> Self {
-        let text = |key: &str| {
-            value
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
-        Self {
-            name: text("name"),
-            version: text("version"),
-            endpoint: text("endpoint"),
-            state: text("state"),
-            enabled: value
-                .get("gatewayEnabled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            last_error: value
-                .get("lastError")
-                .and_then(Value::as_str)
-                .filter(|error| !error.is_empty())
-                .map(str::to_owned),
-        }
-    }
-}
-
-/// `getAppInfo` 的展示子集。
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub struct AppInfo {
-    pub name: String,
-    pub version: String,
-    pub data_dir: String,
-    pub config_dir: String,
-}
-
-impl AppInfo {
-    pub fn from_value(value: &Value) -> Self {
-        let text = |key: &str| {
-            value
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
-        };
-        Self {
-            name: text("name"),
-            version: text("version"),
-            data_dir: text("dataDir"),
-            config_dir: text("configDir"),
-        }
-    }
+/// 把一次管理面 RPC 的 `value` 解析为视图模型 DTO（P2 起不再手写
+/// `serde_json::Value` 字段提取；解析失败按可恢复错误记日志）。
+fn parse_dto<T: DeserializeOwned + Default>(method: ApiMethod, value: &Value) -> Result<T, String> {
+    serde_json::from_value::<T>(value.clone()).map_err(|error| {
+        log::recoverable(&format!("解析 {} 回包为 DTO 失败: {error}", method.name()));
+        format!("{} 回包格式异常: {error}", method.name())
+    })
 }
 
 /// 导出流程状态。
@@ -179,8 +125,8 @@ pub struct AppState {
     pub unreachable: bool,
     pub events_seen: u64,
     pub last_event: Option<String>,
-    pub gateway: FetchSlot<GatewayInfo>,
-    pub runtime_control: FetchSlot<Value>,
+    pub gateway: FetchSlot<GatewayStatus>,
+    pub runtime_control: FetchSlot<RuntimeControl>,
     pub app_info: FetchSlot<AppInfo>,
     pub invalidator: DomainInvalidator,
     pub alert: Option<String>,
@@ -500,11 +446,15 @@ impl DesktopApp {
             Update::Sse(notice) => self.state.apply_sse(notice, now),
             Update::Refreshed { method, value } => match method {
                 ApiMethod::GetGatewayStatus => {
-                    self.state.gateway.replace(GatewayInfo::from_value(&value));
-                    log::status_refreshed(method.name());
+                    if let Ok(status) = parse_dto::<GatewayStatus>(method, &value) {
+                        self.state.gateway.replace(status);
+                        log::status_refreshed(method.name());
+                    }
                 }
                 ApiMethod::GetRuntimeControl => {
-                    self.state.runtime_control.replace(value);
+                    if let Ok(control) = parse_dto::<RuntimeControl>(method, &value) {
+                        self.state.runtime_control.replace(control);
+                    }
                 }
                 _ => {}
             },
@@ -524,22 +474,23 @@ impl DesktopApp {
                 match pending {
                     PendingRequest::Slot { kind, generation } => {
                         let applied = match (kind, result) {
-                            (SlotKind::AppInfo, Ok(value)) => self
-                                .state
-                                .app_info
-                                .apply(generation, Ok(AppInfo::from_value(&value))),
+                            (SlotKind::AppInfo, Ok(value)) => {
+                                let parsed = parse_dto::<AppInfo>(method, &value);
+                                self.state.app_info.apply(generation, parsed)
+                            }
                             (SlotKind::AppInfo, Err(error)) => {
                                 self.state.app_info.apply(generation, Err(error.reason()))
                             }
-                            (SlotKind::Gateway, Ok(value)) => self
-                                .state
-                                .gateway
-                                .apply(generation, Ok(GatewayInfo::from_value(&value))),
+                            (SlotKind::Gateway, Ok(value)) => {
+                                let parsed = parse_dto::<GatewayStatus>(method, &value);
+                                self.state.gateway.apply(generation, parsed)
+                            }
                             (SlotKind::Gateway, Err(error)) => {
                                 self.state.gateway.apply(generation, Err(error.reason()))
                             }
                             (SlotKind::RuntimeControl, Ok(value)) => {
-                                self.state.runtime_control.apply(generation, Ok(value))
+                                let parsed = parse_dto::<RuntimeControl>(method, &value);
+                                self.state.runtime_control.apply(generation, parsed)
                             }
                             (SlotKind::RuntimeControl, Err(error)) => self
                                 .state
@@ -581,10 +532,19 @@ impl DesktopApp {
     }
 
     fn reconcile_autostart(&mut self, config: &Value) {
-        let enabled = config
-            .get("launchAtLogin")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        // 类型化读取 `launchAtLogin`（P2：DTO 替代 Value 字段提取）。
+        let enabled = match serde_json::from_value::<AppConfig>(config.clone()) {
+            Ok(parsed) => parsed.launch_at_login,
+            Err(error) => {
+                log::recoverable(&format!(
+                    "解析 getConfig 回包为 DTO 失败（回退原始字段读取）: {error}"
+                ));
+                config
+                    .get("launchAtLogin")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+            }
+        };
         if std::env::var("WROUTER_DESKTOP_SKIP_AUTOSTART_SYNC").as_deref() == Ok("1") {
             return;
         }
@@ -1122,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn gateway_info_parses_rpc_shape() {
+    fn gateway_status_parses_rpc_shape_into_typed_dto() {
         let value = serde_json::json!({
             "ok": true,
             "name": "WRouter",
@@ -1132,12 +1092,75 @@ mod tests {
             "gatewayEnabled": true,
             "lastError": null,
         });
-        let info = GatewayInfo::from_value(&value);
+        let info = parse_dto::<GatewayStatus>(ApiMethod::GetGatewayStatus, &value).unwrap();
         assert_eq!(info.name, "WRouter");
+        assert_eq!(info.version, "0.2.6");
         assert_eq!(info.endpoint, "http://127.0.0.1:3460");
         assert_eq!(info.state, "running");
-        assert!(info.enabled);
+        assert!(info.gateway_enabled);
         assert_eq!(info.last_error, None);
+    }
+
+    #[test]
+    fn app_info_and_runtime_control_parse_into_typed_dto() {
+        let app_info = serde_json::json!({
+            "name": "WRouter",
+            "version": "0.2.6",
+            "platform": "windows-x86_64",
+            "python": "rust (0.2.6)",
+            "ports": {"gateway": 3460, "web": 3462, "proxy": 3463},
+            "dataDir": "C:/data",
+            "configDir": "C:/config",
+            "frontendDir": "C:/frontend"
+        });
+        let parsed = parse_dto::<AppInfo>(ApiMethod::GetAppInfo, &app_info).unwrap();
+        assert_eq!(parsed.data_dir, "C:/data");
+        assert_eq!(parsed.config_dir, "C:/config");
+
+        let control = serde_json::json!({
+            "ok": true,
+            "managedBy": "embedded",
+            "canPause": true,
+            "canExit": false,
+            "exitAction": "exitApp",
+            "restartHint": "",
+            "stopping": false,
+            "gatewayState": "running",
+            "gatewayEnabled": true,
+            "gatewayError": null,
+            "gatewayEndpoint": "http://127.0.0.1:3460",
+            "gatewayBindHost": "127.0.0.1",
+            "networkEndpoints": [],
+            "managementEndpoint": "http://127.0.0.1:3462",
+            "gatewayAddressSource": "default"
+        });
+        let parsed = parse_dto::<RuntimeControl>(ApiMethod::GetRuntimeControl, &control).unwrap();
+        assert_eq!(parsed.managed_by, "embedded");
+        assert!(parsed.can_pause);
+        assert!(!parsed.can_exit);
+    }
+
+    #[test]
+    fn autostart_reconcile_reads_typed_app_config() {
+        let config = serde_json::json!({
+            "version": 2,
+            "preferredProvider": "",
+            "Providers": [],
+            "APIKEYS": [],
+            "policies": {},
+            "reliability": {},
+            "savings": {"prefixPin": {"enabled": false}, "sticky": {"enabled": false, "ttlSecs": 900, "cacheColdSecs": 300}},
+            "modelGroups": [],
+            "cost": {"displayCurrency": "CNY", "usdCnyRate": 7.2},
+            "theme": "system",
+            "launchAtLogin": true,
+            "gateway": {"enabled": true, "host": "127.0.0.1", "port": 3460},
+            "proxy": {},
+            "observability": {},
+            "Router": {"fallback": {}}
+        });
+        let parsed: AppConfig = serde_json::from_value(config).unwrap();
+        assert!(parsed.launch_at_login);
     }
 
     #[test]

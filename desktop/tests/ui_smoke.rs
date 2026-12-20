@@ -5,9 +5,8 @@
 
 use cpui_test::{Harness, Role, Setup};
 
-use wrouter_desktop::app::{
-    AppInfo, AppState, BackendPhase, ConnectionView, DesktopApp, GatewayInfo,
-};
+use wr_viewmodel::dto::{AppInfo, GatewayStatus, RuntimeControl};
+use wrouter_desktop::app::{AppState, BackendPhase, ConnectionView, DesktopApp};
 use wrouter_desktop::ui::i18n::Lang;
 use wrouter_desktop::ui::{fonts, theme};
 
@@ -17,13 +16,13 @@ fn ready_state() -> AppState {
     let generation = state.gateway.begin();
     state.gateway.apply(
         generation,
-        Ok(GatewayInfo {
+        Ok(GatewayStatus {
             name: "WRouter".to_owned(),
             version: "0.2.6".to_owned(),
             endpoint: "http://127.0.0.1:3460".to_owned(),
             state: "running".to_owned(),
-            enabled: true,
-            last_error: None,
+            gateway_enabled: true,
+            ..Default::default()
         }),
     );
     let generation = state.app_info.begin();
@@ -34,12 +33,13 @@ fn ready_state() -> AppState {
             version: "0.2.6".to_owned(),
             data_dir: "C:/data".to_owned(),
             config_dir: "C:/data/config".to_owned(),
+            ..Default::default()
         }),
     );
     let generation = state.runtime_control.begin();
     state
         .runtime_control
-        .apply(generation, Ok(serde_json::json!({})));
+        .apply(generation, Ok(RuntimeControl::default()));
     state
 }
 

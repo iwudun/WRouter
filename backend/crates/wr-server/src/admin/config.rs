@@ -72,16 +72,28 @@ fn is_known(m: &str) -> bool {
     )
 }
 
-fn not_impl_resp(method: &str, message: &str) -> Response {
+/// 统一 RPC 失败信封（P2 / L10）：`{"detail":{"ok":false,"error":{"code",
+/// "message","method"}}}`，**HTTP 状态不变**（普通 handler 失败 500、
+/// `applyGatewayAddress` 400、未实现 501）。此前除 applyGatewayAddress 外
+/// 一律是纯文本 `Internal Server Error`，保存被校验拒绝时用户看不到原因。
+///
+/// 客户端（前端 `lib/rpc-error.ts` 与桌面壳 `client::error::parse_envelope`）
+/// 都从 `detail.error.message` 提取可读原因。
+pub fn rpc_error_response(status: StatusCode, method: &str, code: &str, message: &str) -> Response {
     let detail = serde_json::json!({
         "ok": false,
-        "error": {"code": "NOT_IMPLEMENTED", "message": message, "method": method},
+        "error": {"code": code, "message": message, "method": method},
     });
-    (
+    (status, Json(serde_json::json!({"detail": detail}))).into_response()
+}
+
+fn not_impl_resp(method: &str, message: &str) -> Response {
+    rpc_error_response(
         StatusCode::NOT_IMPLEMENTED,
-        Json(serde_json::json!({"detail": detail})),
+        method,
+        "NOT_IMPLEMENTED",
+        message,
     )
-        .into_response()
 }
 
 /// FastAPI 未捕获异常的默认 500 形态(纯文本)。
@@ -115,27 +127,23 @@ pub async fn rpc_dispatch(State(state): State<AdminState>, Json(body): Json<Valu
 
     match dispatch(&state, &method, &args).await {
         Ok(value) => Json(serde_json::json!({"ok": true, "value": value})).into_response(),
-        // Python:handler 内未捕获异常 → FastAPI 500 纯文本。
+        // P2 / L10：handler 失败统一返回 JSON 信封并带上 handler 的 message
+        // （HTTP 状态不变：applyGatewayAddress 400，其余 500）。
         Err(message) => {
             tracing::error!(target: "wrouter.rpc", %method, %message, "rpc_handler_failed");
-            if method == "applyGatewayAddress" {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({"detail": {
-                        "ok": false,
-                        "error": {"code": "BAD_REQUEST", "message": message, "method": method},
-                    }})),
-                )
-                    .into_response();
-            }
-            plain_500()
+            let (status, code) = if method == "applyGatewayAddress" {
+                (StatusCode::BAD_REQUEST, "BAD_REQUEST")
+            } else {
+                (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR")
+            };
+            rpc_error_response(status, &method, code, &message)
         }
     }
 }
 
 async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Value, String> {
     match method {
-        "getConfig" => Ok(get_config(state).await),
+        "getConfig" => get_config(state).await,
         "saveConfig" => save_config(state, args).await,
         "saveApiKeys" => save_api_keys(state, args).await,
         "getGatewayStatus" => Ok(status::svc_gateway_status(state).await),
@@ -301,17 +309,18 @@ pub async fn hydrate_account_secrets(state: &AdminState, config: &mut AppConfig)
 /// `load_with_secrets` 等价(镜像 config_service.py:38-66):
 /// provider 级密钥由 `load_app_config` 注水;account 级在此补注水;
 /// 最终 `to_dict(true)` 输出明文形态。
-pub async fn get_config(state: &AdminState) -> Value {
+///
+/// P2 / S3：配置加载失败返回错误，不再回落到默认配置 —— 现版加载失败时
+/// 界面仍可编辑，一改就把整份默认配置写回后端，覆盖用户配置。文件不存在
+/// 或 `app_config` 行缺失仍是合法空配置（`load_payload` 返回空对象）。
+pub async fn get_config(state: &AdminState) -> Result<Value, String> {
     let source = SqliteConfigSource::new(&state.deps.settings.data_dir);
-    let mut config = match source.load_app_config() {
-        Ok(config) => config,
-        Err(e) => {
-            tracing::warn!(target: "wrouter.admin", %e, "get_config_load_failed");
-            AppConfig::default()
-        }
-    };
+    let mut config = source.load_app_config().map_err(|e| {
+        tracing::warn!(target: "wrouter.admin", %e, "get_config_load_failed");
+        format!("读取配置失败: {e}")
+    })?;
     hydrate_account_secrets(state, &mut config).await;
-    config.to_dict(true)
+    Ok(config.to_dict(true))
 }
 
 /// 保存路径共用:AppConfig → 明文 payload(三态在 store 侧判定)→ save
@@ -357,7 +366,7 @@ async fn save_config(state: &AdminState, args: &[Value]) -> Result<Value, String
         .map_err(|e| format!("saveConfig invalid payload: {e}"))?;
     validate_persist_config(state, &config, args.first().unwrap_or(&Value::Null))?;
     persist_and_reload(state, &config, "config").await?;
-    Ok(get_config(state).await)
+    get_config(state).await
 }
 
 /// 写路径共用的保存期校验(方案 20260906_01 §4.8)。
@@ -535,7 +544,7 @@ async fn save_api_keys(state: &AdminState, args: &[Value]) -> Result<Value, Stri
     // apiKeyIds 绑定不复存在);removed 集合保留给后续清理用途前先弃用。
     let _ = removed;
     persist_and_reload(state, &config, "api-keys").await?;
-    Ok(get_config(state).await)
+    get_config(state).await
 }
 
 /// 导出信封(`config_service.export`:注意用**未注水**的 load,to_dict(false))。
@@ -557,8 +566,11 @@ pub fn export_value(state: &AdminState) -> Value {
 // REST 门面(config)
 // ---------------------------------------------------------------------------
 
-pub async fn rest_get_config(State(state): State<AdminState>) -> Json<Value> {
-    Json(get_config(&state).await)
+pub async fn rest_get_config(State(state): State<AdminState>) -> Response {
+    match get_config(&state).await {
+        Ok(value) => Json(value).into_response(),
+        Err(_) => plain_500(),
+    }
 }
 
 pub async fn rest_put_config(State(state): State<AdminState>, Json(body): Json<Value>) -> Response {
@@ -569,7 +581,10 @@ pub async fn rest_put_config(State(state): State<AdminState>, Json(body): Json<V
                 return plain_500();
             }
             match persist_and_reload(&state, &config, "config").await {
-                Ok(()) => Json(get_config(&state).await).into_response(),
+                Ok(()) => match get_config(&state).await {
+                    Ok(value) => Json(value).into_response(),
+                    Err(_) => plain_500(),
+                },
                 Err(_) => plain_500(),
             }
         }

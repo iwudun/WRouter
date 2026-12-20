@@ -1,10 +1,13 @@
 //! 管理面客户端的错误模型（方案 §5.1）：超时、传输失败、HTTP 失败、
 //! 信封解析失败、业务拒绝原因。
 //!
-//! 现状后端失败响应的三种形状（P2 会统一为 JSON 信封并带上 handler 的 message）：
-//! - `applyGatewayAddress` 失败：HTTP 400 + `{"detail":{"ok":false,"error":{"code","message","method"}}}`；
-//! - 其余 handler 失败：HTTP 500 纯文本 `Internal Server Error`（L10）；
+//! P2 起后端失败响应统一为 JSON 信封并带上 handler 的 message（L10），
+//! HTTP 状态不变：
+//! - 普通 handler 失败：HTTP 500 + `{"detail":{"ok":false,"error":{"code":"INTERNAL_ERROR","message","method"}}}`；
+//! - `applyGatewayAddress` 失败：HTTP 400 + 同样形状（`code":"BAD_REQUEST"`）；
+//! - 未实现方法：HTTP 501 + 同样形状（`code":"NOT_IMPLEMENTED"`）；
 //! - 正常回包：HTTP 200 + `{"ok":true,"value":...}`。
+//! 解析仍兼容旧形状（顶层 `error.message`、`detail` 字符串、纯文本 500）。
 
 use serde_json::Value;
 
@@ -232,6 +235,21 @@ mod tests {
     fn invalid_json_on_200_is_envelope_error() {
         let error = parse_envelope(method(), 200, "<html>oops</html>").unwrap_err();
         assert!(matches!(error, ManagementError::Envelope { .. }));
+    }
+
+    #[test]
+    fn internal_error_500_envelope_keeps_handler_reason() {
+        let body = r#"{"detail":{"ok":false,"error":{"code":"INTERNAL_ERROR","message":"读取配置失败: app_config payload is not valid JSON","method":"getConfig"}}}"#;
+        let error = parse_envelope(ApiMethod::GetConfig, 500, body).unwrap_err();
+        assert_eq!(
+            error,
+            ManagementError::Http {
+                method: ApiMethod::GetConfig,
+                status: 500,
+                message: "读取配置失败: app_config payload is not valid JSON".to_owned(),
+            }
+        );
+        assert!(error.reason().contains("读取配置失败"));
     }
 
     #[test]

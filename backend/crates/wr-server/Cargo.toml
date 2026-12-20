@@ -29,5 +29,6 @@ if-addrs = { workspace = true }
 tower = { workspace = true }
 http-body-util = { workspace = true }
 wr-test-utils = { workspace = true }
+wr-viewmodel = { workspace = true }
 wiremock = { workspace = true }
 rusqlite = { workspace = true }

@@ -4401,6 +4401,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wr-viewmodel"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
+ "uuid",
+ "wr-domain",
+]
+
+[[package]]
 name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4421,6 +4434,7 @@ dependencies = [
  "tracing",
  "windows",
  "wr-server",
+ "wr-viewmodel",
 ]
 
 [[package]]

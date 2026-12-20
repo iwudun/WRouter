@@ -817,3 +817,102 @@ async fn get_api_key_quota_usage_reports_per_key_windows() {
     assert!(value["key-plain"].get("lifetime").is_none());
     assert!(value["key-plain"].get("windowMs").is_none());
 }
+
+// ---------------------------------------------------------------------------
+// P2 管理面修正：RPC 错误信封（L10）与 getConfig 加载失败（S3）
+// ---------------------------------------------------------------------------
+
+/// L10：handler 失败统一返回 JSON 信封并带上 handler 的 message，HTTP 状态
+/// 不变（普通 handler 500、applyGatewayAddress 400）；不再是纯文本 500。
+#[tokio::test]
+async fn rpc_handler_failure_returns_json_envelope_with_reason() {
+    let (app, _store, _deps) = build_app("rpc-error-envelope").await;
+    // saveConfig 校验拒绝（汇率超界）→ 500 JSON 信封带原因。
+    let (status, body) = send_json(
+        app.clone(),
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body(
+            "saveConfig",
+            json!([{"cost": {"displayCurrency": "CNY", "usdCnyRate": 500}}]),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "HTTP 状态不变");
+    assert_eq!(body["detail"]["ok"], Value::Bool(false));
+    assert_eq!(body["detail"]["error"]["code"], "INTERNAL_ERROR");
+    assert_eq!(body["detail"]["error"]["method"], "saveConfig");
+    let message = body["detail"]["error"]["message"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        message.contains("usdCnyRate"),
+        "信封应带 handler 的校验原因: {message}"
+    );
+    assert!(body.get("ok").is_none(), "失败不得带 ok=true 顶层回包");
+
+    // applyGatewayAddress 失败 → 仍是 400，但信封统一带方法名与原因。
+    let (status, body) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body(
+            "applyGatewayAddress",
+            json!([{"host": "", "port": 0}]),
+        )),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["detail"]["ok"], Value::Bool(false));
+    assert_eq!(body["detail"]["error"]["code"], "BAD_REQUEST");
+    assert_eq!(body["detail"]["error"]["method"], "applyGatewayAddress");
+    assert!(
+        body["detail"]["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("host")),
+        "400 信封应带原因: {body}"
+    );
+}
+
+/// S3：`getConfig` 加载失败返回错误（JSON 信封），不再回落到默认配置。
+#[tokio::test]
+async fn rpc_get_config_returns_error_when_payload_corrupt() {
+    let (app, store, _deps) = build_app("rpc-getcfg-corrupt").await;
+    // 写坏 config.sqlite 的 app_config payload（Providers 类型非法 → 解析失败）。
+    store
+        .engine()
+        .write(move |connection| {
+            connection
+                .execute(
+                    "UPDATE app_config SET payload = ?1 WHERE id = 1",
+                    rusqlite::params![r#"{"Providers":"not-an-array"}"#],
+                )
+                .map_err(|e| wr_app::ports::PortError::storage(e.to_string()))?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let (status, body) = send_json(
+        app,
+        "POST",
+        "/api/wr/rpc",
+        Some("test-admin-token"),
+        Some(rpc_body("getConfig", json!([]))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(body["detail"]["ok"], Value::Bool(false));
+    assert_eq!(body["detail"]["error"]["code"], "INTERNAL_ERROR");
+    assert_eq!(body["detail"]["error"]["method"], "getConfig");
+    let message = body["detail"]["error"]["message"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(!message.is_empty(), "加载失败必须带上原因");
+    assert!(
+        body.get("value").is_none(),
+        "不得回落默认配置（否则界面一改就会覆盖用户配置）"
+    );
+}

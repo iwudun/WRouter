@@ -49,6 +49,8 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
 # 同进程托管后端（与旧壳 backend.rs 同一套 run_serve_with_shutdown）。
 wr-server = { path = "../backend/crates/wr-server" }
+# 视图模型纯逻辑 crate（P2 起：管理面 DTO、展示归一、日志解析、格式化）。
+wr-viewmodel = { path = "../backend/crates/wr-viewmodel" }
 # 壳运行日志并入后端同目录的 tracing 管道（§3.1）。
 tracing = "0.1"
 
