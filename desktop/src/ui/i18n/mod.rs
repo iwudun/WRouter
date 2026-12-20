@@ -25,6 +25,20 @@ impl Lang {
             Lang::En => en::text(key),
         }
     }
+
+    /// 系统区域标签 → 界面语言（`zh*` 用中文，其余英文，D7 首次启动回落）。
+    pub fn from_locale(tag: &str) -> Self {
+        if tag.trim().to_ascii_lowercase().starts_with("zh") {
+            Lang::Zh
+        } else {
+            Lang::En
+        }
+    }
+
+    /// 是否中文（数字单位等口径判断用）。
+    pub const fn is_zh(self) -> bool {
+        matches!(self, Lang::Zh)
+    }
 }
 
 /// 便捷取文案。

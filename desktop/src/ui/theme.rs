@@ -141,3 +141,28 @@ pub fn reduce_motion(theme: &mut Theme) {
     effects.feedback = false;
     theme.motion_effects = effects;
 }
+
+/// 当前主题是否暗色（按背景亮度判断；CPUI 只在亮/暗两套间切换）。
+pub fn is_dark(theme: &Theme) -> bool {
+    theme.background.r + theme.background.g + theme.background.b < 1.5
+}
+
+/// 卡片 `shadow-card` 的影子颜色（亮暗两套，取自 P0 token 映射）。
+pub fn card_shadow_color(theme: &Theme) -> Color {
+    if is_dark(theme) {
+        Color::hex(0x000000).alpha(0.22)
+    } else {
+        Color::hex(0x0f172a).alpha(0.10)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_and_dark_are_classified_by_background_luminance() {
+        assert!(!is_dark(&theme(false).0));
+        assert!(is_dark(&theme(true).0));
+    }
+}

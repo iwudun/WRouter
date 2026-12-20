@@ -1,11 +1,12 @@
-//! WRouter 桌面壳（方案 20261219_02 P1）：CPUI 原生界面 + 同进程后端。
+//! WRouter 桌面壳（方案 20261219_02）：CPUI 原生界面 + 同进程后端。
 //!
-//! 模块划分见方案 §3.4（P1 只落 `app` / `backend` / `client` / `runtime` /
-//! `platform` / `log` / `ui`；`features`、`widgets` 从 P3 起按域加入）。
+//! 模块划分见方案 §3.4：`features/` 按域聚合（P3 起 `config` / `shell` / `quickstart`），
+//! `ui/` 放主题、通用控件与 i18n，`backend` / `client` / `runtime` / `platform` 为支撑层。
 
 pub mod app;
 pub mod backend;
 pub mod client;
+pub mod features;
 pub mod log;
 pub mod platform;
 pub mod runtime;
@@ -68,18 +69,21 @@ pub fn run(instance: Option<SingleInstance>) -> i32 {
     // 5. 主题与字体（D5/D6：Inter + MiSans 编译期内嵌；System 跟随系统亮暗）。
     let (light, _) = ui::theme::theme(false);
     let (dark, _) = ui::theme::theme(true);
+    // D8：自绘标题栏 —— 不要系统标题栏，拖拽与三键由壳绘制（P3 自绘标题栏）。
     let mut options = Options::new("WRouter")
         .size(app::WINDOW_WIDTH, app::WINDOW_HEIGHT)
         .min_size(app::WINDOW_MIN_WIDTH, app::WINDOW_MIN_HEIGHT)
         .app_id(platform::single_instance::APP_ID)
         .fonts(ui::fonts::font_set())
         .themes(light, dark)
-        .appearance(Appearance::System);
+        .appearance(Appearance::System)
+        .decorations(false);
     if let Ok(icon) = Bitmap::from_png(ICON_PNG) {
         options = options.icon(icon);
     }
 
-    let mut app = DesktopApp::new(Runtime {
+    // 配置加载（含开机自启对账）在 `DesktopApp::new` 内发起。
+    let app = DesktopApp::new(Runtime {
         post,
         rx,
         client,
@@ -90,8 +94,6 @@ pub fn run(instance: Option<SingleInstance>) -> i32 {
         log_dir,
         data_dir: settings.data_dir.clone(),
     });
-    // 启动对账：读一次 getConfig → 按 launchAtLogin 同步 OS 登录项。
-    app.start_startup_config_sync();
 
     match cpui::run(options, app) {
         Ok(()) => 0,

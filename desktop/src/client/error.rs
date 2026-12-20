@@ -7,6 +7,7 @@
 //! - `applyGatewayAddress` 失败：HTTP 400 + 同样形状（`code":"BAD_REQUEST"`）；
 //! - 未实现方法：HTTP 501 + 同样形状（`code":"NOT_IMPLEMENTED"`）；
 //! - 正常回包：HTTP 200 + `{"ok":true,"value":...}`。
+//!
 //! 解析仍兼容旧形状（顶层 `error.message`、`detail` 字符串、纯文本 500）。
 
 use serde_json::Value;

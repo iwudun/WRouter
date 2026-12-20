@@ -7,8 +7,10 @@ pub const COMPACT_BREAKPOINT: f32 = 720.0;
 /// 统计面板高度（`USAGE_PANEL_HEIGHT_PX = 284`）。
 pub const USAGE_PANEL_HEIGHT: f32 = 284.0;
 
-/// 自绘标题栏高度（P0 预研取值）。
-pub const TITLE_BAR_HEIGHT: f32 = 36.0;
+/// 自绘标题栏高度（对齐现版 `h-7` = 28px，与窗口控制键同高）。
+pub const TITLE_BAR_HEIGHT: f32 = 28.0;
+/// 侧边栏宽度（对齐现版 248px）。
+pub const SIDEBAR_WIDTH: f32 = 248.0;
 
 /// 字号（逻辑像素）/ 行高常量表。
 pub mod text {

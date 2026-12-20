@@ -1,0 +1,73 @@
+//! 壳的界面状态（立即模式：输入处理在 `ui` 里就地更新，异步结果仍只经
+//! `AppState::apply` 落地）。
+
+use crate::features::quickstart::QuickstartUiState;
+use crate::features::shell::route::{Route, SettingsPage};
+use crate::ui::ClipboardFn;
+
+/// 壳与重启引导用的全部界面本地状态。
+pub struct UiState {
+    pub route: Route,
+    /// 「返回应用」回到最近一次的非设置视图。
+    pub last_home_route: Route,
+    /// 再次进入设置时保留上次停留的子页。
+    pub last_settings_page: SettingsPage,
+    pub quickstart: QuickstartUiState,
+    /// 剪贴板写入（生产=系统剪贴板写入+校验；测试可注入记录/失败替身）。
+    pub clipboard: ClipboardFn,
+    /// 后端异常退出提示弹窗已打开（单模态，避免重复 `open_dialog`）。
+    pub alert_opened: bool,
+    /// 快捷键 Ctrl/Cmd+F 的设置标记（P3 快速开始没有搜索框，留给后续视图消费）。
+    pub focus_search_requested: bool,
+    /// F5 / Ctrl+R「刷新当前视图」计数（可观测、可测）。
+    pub refresh_requests: u64,
+}
+
+impl UiState {
+    pub fn new(clipboard: ClipboardFn) -> Self {
+        Self {
+            route: Route::Quickstart,
+            last_home_route: Route::Quickstart,
+            last_settings_page: SettingsPage::Gateway,
+            quickstart: QuickstartUiState::default(),
+            clipboard,
+            alert_opened: false,
+            focus_search_requested: false,
+            refresh_requests: 0,
+        }
+    }
+
+    /// 测试夹具：默认剪贴板写入恒成功（不触碰系统剪贴板）。
+    pub fn for_harness() -> Self {
+        Self::new(Box::new(|_| true))
+    }
+
+    /// 注入剪贴板写入实现（测试）。
+    pub fn set_clipboard(&mut self, clipboard: impl FnMut(&str) -> bool + 'static) {
+        self.clipboard = Box::new(clipboard);
+    }
+
+    /// 导航到指定视图；进入非设置视图时记住它作为「返回应用」目标。
+    pub fn navigate(&mut self, route: Route) {
+        if !route.is_settings() {
+            self.last_home_route = route.clone();
+        }
+        self.route = route;
+    }
+
+    /// 打开设置并停在指定子页。
+    pub fn open_settings(&mut self, page: SettingsPage) {
+        self.last_settings_page = page;
+        self.route = Route::Settings(page);
+    }
+
+    /// 设置模式顶部的「返回应用」。
+    pub fn exit_settings(&mut self) {
+        self.route = self.last_home_route.clone();
+    }
+
+    /// 取走一次「聚焦搜索框」请求。
+    pub fn take_focus_search_request(&mut self) -> bool {
+        std::mem::take(&mut self.focus_search_requested)
+    }
+}

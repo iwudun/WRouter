@@ -1,0 +1,9 @@
+//! 基础视控件封装（方案 §7.1）：只用 CPUI 内建加主题 token，不另造样式体系。
+//!
+//! - [`surface`]：Card / 浅色描边行 / 虚线空态框等容器样式；
+//! - [`field`]：字段标签旁的问号提示（`hover_card`）；
+//! - [`gallery`]：全部基础控件的预览页（截图基线与人工对照用）。
+
+pub mod field;
+pub mod gallery;
+pub mod surface;

@@ -5,6 +5,7 @@
 //   1. 解析 frontend/src/pages/home/shared/i18n/copy.{zh,en}.ts 的双语词表；
 //   2. 扫描 frontend/src 下 TS/TSX 里**被引用**的源键（字面量许可 + t("…") 实参），
 //      只收在用的词条（未引用的 800 余条历史残留直接剔除）；
+//      桌面壳新增文案放 desktop/src/ui/i18n/extra.json（显式 ID + 中英），一并生成；
 //   3. 生成 desktop/src/ui/i18n/{keys,zh,en}.rs：
 //        - keys.rs：稳定 ID 的 `TextKey` 枚举 + ALL；
 //        - zh.rs / en.rs：`match` 穷尽匹配（缺任何一种语言即编译失败）；
@@ -23,6 +24,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const i18nDir = path.join(projectRoot, "frontend/src/pages/home/shared/i18n");
 const srcDir = path.join(projectRoot, "frontend/src");
 const outDir = path.join(projectRoot, "desktop/src/ui/i18n");
+const extraFile = path.join(outDir, "extra.json");
 const checkOnly = process.argv.includes("--check");
 
 const log = (message) => console.error(`[gen-i18n] ${message}`);
@@ -232,6 +234,32 @@ function ensureUnique(entry, base) {
 }
 
 for (const entry of entries) assignId(entry);
+// 桌面壳新增、前端词表没有的文案（窗口控制键、壳级提示等）：显式 ID，
+// 在自动 ID 分配完之后并入，既不改动既有 ID，冲突时直接报错（不静默改名）。
+const extras = fs.existsSync(extraFile) ? JSON.parse(fs.readFileSync(extraFile, "utf8")) : [];
+for (const extra of extras) {
+  if (
+    !extra ||
+    typeof extra.id !== "string" ||
+    !/^[A-Za-z][A-Za-z0-9]*$/.test(extra.id) ||
+    typeof extra.zh !== "string" ||
+    typeof extra.en !== "string"
+  ) {
+    fail(`extra.json 词条结构非法: ${JSON.stringify(extra)}`);
+  }
+  if (usedIds.has(extra.id)) {
+    fail(`extra.json 的 ID 与既有词条冲突：${extra.id}`);
+  }
+  const entry = {
+    kind: "extra",
+    id: extra.id,
+    zh: extra.zh,
+    en: extra.en,
+    aliases: [`extra.json#${extra.id}`]
+  };
+  usedIds.set(entry.id, entry);
+  entries.push(entry);
+}
 if (entries.some((entry) => !entry.id)) fail("存在未分配 ID 的词条");
 
 // ---------------------------------------------------------------------------

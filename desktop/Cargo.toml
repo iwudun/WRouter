@@ -58,6 +58,10 @@ tracing = "0.1"
 # 与 CPUI 的 windows 版本对齐（Cargo.lock 里已是 0.62），只取注册表 / 外链 / 消息框。
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
     "Win32_System_Registry",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",

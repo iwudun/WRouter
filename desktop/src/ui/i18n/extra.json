@@ -1,0 +1,16 @@
+[
+  { "id": "Minimize", "zh": "最小化", "en": "Minimize" },
+  { "id": "Maximize", "zh": "最大化", "en": "Maximize" },
+  { "id": "Restore", "zh": "还原", "en": "Restore" },
+  { "id": "CopyFailed", "zh": "复制失败", "en": "Copy failed" },
+  { "id": "ConfigLoadFailed", "zh": "配置加载失败", "en": "Failed to load configuration" },
+  { "id": "BackendNotResponding", "zh": "后端失去响应", "en": "Backend not responding" },
+  {
+    "id": "BackendUnreachableHint",
+    "zh": "SSE 连续 3 秒未收到实时事件；后端可能已失去响应。",
+    "en": "No events received for 3 seconds; the backend may not be responding."
+  },
+  { "id": "BackendExited", "zh": "后端已退出", "en": "Backend exited" },
+  { "id": "PlaceholderViewPending", "zh": "该视图将在后续阶段接入。", "en": "This view will be added in a later phase." },
+  { "id": "LogDirectory", "zh": "日志目录", "en": "Log directory" }
+]
