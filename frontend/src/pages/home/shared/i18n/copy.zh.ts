@@ -1550,5 +1550,15 @@ export const copyZh: AppCopy = {
     // 计数后的量词:与数字分两段拼接(「2 个模型」);英文由 copy.en 覆盖回裸名词。
     "model (count)": "个模型",
     "models (count)": "个模型",
+    // 20261220 U6:补齐 9 条英文源键缺失的中文译文。
+    "Cache read": "缓存读取",
+    "Click to view day summary": "点击查看当日明细",
+    "Detecting": "检测中",
+    "Disable": "禁用",
+    "Download": "下载",
+    "Enter a name.": "请输入名称。",
+    "Exponential backoff": "指数退避",
+    "Honored upstream Retry-After": "遵循上游 Retry-After 的等待",
+    "No response": "无响应",
   }
 };

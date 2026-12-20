@@ -62,6 +62,19 @@ fn cjk_weight_ladder_in_each_font_mode() {
     let dir = std::env::var_os("WROUTER_POC_FONTS")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
+    // P0 环境的字体在 WROUTER_POC_FONTS（或临时目录）；缺文件时跳过（与快照一致），
+    // 不让 `cargo test` 在没有 P0 字体目录的机器/CI 上失败。
+    if ![
+        "InterVariable.ttf",
+        "MiSans-Regular.ttf",
+        "MiSans-Semibold.ttf",
+    ]
+    .iter()
+    .all(|name| dir.join(name).is_file())
+    {
+        eprintln!("[fonts] 跳过：{} 下没有 P0 字体文件", dir.display());
+        return;
+    }
     // 同族更粗的档位是按「同目录、文件名同前缀、同字族」在磁盘上找的，不看它在不在字体集里：
     // 目录里放不放 Semibold 才是关键。各建一个目录对比。
     let root = std::env::temp_dir().join("wrouter-poc-font-dirs");

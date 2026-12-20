@@ -1,17 +1,17 @@
-# WRouter 桌面壳的独立 Cargo workspace（方案 20261219_02 D2）。
+# WRouter 桌面壳的独立 Cargo workspace（方案 20261219_02 D2 / §3.4 / §5）。
 #
 # 刻意不并入 backend/ workspace：
 #   1) backend 的 wr-domain 纯度守护与「离线可解」约束不受桌面壳依赖影响；
 #   2) CPUI 依赖树不污染 backend/Cargo.lock；
 #   3) 桌面壳可以独立 cargo build / test，不牵动后端门禁。
 #
-# 同目录下的 src-tauri/ 是旧 Tauri 壳，自带 [workspace]，不属于本 workspace
-# （P1 删除）。P0 只有预研示例 poc，正式壳 crate 在 P1 加入。
+# 根包 wrouter-desktop 是正式壳（P1 起替换旧 Tauri 壳）；poc 是 P0 预研示例，保留作验证记录。
 [workspace]
 resolver = "3"
 members = ["poc"]
 
 [workspace.package]
+version = "0.0.0"
 edition = "2024"
 publish = false
 
@@ -21,3 +21,48 @@ publish = false
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+[package]
+name = "wrouter-desktop"
+description = "WRouter 桌面壳：CPUI 原生界面 + 同进程后端"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "wrouter_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wrouter-desktop"
+path = "src/main.rs"
+
+[dependencies]
+# patch 允许改视觉：精确锁定，Cargo.lock 里不留浮动空间（P0 结论：锁 0.4.1）。
+cpui = { version = "=0.4.1", features = ["png"] }
+cpui-desktop = "=0.4.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 只连本机回环的管理面，不带 TLS 栈；同步接口跑在独立线程（D3）。
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
+# 同进程托管后端（与旧壳 backend.rs 同一套 run_serve_with_shutdown）。
+wr-server = { path = "../backend/crates/wr-server" }
+# 壳运行日志并入后端同目录的 tracing 管道（§3.1）。
+tracing = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+# 与 CPUI 的 windows 版本对齐（Cargo.lock 里已是 0.62），只取注册表 / 外链 / 消息框。
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+cpui-test = "=0.4.1"
