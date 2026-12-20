@@ -1,0 +1,270 @@
+//! P3 快速开始页的 cpui-test 用例：移植现版 `quickstart.test.tsx` 的 7 项，
+//! 补 U1 复制失败回归与空态跳转。
+
+mod support;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use cpui_test::{Harness, Role};
+use wr_viewmodel::dto::GatewayNetworkEndpoint;
+
+use support::{
+    app_with_failing_copy, app_with_recorder, harness, has_label, ready_state, set_gateway,
+};
+use wrouter_desktop::app::{AppState, DesktopApp};
+use wrouter_desktop::features::shell::{Route, SettingsPage};
+use wrouter_desktop::ui::i18n::Lang;
+
+fn zh_harness() -> (Harness<DesktopApp>, Arc<Mutex<Vec<String>>>) {
+    let (app, records) = app_with_recorder(ready_state(Lang::Zh));
+    (harness(app), records)
+}
+
+fn copied_values(records: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+    records
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+#[test]
+fn step_cards_navigate_to_address_keys_and_models() {
+    let mut h = harness(app_with_recorder(ready_state(Lang::Zh)).0);
+    h.click(Role::Button, "管理地址");
+    assert_eq!(
+        h.app.route(),
+        &Route::Settings(SettingsPage::Gateway),
+        "管理地址跳到设置网关页"
+    );
+
+    let mut h = harness(app_with_recorder(ready_state(Lang::Zh)).0);
+    h.click(Role::Button, "管理密钥");
+    assert_eq!(h.app.route(), &Route::ApiKeys, "管理密钥跳到路由密钥页");
+
+    let mut h = harness(app_with_recorder(ready_state(Lang::Zh)).0);
+    h.click(Role::Button, "管理模型");
+    assert_eq!(h.app.route(), &Route::Providers, "管理模型跳到模型管理页");
+}
+
+#[test]
+fn gateway_and_protocol_copy_buttons_copy_expected_values() {
+    let (mut h, records) = zh_harness();
+    assert!(has_label(&h, "网关地址"));
+    assert!(
+        h.find(Role::Label, "http://127.0.0.1:3460").is_some(),
+        "网关展示地址应在地址行内"
+    );
+    assert!(
+        h.find(
+            Role::Label,
+            "POST http://127.0.0.1:3460/v1/chat/completions"
+        )
+        .is_some(),
+        "协议端点路径应带 POST 展示"
+    );
+    assert!(
+        h.find(Role::Label, "POST http://127.0.0.1:3460/v1/messages")
+            .is_some()
+    );
+
+    h.click(Role::Button, "复制地址");
+    assert_eq!(copied_values(&records), ["http://127.0.0.1:3460"]);
+    assert!(
+        h.find(Role::Button, "已复制").is_some(),
+        "复制成功后按钮变为已复制（对勾）"
+    );
+    h.advance(Duration::from_millis(1400));
+    assert!(
+        h.find(Role::Button, "已复制").is_none(),
+        "1.3 秒后复制反馈恢复"
+    );
+
+    h.click(Role::Button, "复制 OpenAI 兼容");
+    assert_eq!(
+        copied_values(&records),
+        [
+            "http://127.0.0.1:3460",
+            "http://127.0.0.1:3460/v1/chat/completions"
+        ]
+    );
+    assert!(h.find(Role::Button, "已复制").is_some());
+}
+
+#[test]
+fn routing_keys_tab_shows_name_masked_key_status_and_copy() {
+    let (mut h, records) = zh_harness();
+    h.click(Role::Tab, "2、获取路由密钥");
+    assert!(has_label(&h, "路由密钥 · 1"));
+    assert!(h.find(Role::Label, "ZCode").is_some(), "名称在最左列");
+    assert!(
+        h.find(Role::Label, "sk-qui******cret").is_some(),
+        "掩码密钥在条目中间"
+    );
+    assert!(h.find(Role::Label, "启用").is_some(), "状态徽章在右侧");
+    assert!(
+        h.find(Role::Button, "前往路由密钥").is_none(),
+        "不显示多余的前往按钮"
+    );
+
+    h.click(Role::Button, "复制路由密钥 ZCode");
+    assert_eq!(copied_values(&records), ["sk-quickstart-secret"]);
+    assert!(h.find(Role::Button, "已复制").is_some());
+}
+
+#[test]
+fn models_tab_has_no_copy_all_or_manage_buttons() {
+    let (mut h, _) = zh_harness();
+    h.click(Role::Tab, "3、获取模型");
+    assert!(
+        h.find(Role::Button, "复制全部").is_none(),
+        "模型页不显示复制全部"
+    );
+    assert!(
+        h.find(Role::Button, "前往模型管理").is_none(),
+        "模型页不显示前往模型管理"
+    );
+}
+
+#[test]
+fn models_tab_lists_providers_switchable_and_copies_full_name() {
+    let (mut h, records) = zh_harness();
+    h.click(Role::Tab, "3、获取模型");
+    assert!(has_label(&h, "模型 · 2"));
+    assert!(
+        h.find(Role::Link, "Provider A").is_some(),
+        "供应商列表含 Provider A"
+    );
+    assert!(h.find(Role::Link, "Provider B").is_some());
+    assert!(
+        h.find(Role::Label, "Provider A/model-a").is_some(),
+        "默认选中第一个有模型的供应商"
+    );
+    assert!(
+        h.find(Role::Label, "Provider B/model-b").is_none(),
+        "未选中的供应商模型不展示"
+    );
+
+    h.click(Role::Link, "Provider B");
+    assert_eq!(h.app.ui_state.quickstart.selected_provider, "Provider B");
+    assert!(h.find(Role::Label, "Provider B/model-b").is_some());
+    assert!(h.find(Role::Label, "Provider A/model-a").is_none());
+
+    h.click(Role::Button, "复制 Provider B/model-b");
+    assert_eq!(copied_values(&records), ["Provider B/model-b"]);
+    assert!(h.find(Role::Button, "已复制").is_some());
+}
+
+#[test]
+fn lan_endpoints_list_under_gateway_address_and_wildcard_falls_back_to_loopback() {
+    let mut state = ready_state(Lang::Zh);
+    set_gateway(
+        &mut state,
+        "http://0.0.0.0:3460",
+        vec![GatewayNetworkEndpoint {
+            address: "192.168.1.10".to_owned(),
+            interface_name: "以太网".to_owned(),
+            endpoint: "http://192.168.1.10:3460".to_owned(),
+            ..Default::default()
+        }],
+    );
+    let (app, records) = app_with_recorder(state);
+    let mut h = harness(app);
+    assert!(
+        h.find(Role::Label, "http://127.0.0.1:3460").is_some(),
+        "0.0.0.0 展示回落为 127.0.0.1"
+    );
+    assert!(!has_label(&h, "0.0.0.0:3460"), "界面不展示通配地址");
+    assert!(has_label(&h, "局域网地址"));
+    assert!(has_label(&h, "http://192.168.1.10:3460"));
+    assert!(has_label(&h, "以太网"), "局域网地址应带接口名");
+    assert!(has_label(
+        &h,
+        "其他电脑使用上方局域网地址访问，并携带路由密钥。"
+    ));
+    h.click(Role::Button, "复制地址 http://192.168.1.10:3460");
+    assert_eq!(copied_values(&records), ["http://192.168.1.10:3460"]);
+}
+
+#[test]
+fn model_card_shows_metadata_and_only_copy_action() {
+    let (mut h, _) = zh_harness();
+    h.click(Role::Tab, "3、获取模型");
+    assert!(
+        has_label(&h, "¥1 / ¥2"),
+        "价格徽标显示输入 / 输出单价，labels={:?}",
+        support::labels(&h)
+    );
+    assert!(has_label(&h, "51.2万"), "上下文窗口按中文单位格式化");
+    assert!(has_label(&h, "6.6万"), "最大输出 Token 按中文单位格式化");
+    assert!(h.find(Role::Button, "编辑模型").is_none());
+    assert!(h.find(Role::Button, "移除").is_none());
+}
+
+#[test]
+fn copy_failure_shows_toast_instead_of_copied_state() {
+    // U1：复制失败仍提示「已复制」——写入校验失败必须如实提示且不进已复制态。
+    let mut h = harness(app_with_failing_copy(ready_state(Lang::Zh)));
+    h.click(Role::Button, "复制地址");
+    assert!(
+        h.find(Role::Button, "已复制").is_none(),
+        "复制失败不得显示已复制"
+    );
+    assert!(
+        h.app.ui_state.quickstart.copied.is_none(),
+        "失败不进入对勾反馈状态"
+    );
+    let status: Vec<Option<String>> = h
+        .all(Role::Status)
+        .iter()
+        .map(|element| element.name().map(str::to_owned))
+        .collect();
+    assert!(
+        status
+            .iter()
+            .flatten()
+            .any(|name| name.contains("复制失败")),
+        "应弹出复制失败 Toast，status={status:?}"
+    );
+}
+
+#[test]
+fn empty_states_navigate_to_management_pages() {
+    let mut state = ready_state(Lang::Zh);
+    let mut config = support::sample_config();
+    config.api_keys.clear();
+    config.providers.clear();
+    state.config = wrouter_desktop::features::config::ConfigKernel::ready(config);
+
+    let mut h = harness(DesktopApp::for_harness(state));
+    h.click(Role::Tab, "2、获取路由密钥");
+    assert!(has_label(&h, "未配置路由密钥"));
+    h.click(Role::Button, "创建路由密钥");
+    assert_eq!(h.app.route(), &Route::ApiKeys);
+
+    let mut state = ready_state(Lang::Zh);
+    let mut config = support::sample_config();
+    config.api_keys.clear();
+    config.providers.clear();
+    state.config = wrouter_desktop::features::config::ConfigKernel::ready(config);
+    let mut h = harness(DesktopApp::for_harness(state));
+    h.click(Role::Tab, "3、获取模型");
+    assert!(has_label(&h, "未配置模型"));
+    h.click(Role::Button, "添加模型供应商");
+    assert_eq!(h.app.route(), &Route::Providers);
+}
+
+#[test]
+fn quickstart_renders_unavailable_config_state() {
+    let mut state: AppState = ready_state(Lang::Zh);
+    state.config = wrouter_desktop::features::config::ConfigKernel::new();
+    let generation = state.config.begin_load();
+    state
+        .config
+        .apply_loaded(generation, Err("读取配置失败: boom".to_owned()));
+    let h = harness(DesktopApp::for_harness(state));
+    assert!(
+        has_label(&h, "配置加载失败"),
+        "配置未加载时面板提示不可用（错误与重试由外壳横幅承担）"
+    );
+}

@@ -1,104 +1,120 @@
-//! L3 cpui-test 冒烟（P1 验收）：最小状态窗口的启动态、排空态与异常退出弹窗。
-//!
-//! Harness 不调用 `App::update`，所以用 `DesktopApp::for_harness` 同步注入状态；
-//! 字体用壳自己的内嵌字体集（Inter + MiSans，中文用例必须加载，见 §3.6）。
+//! P3 应用框架的 cpui-test 冒烟：侧栏分章与设置模式、自绘标题栏三键、
+//! 全局层（失联横幅 / 停机排空 / 后端异常退出弹窗 / 配置加载失败重试）、
+//! 键盘快捷键与焦点链、中英文文案。
 
-use cpui_test::{Harness, Role, Setup};
+mod support;
 
-use wr_viewmodel::dto::{AppInfo, GatewayStatus, RuntimeControl};
-use wrouter_desktop::app::{AppState, BackendPhase, ConnectionView, DesktopApp};
+use cpui::{Key, Shortcut};
+use cpui_test::Role;
+
+use support::{alert_value, harness, has_label, has_link, ready_state};
+use wrouter_desktop::app::{BackendPhase, DesktopApp};
+use wrouter_desktop::features::config::ConfigKernel;
+use wrouter_desktop::features::shell::{Route, SettingsPage};
 use wrouter_desktop::ui::i18n::Lang;
-use wrouter_desktop::ui::{fonts, theme};
 
-fn ready_state() -> AppState {
-    let mut state = AppState::new("C:/logs".to_owned(), "C:/data".to_owned());
-    state.lang = Lang::En;
-    let generation = state.gateway.begin();
-    state.gateway.apply(
-        generation,
-        Ok(GatewayStatus {
-            name: "WRouter".to_owned(),
-            version: "0.2.6".to_owned(),
-            endpoint: "http://127.0.0.1:3460".to_owned(),
-            state: "running".to_owned(),
-            gateway_enabled: true,
-            ..Default::default()
-        }),
+#[test]
+fn shell_shows_sidebar_sections_and_quickstart() {
+    let h = harness(DesktopApp::for_harness(ready_state(Lang::En)));
+    for link in [
+        "Quickstart",
+        "Usage stats",
+        "Model management",
+        "Routing Keys",
+        "Call Logs",
+        "Settings",
+    ] {
+        assert!(has_link(&h, link), "侧栏应有导航项 {link}");
+    }
+    assert!(
+        has_label(&h, "Gateway endpoint"),
+        "快速开始应显示网关地址栏"
     );
-    let generation = state.app_info.begin();
-    state.app_info.apply(
-        generation,
-        Ok(AppInfo {
-            name: "WRouter".to_owned(),
-            version: "0.2.6".to_owned(),
-            data_dir: "C:/data".to_owned(),
-            config_dir: "C:/data/config".to_owned(),
-            ..Default::default()
-        }),
+    assert!(
+        has_label(&h, "http://127.0.0.1:3460"),
+        "快速开始应显示展示端点，labels={:?}",
+        support::labels(&h)
     );
-    let generation = state.runtime_control.begin();
-    state
-        .runtime_control
-        .apply(generation, Ok(RuntimeControl::default()));
-    state
-}
-
-fn harness(app: DesktopApp) -> Harness<DesktopApp> {
-    let (light, _) = theme::theme(false);
-    Harness::with(
-        Setup::new()
-            .size(1280.0, 820.0)
-            .theme(light)
-            .fonts(fonts::font_set()),
-        app,
-    )
-}
-
-fn has_label(h: &Harness<DesktopApp>, needle: &str) -> bool {
-    h.all(Role::Label)
-        .iter()
-        .any(|element| element.name().is_some_and(|name| name.contains(needle)))
+    assert!(
+        h.find(Role::Button, "Manage address").is_some(),
+        "三步卡片应有管理地址按钮"
+    );
+    // 标题栏三键（纯图标按钮的 tooltip 即无障碍名）。
+    assert!(h.find(Role::Button, "Minimize").is_some());
+    assert!(h.find(Role::Button, "Maximize").is_some());
+    assert!(h.find(Role::Button, "Close").is_some());
 }
 
 #[test]
-fn startup_view_shows_gateway_status_and_sse_activity() {
-    let mut state = ready_state();
-    state.connection = ConnectionView::Live;
-    state.events_seen = 3;
-    state.last_event = Some("gateway-status".to_owned());
-    let h = harness(DesktopApp::for_harness(state));
-    assert!(has_label(&h, "Gateway status: Running"), "应显示网关运行态");
-    assert!(has_label(&h, "http://127.0.0.1:3460"), "应显示网关展示端点");
-    assert!(has_label(&h, "SSE Live"), "应显示 SSE 实时状态");
+fn title_bar_buttons_report_window_actions() {
+    let mut h = harness(DesktopApp::for_harness(ready_state(Lang::En)));
     assert!(
-        has_label(&h, "SSE events: 3 (gateway-status)"),
-        "应显示 SSE 事件计数与最近事件"
+        h.click(Role::Button, "Minimize").minimize_window,
+        "最小化键应请求最小化窗口"
     );
-    assert!(has_label(&h, "C:/logs"), "应显示壳日志目录");
-    assert!(has_label(&h, "C:/data"), "应显示数据目录");
+    assert_eq!(
+        h.click(Role::Button, "Maximize").window_maximized,
+        Some(true),
+        "最大化键应请求最大化窗口（.maximize_button 保留 Snap Layouts）"
+    );
     assert!(
-        has_label(&h, "MiSans"),
-        "应包含 MiSans 字体署名（许可条款 1）"
+        h.click(Role::Button, "Close").request_close,
+        "关闭键走 request_close（排空后再关）"
     );
 }
 
 #[test]
-fn unreachable_view_shows_lost_backend_warning() {
-    let mut state = ready_state();
+fn settings_mode_overrides_sidebar_and_back_returns_to_quickstart() {
+    let mut h = harness(DesktopApp::for_harness(ready_state(Lang::En)));
+    h.click(Role::Link, "Settings");
+    assert_eq!(
+        h.app.route(),
+        &Route::Settings(SettingsPage::Gateway),
+        "点击设置进入设置模式（网关子页）"
+    );
+    assert!(has_link(&h, "Back to app"), "设置模式顶部显示返回应用");
+    assert!(!has_link(&h, "Quickstart"), "设置模式覆盖首页导航");
+    for page in [
+        "Gateway",
+        "Network",
+        "Cache & fallback",
+        "Logs & data",
+        "Interface",
+        "About",
+    ] {
+        assert!(has_link(&h, page), "设置模式应列出子页 {page}");
+    }
+    h.click(Role::Link, "About");
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::About));
+    assert!(has_label(&h, "About"), "未迁移的设置子页显示占位页标题");
+    assert!(has_label(&h, "later phase"), "占位页提示将在后续阶段接入");
+
+    h.click(Role::Link, "Back to app");
+    assert_eq!(
+        h.app.route(),
+        &Route::Quickstart,
+        "返回应用回到最近首页视图"
+    );
+    assert!(has_link(&h, "Quickstart"));
+    assert!(!has_link(&h, "Back to app"));
+}
+
+#[test]
+fn unreachable_shows_alert_and_recheck_clears_state() {
+    let mut state = ready_state(Lang::En);
     state.unreachable = true;
-    let h = harness(DesktopApp::for_harness(state));
-    let alerts = h.all(Role::Alert);
+    let mut h = harness(DesktopApp::for_harness(state));
     assert!(
-        alerts.iter().any(|alert| alert
-            .name()
-            .is_some_and(|name| name.contains("Backend not responding"))),
+        alert_value(&h, "Backend not responding").is_some(),
         "失联态应有后端失去响应提示（Role::Alert）"
     );
+    h.click(Role::Button, "Re-check");
+    assert!(!h.app.state.unreachable, "重新检测清除失联态");
 }
 
 #[test]
-fn draining_view_shows_stopping_state_and_spinner_frame() {
-    let mut state = ready_state();
+fn draining_view_shows_stopping_state_and_requests_repaint() {
+    let mut state = ready_state(Lang::En);
     state.backend_phase = BackendPhase::Draining;
     let h = harness(DesktopApp::for_harness(state));
     assert!(
@@ -110,7 +126,7 @@ fn draining_view_shows_stopping_state_and_spinner_frame() {
 
 #[test]
 fn abnormal_backend_exit_shows_alert_dialog_and_confirm_quits() {
-    let mut state = ready_state();
+    let mut state = ready_state(Lang::En);
     state.backend_phase = BackendPhase::Exited;
     state.alert = Some("后端异常结束: boom".to_owned());
     let mut h = harness(DesktopApp::for_harness(state));
@@ -119,21 +135,106 @@ fn abnormal_backend_exit_shows_alert_dialog_and_confirm_quits() {
     assert_eq!(dialogs[0].name(), Some("Service stopped"));
     assert!(
         has_label(&h, "后端异常结束: boom"),
-        "弹窗正文应包含退出原因"
+        "弹窗正文应包含退出原因，labels={:?}",
+        support::labels(&h)
     );
+    assert!(has_label(&h, "Log directory"), "弹窗正文应带日志目录");
     let output = h.click(Role::Button, "Confirm");
     assert!(output.quit, "确认后应退出应用");
 }
 
 #[test]
-fn chinese_language_uses_generated_text_keys() {
-    let mut state = ready_state();
-    state.lang = Lang::Zh;
-    state.connection = ConnectionView::Live;
-    let h = harness(DesktopApp::for_harness(state));
-    assert!(
-        has_label(&h, "网关状态: 运行中"),
-        "中文界面应走 TextKey 文案"
+fn gateway_startup_error_banner_opens_gateway_settings() {
+    let mut state = ready_state(Lang::En);
+    let generation = state.gateway.begin();
+    state.gateway.apply(
+        generation,
+        Ok(wr_viewmodel::dto::GatewayStatus {
+            state: "error".to_owned(),
+            last_error: Some("port already in use".to_owned()),
+            gateway_enabled: true,
+            ..Default::default()
+        }),
     );
-    assert!(has_label(&h, "网关地址: http://127.0.0.1:3460"));
+    let mut h = harness(DesktopApp::for_harness(state));
+    let detail =
+        alert_value(&h, "Service failed to start").expect("应显示网关启动失败横幅（Role::Alert）");
+    assert!(
+        detail.contains("port already in use"),
+        "横幅正文应带启动失败原因，got {detail:?}"
+    );
+    h.click(Role::Button, "Server");
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Gateway));
+}
+
+#[test]
+fn config_load_failed_shows_retry_and_stays_read_only() {
+    let mut state = ready_state(Lang::En);
+    state.config = ConfigKernel::new();
+    let generation = state.config.begin_load();
+    state
+        .config
+        .apply_loaded(generation, Err("读取配置失败: boom".to_owned()));
+    assert!(!state.config.can_edit(), "配置未加载：只读（S3）");
+    let mut h = harness(DesktopApp::for_harness(state));
+    let detail = alert_value(&h, "Failed to load configuration")
+        .expect("应显示配置加载失败横幅（Role::Alert）");
+    assert!(
+        detail.contains("读取配置失败: boom"),
+        "横幅正文应显示失败原因，got {detail:?}"
+    );
+    assert!(
+        has_label(&h, "Failed to load configuration"),
+        "快速开始面板提示配置不可用"
+    );
+    h.click(Role::Button, "Retry");
+    assert!(
+        matches!(
+            h.app.state.config.phase(),
+            wrouter_desktop::features::config::ConfigPhase::Loading
+        ),
+        "点击重试重新加载（未加载前仍不可编辑）"
+    );
+    assert!(!h.app.state.config.can_edit());
+}
+
+#[test]
+fn chinese_language_uses_generated_text_keys() {
+    let h = harness(DesktopApp::for_harness(ready_state(Lang::Zh)));
+    assert!(has_link(&h, "快速开始"));
+    assert!(has_link(&h, "路由密钥"));
+    assert!(has_label(&h, "网关地址"), "中文界面应走 TextKey 文案");
+    assert!(h.find(Role::Button, "管理地址").is_some());
+    assert!(h.find(Role::Button, "最大化").is_some(), "窗口控制键随语言");
+}
+
+#[test]
+fn keyboard_shortcuts_refresh_view_and_request_search_focus() {
+    let mut h = harness(DesktopApp::for_harness(ready_state(Lang::En)));
+    h.key(Key::F5);
+    assert_eq!(h.app.ui_state.refresh_requests, 1, "F5 刷新当前视图");
+    h.shortcut(Shortcut::command('r'));
+    assert_eq!(h.app.ui_state.refresh_requests, 2, "Ctrl+R 同样刷新");
+    h.shortcut(Shortcut::command('f'));
+    assert!(
+        h.app.ui_state.focus_search_requested,
+        "Ctrl+F 发出聚焦搜索框请求"
+    );
+}
+
+#[test]
+fn tab_key_walks_the_focus_chain() {
+    let mut h = harness(DesktopApp::for_harness(ready_state(Lang::En)));
+    assert!(h.focused().is_none(), "初始无焦点");
+    h.key(Key::Tab);
+    assert!(h.focused().is_some(), "Tab 应聚焦第一个控件");
+    let first = h
+        .focused()
+        .and_then(|element| element.name().map(str::to_owned));
+    h.key(Key::Tab);
+    let second = h
+        .focused()
+        .and_then(|element| element.name().map(str::to_owned));
+    assert!(first.is_some() && second.is_some());
+    assert_ne!(first, second, "Tab 链应前进到下一个控件");
 }

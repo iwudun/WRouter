@@ -51,6 +51,7 @@
 | [L-034](#l-034) | 探测入口必须复用凭据池选钥函数 | 1 | — |
 | [L-036](#l-036) | 网关不应压缩上游 Prompt；缓存亲和优于请求改写 | 1 | — |
 | [L-037](#l-037) | 并行测试的临时端口分配不能只 bind 后立即释放 | 1 | — |
+| [L-038](#l-038) | CPUI `overflow_hidden` 沿布局方向不撑开，不给尺寸会塌成 0 高 | 1 | — |
 
 ---
 
@@ -409,3 +410,12 @@
 - **why**：释放监听器到服务真正 bind 之间存在窗口，其他测试或系统进程可能复用该端口，表现为偶发 `Address already in use`，与业务代码无关。2026-12-07 GitHub Actions 的 `stop_drain::sse_stream_ends_with_a_service_stopping_notice` 因此在管理面启动阶段失败。
 - **证据**：seen 1（2026-12-07，CI run 47850548582；`backend/crates/wr-server/tests/stop_drain.rs` 的 `free_port()`）。
 - **应用**：集成测试、并行测试及任何“先探测空闲端口再稍后绑定”的场景。
+
+### L-038
+
+**CPUI `overflow_hidden` 沿布局方向不撑开，不给尺寸会塌成 0 高**
+
+- **规则**：CPUI `Style::overflow_hidden()` 会让容器在布局主轴方向不再随内容生长；纵向容器必须显式给高度、`max_h` 或让它 grow，否则高度只剩 padding，子控件同时被裁出命中区。需要圆角裁切又不想固定高度时，宁可去掉 `overflow_hidden`，或改为只裁横向。
+- **why**：P3 快速开始顶部三步卡片容器用 `overflow_hidden()` 做圆角裁切且未给高度，整块塌成 0 高：文字仍在无障碍树（`full` rect）里，但命中区 `clips ∩ full` 为空，cpui-test 点页签/管理按钮全部无效；去掉 `overflow_hidden` 后恢复。同类风险在路由密钥列表、模型面板等所有圆角容器。
+- **证据**：seen 1（2026-12-20，`desktop/src/features/quickstart/view.rs` 的三步卡片容器；cpui 0.4.1 `Style::overflow_hidden` 文档与 `Context::after_layout` 的 `clips` 计算）。
+- **应用**：任何用 `overflow_hidden` 的 CPUI 容器；cpui-test 里「可访问树有名字但点击不生效」先查裁剪区与容器高度。
