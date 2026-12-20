@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // WRouter 能力元数据一致性校验(R2.1)
 //
-// 20261102_01 P5-5:Electron 壳退场 → 校验从「四方」收敛为「三方 + 前端业务桥」:
+// 20261219_02 P1:旧 Tauri 壳（desktop/src-tauri）已删除，桌面壳客户端方法表
+// 迁到 CPUI 原生壳的 `desktop/src/client/management.rs`（`ApiMethod`）：
 //
 //   1. JSON.managementRpc ↔ 后端 RPC 注册表(Rust dispatch)
-//   2. JSON.desktopMethods ↔ Tauri 桥接层 DESKTOP_METHODS
+//   2. 桌面客户端方法表（ApiMethod）⊆ JSON.managementRpc
 //   3. 前端业务桥(businessBridge)⊆ JSON.managementRpc ∪ JSON.deferredMethods
 //   4. JSON.methodStage 键 ⊆ managementRpc ∪ desktopMethods ∪ deferredMethods
-//   5. JSON.desktopMethodsByRuntime 只允许 tauri(electron 已退场)
-//   6. JSON.desktopMethodsByRuntime.tauri ↔ Tauri 桥接层
-//   7. JSON.desktopMethods == 各运行时并集
+//   5. JSON.desktopMethodsByRuntime 只允许 tauri（P10 随契约收敛删除）
+//   6. JSON.desktopMethods == 各运行时并集
+//
+// （P10 会把契约收敛为 managementRpc ↔ 后端 dispatch ↔ 桌面客户端三点校验。）
 //
 // 用法: node scripts/validate-capabilities.mjs
 // 返回: 0 = 一致;1 = 存在差异(输出差异明细)
@@ -21,7 +23,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CAPABILITIES = resolve(ROOT, "contracts", "wrouter-capabilities.json");
 const RUST_DISPATCH = resolve(ROOT, "backend", "crates", "wr-server", "src", "admin", "config.rs");
-const TAURI_BRIDGE = resolve(ROOT, "desktop", "src-tauri", "src", "bridge_core.rs");
+const DESKTOP_CLIENT = resolve(ROOT, "desktop", "src", "client", "management.rs");
 const WEB_BRIDGE = resolve(ROOT, "frontend", "src", "web-client-bridge.ts");
 // P5-5:Electron 壳已退场 —— 这两个路径若仍存在,说明退场没做完,直接报错。
 const RETIRED_PATHS = [
@@ -88,16 +90,15 @@ if (backendRpc.size === 0) {
   process.exit(1);
 }
 
-// ---- 来源 3：Tauri 桥接层（desktop/src-tauri/src/bridge_core.rs）----
-// `pub const DESKTOP_METHODS: &[&str]` 是 Tauri 侧桌面方法的唯一声明点
-// (init script 由此生成)。
-const tauriBridgeSrc = readFileSync(TAURI_BRIDGE, "utf8");
-const tauriDesktopMethods = extractSet(
-  (tauriBridgeSrc.match(/pub const DESKTOP_METHODS[^=]*=\s*&\[([\s\S]*?)\];/) || [])[1] || "",
-  /"([a-zA-Z][a-zA-Z0-9]*)"/g,
+// ---- 来源 3：CPUI 桌面壳客户端方法表（desktop/src/client/management.rs）----
+// `ApiMethod::name` 的每个 match 臂给出线格式方法名；界面调用面 = 这 23 个方法。
+const desktopClientSrc = readFileSync(DESKTOP_CLIENT, "utf8");
+const desktopClientMethods = extractSet(
+  desktopClientSrc,
+  /ApiMethod::[A-Za-z0-9_]+\s*=>\s*"([a-zA-Z][a-zA-Z0-9]*)"/g,
 );
-if (tauriDesktopMethods.size === 0) {
-  console.error(`未找到 Tauri 桥接层的 DESKTOP_METHODS（结构漂移?请检查 ${TAURI_BRIDGE}）`);
+if (desktopClientMethods.size === 0) {
+  console.error(`未找到桌面客户端方法表（结构漂移?请检查 ${DESKTOP_CLIENT}）`);
   process.exit(1);
 }
 
@@ -114,7 +115,14 @@ if (frontendBusinessMethods.size === 0) {
 
 // ---- 校验 ----
 check("JSON.managementRpc ↔ 后端注册表", "RPC 方法集合漂移", backendRpc, jsonRpc);
-check("JSON.desktopMethods ↔ Tauri 桥接层", "桌面方法集合漂移", tauriDesktopMethods, jsonDesktop);
+
+const desktopMissing = [...desktopClientMethods].filter((x) => !jsonRpc.has(x));
+if (desktopMissing.length) {
+  failures.push(`[桌面客户端方法表 ⊆ JSON.managementRpc] ${desktopMissing.length} 项不在 JSON`);
+  failures.push(`  ${desktopMissing.sort().join(", ")}`);
+} else {
+  console.log(`✓ 桌面客户端方法表 ⊆ JSON.managementRpc：${desktopClientMethods.size} 项均在 JSON`);
+}
 
 const businessMissing = [...frontendBusinessMethods].filter((x) => !jsonRpc.has(x) && !jsonDeferred.has(x));
 if (businessMissing.length) {
@@ -139,12 +147,6 @@ if (retiredRuntimes.length) {
   console.log("✓ JSON.desktopMethodsByRuntime：仅剩 tauri（Electron 已退场）");
 }
 
-check(
-  "JSON.desktopMethodsByRuntime.tauri ↔ Tauri 桥接层",
-  "Tauri 桌面方法集合漂移",
-  tauriDesktopMethods,
-  jsonDesktopTauri,
-);
 const union = new Set([...jsonDesktopTauri]);
 const unionDiff = [...union].filter((x) => !jsonDesktop.has(x));
 const unionMissing = [...jsonDesktop].filter((x) => !union.has(x));
@@ -161,4 +163,4 @@ if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);
 }
-console.log("\n✓ 三方一致：JSON ↔ 后端 RPC ↔ Tauri 桥接层（前端业务桥 ⊆ JSON）");
+console.log("\n✓ 三方一致：JSON ↔ 后端 RPC ↔ 桌面客户端方法表（前端业务桥 ⊆ JSON）");

@@ -7,13 +7,13 @@
  *   2. package-lock.json                        — 顶层 version + packages[""].version
  *   3. frontend/package-lock.json               — 顶层 version + packages[""]
  *   4. frontend/src/pages/home/shared/fallbacks.ts — 浏览器预览兜底的 version
- *   5. desktop/src-tauri/tauri.conf.json            — Tauri 桌面壳版本(20261102_01 P3)
- *   6. desktop/package.json + desktop/package-lock.json — Tauri app dir 的 npm
- *      元数据(20261102_01 P5 前置:desktop/ 是独立的 npm 工程,装 @tauri-apps/cli)
+ *
+ * 桌面壳（P1 起为 CPUI 原生壳，方案 20261219_02）没有需要同步的版本文件：
+ * 版本经 WR_VERSION 环境变量在构建时注入（壳内嵌 wr-server，与后端同一来源），
+ * exe 的 VERSIONINFO 资源由 desktop/build.rs 按 WR_VERSION 写入。
  *
  * 后端版本号经 WR_VERSION 环境变量在构建时注入(packaging/build-rust.sh 从
- * 本文件读取),无需同步 Cargo.toml。桌面壳同理(壳内嵌 wr-server,版本经
- * scripts/build-desktop.mjs 注入同一来源);开发态经 scripts/dev.mjs 注入。
+ * 本文件读取),无需同步 Cargo.toml。开发态经 scripts/dev.mjs 注入。
  *
  * 本脚本同时是**版本注入点守门**:检查每个会编译 wr-server 的入口都注入了
  * WR_VERSION —— 漏注入不会报错,只会让版本号静默退化成 0.0.0-dev。
@@ -118,27 +118,6 @@ const targets = [
     file: "frontend/src/pages/home/shared/fallbacks.ts",
     read: (c) => [c.match(/^  version: "(.+?)"\r?$/m)?.[1]],
     stamps: [{ label: "fallbackInfo version", pattern: "(  version: \")[^\"]*(\")" }],
-  },
-  {
-    // 20261102_01 P3:Tauri 桌面壳的 tauri.conf.json 也带版本号。
-    file: "desktop/src-tauri/tauri.conf.json",
-    read: (c) => [JSON.parse(c).version],
-    stamps: [{ label: "tauri.conf.json version", pattern: "(\"version\": \")[^\"]*(\")" }],
-  },
-  {
-    // 20261102_01 P5 前置:desktop/ 是 Tauri 的 app dir,自成一个 npm 工程
-    // (@tauri-apps/cli 要装在这里,`tauri dev/build` 才能找到 src-tauri/)。
-    file: "desktop/package.json",
-    read: (c) => [JSON.parse(c).version],
-    stamps: [topJsonVersion],
-  },
-  {
-    file: "desktop/package-lock.json",
-    read: (c) => {
-      const lock = JSON.parse(c);
-      return [lock.version, lock.packages?.[""]?.version];
-    },
-    stamps: [topJsonVersion, pkgJsonVersion("wrouter-desktop-tauri")],
   },
 ];
 

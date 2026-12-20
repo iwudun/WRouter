@@ -2,14 +2,13 @@
  * WRouter 应用图标生成器.
  *
  * 从 frontend/src/assets/logo.png 生成三种安装包图标:
- *   build/icons/icon.ico   — Windows NSIS + exe 图标 (多尺寸 ICO)
- *   build/icons/icon.png   — Linux AppImage + RPM 图标 (512×512 PNG)
+ *   build/icons/icon.ico   — Windows NSIS 图标 (多尺寸 ICO)
+ *   build/icons/icon.png   — Linux RPM 图标 (512×512 PNG)
  *   build/icons/icon.icns  — macOS 预留 (512×512 ICNS)
  *
- * 20261102_01 P3-1:同时产出 **Tauri 桌面壳**需要的图标集(
- *   desktop/src-tauri/icons/{32x32.png,128x128.png,128x128@2x.png,
- *   icon.ico,icon.icns})—— Tauri 的 `bundle.icon` 用的是这套固定命名,
- *   与 electron-builder 的 `build/icons/icon.*` 不通用。
+ * 同时产出 CPUI 桌面壳的图标集（方案 20261219_02 P1，`desktop/build.rs`
+ * 嵌入 exe 图标、窗口图标用 128x128.png）:
+ *   desktop/assets/icons/{32x32.png,128x128.png,128x128@2x.png,icon.ico,icon.icns}
  *
  * 策略 (按优先级):
  *   1. ImageMagick 的 magick/convert (最可靠, 多尺寸 ICO 原生支持)
@@ -31,8 +30,9 @@ const outDir = resolve(projectRoot, "build", "icons");
 const outIco = resolve(outDir, "icon.ico");
 const outPng = resolve(outDir, "icon.png");
 const outIcns = resolve(outDir, "icon.icns");
-// 20261102_01 P3-1:Tauri 桌面壳的图标集(固定命名,与 electron-builder 不通用)。
-const tauriIconDir = resolve(projectRoot, "desktop", "src-tauri", "icons");
+// CPUI 桌面壳的图标集（固定命名；P1 起由 desktop/assets/icons/ 承载）。
+const shellIconDir = resolve(projectRoot, "desktop", "assets", "icons");
+const tauriIconDir = shellIconDir; // 兼容旧变量名（下方函数共用同一目标目录）
 const tauriPngIcons = [
   { file: "32x32.png", size: 32 },
   { file: "128x128.png", size: 128 },

@@ -55,38 +55,12 @@ function getGitCommit() {
 }
 
 function getDependencySummary() {
-  // 20261102_01 P5-5:Electron 退场 → 桌面壳的构建工具链是 Tauri CLI
-  // (装在 desktop/ 这个独立 npm 工程里),不再是 electron / electron-builder。
-  try {
-    const deps = {};
-    const desktopLock = resolve(projectRoot, "desktop", "package-lock.json");
-    if (existsSync(desktopLock)) {
-      const packages = JSON.parse(readFileSync(desktopLock, "utf-8")).packages || {};
-      for (const [name, info] of Object.entries(packages)) {
-        const pkgName = name.split("node_modules/").pop();
-        if (pkgName && info.version) deps[pkgName] = info.version;
-      }
-    }
-    const keyDeps = {};
-    for (const k of ["@tauri-apps/cli"]) {
-      if (deps[k]) keyDeps[k] = deps[k];
-    }
-    return keyDeps;
-  } catch {
-    return null;
-  }
+  // P1 起桌面壳由 cargo + NSIS 构建（方案 20261219_02），不再有桌面 npm 依赖。
+  return null;
 }
 
 function getProductName() {
-  // 20261102_01 P5-5:产品名的事实源在 Tauri 配置(原先读 electron-builder 的 build 段)。
-  try {
-    const conf = JSON.parse(
-      readFileSync(resolve(projectRoot, "desktop", "src-tauri", "tauri.conf.json"), "utf-8"),
-    );
-    return conf.productName || "WRouter";
-  } catch {
-    return "WRouter";
-  }
+  return "WRouter";
 }
 
 async function main() {
@@ -100,7 +74,7 @@ async function main() {
     appName: pkg.name || "wrouter-desktop",
     productName: getProductName(),
     buildTime: new Date().toISOString(),
-    buildTool: "tauri-cli",
+    buildTool: "cargo+nsis",
     gitCommit: getGitCommit(),
     platform: process.platform,
     arch: process.arch,

@@ -128,12 +128,17 @@ if (!TARGET_WIN && !TARGET_LINUX) {
 // ---------------------------------------------------------------------------
 function checkEnv() {
   log("pre-flight checks...");
+  // Windows 链（P1 起）：cargo + makensis；不再需要 desktop/ 的 npm 工程。
+  // Linux 链（P10 前）仍需要 frontend/node_modules 构建 Web 控制台。
   const checks = [
     ["node_modules/", existsSync(join(projectRoot, "node_modules"))],
-    ["frontend/node_modules/", existsSync(join(projectRoot, "frontend", "node_modules"))],
-    // Tauri CLI 必须装在 desktop/(app dir)—— 装在仓库根会找不到 src-tauri/。
-    ["desktop/node_modules/ (@tauri-apps/cli)", existsSync(join(projectRoot, "desktop", "node_modules"))],
   ];
+  if (TARGET_LINUX) {
+    checks.push([
+      "frontend/node_modules/",
+      existsSync(join(projectRoot, "frontend", "node_modules")),
+    ]);
+  }
   let ok = true;
   for (const [label, exists] of checks) {
     console.log(`  ${exists ? "OK" : "MISSING"}  ${label}`);
@@ -143,7 +148,7 @@ function checkEnv() {
     fail("dependencies missing. Run `npm run setup` first.");
   }
   // 后端不再走 PyInstaller(backend/.venv 非必需)。Windows 侧后端**同进程**
-  // 跑在 Tauri 壳内(不需要独立二进制);Linux 构建由 build-linux.sh 在
+  // 跑在 CPUI 桌面壳内(不需要独立二进制);Linux 构建由 build-linux.sh 在
   // 宿主侧调 build-backend.sh 产 musl 静态二进制。
 }
 
@@ -164,10 +169,8 @@ async function buildWindows(releaseDir) {
   run("npm", ["run", "build:icons"], { env: process.env });
   run("npm", ["run", "build:info"], { env: process.env });
 
-  // 2. Tauri 打包:内部会先跑 beforeBuildCommand 构建 frontend/dist,
-  //    再 `tauri build --target x86_64-pc-windows-msvc` 出 NSIS 安装器。
-  //    WR_VERSION 的注入与 NSIS 工具链预置都在 build-desktop.mjs 里。
-  log("building desktop installer (tauri build)...");
+  // 2. CPUI 桌面壳：cargo build --release + makensis（P1 起，方案 20261219_02）。
+  log("building desktop installer (cargo + makensis)...");
   run(process.execPath, [resolve(projectRoot, "scripts", "build-desktop.mjs"), "--out", outDir], {
     env: process.env,
   });

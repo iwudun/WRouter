@@ -3,13 +3,10 @@
 // Run after a fresh clone. Prepares everything so that
 // `npm run dev` works end-to-end:
 //   1. root node_modules/        -> npm 工程(20261102_01 P5-5 起根工程已无 Electron 依赖)
-//   2. frontend/node_modules/    -> React runtime deps
-//   3. desktop/node_modules/     -> @tauri-apps/cli(Tauri v2 桌面壳,P4+
-//                                   的 `tauri build` 需要;P3 的 cargo run
-//                                   链路不需要)
+//   2. frontend/node_modules/    -> React runtime deps（P10 前保留作对照与测试参照）
+//   3. (P1 起 desktop/ 不再是 npm 工程：CPUI 桌面壳由 cargo run -p wrouter-desktop 启动)
 //   4. backend binary            -> cargo build --release -p wr-cli
-//                                   (Rust 是唯一后端形态;dev.mjs 探测
-//                                   backend/target/{debug,release}/wr)
+//                                   (Rust 是唯一后端形态)
 //
 // Idempotent: safe to re-run; npm installs are left in place unless you pass
 // --rebuild (wipes node_modules first); cargo build is incremental.
@@ -89,27 +86,11 @@ if (!SKIP_FRONTEND) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 3: desktop node_modules (Tauri CLI)
+// (P1 起 desktop/ 不再是 npm 工程：CPUI 桌面壳直接 cargo run -p wrouter-desktop)
 // ---------------------------------------------------------------------------
-// 20261102_01 P5 前置:desktop/ 是 Tauri v2 的 app dir(src-tauri/ 在其下),
-// @tauri-apps/cli 装在这里才能让 `tauri dev` / `tauri build` 找到配置。
-step("desktop dependencies (Tauri CLI)", () => {
-  const desktopDir = join(projectRoot, "desktop");
-  const target = join(desktopDir, "node_modules");
-  if (REBUILD && existsSync(target)) {
-    log(`rebuild: removing ${target}`);
-    rmSync(target, { recursive: true, force: true });
-  }
-  if (existsSync(target)) {
-    log("desktop/node_modules/ exists, running npm install to sync");
-  } else {
-    log("installing desktop dependencies (@tauri-apps/cli)");
-  }
-  run("npm", ["install"], { cwd: desktopDir });
-});
 
 // ---------------------------------------------------------------------------
-// Step 4: backend binary (Rust)
+// Step 3: backend binary (Rust)
 // ---------------------------------------------------------------------------
 if (!SKIP_BACKEND) {
   step("backend binary (cargo build wr; Tauri 壳同进程,此二进制供 wr CLI / Linux 打包用)", () => {
@@ -160,7 +141,6 @@ async function main() {
   if (!SKIP_FRONTEND) {
     checks.push(["frontend/node_modules", existsSync(join(projectRoot, "frontend", "node_modules"))]);
   }
-  checks.push(["desktop/node_modules (Tauri CLI)", existsSync(join(projectRoot, "desktop", "node_modules"))]);
   if (!SKIP_BACKEND) {
     const exe = isWindows ? "wr.exe" : "wr";
     const backendBin = existsSync(join(projectRoot, "backend", "target", "release", exe))
@@ -176,7 +156,7 @@ async function main() {
 
   if (allOk) {
     console.log("\n[setup] all environments ready. Next:");
-    console.log("  npm run dev      # vite dev server + Tauri 桌面壳(后端同进程)");
+    console.log("  npm run dev      # CPUI 原生桌面壳(cargo run -p wrouter-desktop，后端同进程)");
   } else {
     fail("one or more environments are missing; see messages above");
   }

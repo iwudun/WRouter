@@ -26,11 +26,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
-            desktop/package-lock.json
 
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
@@ -38,32 +33,25 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop/src-tauri
+          workspaces: desktop
 
-      - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix frontend ci
-          npm --prefix desktop ci
+      # P1 起 Windows 安装包由 cargo build --release + makensis 产出
+      # （方案 20261219_02 D12），不再走 Tauri CLI。
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
 
       - name: Read version
         id: ver
         shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      # 直接调 tauri CLI，不经 scripts/build-desktop.mjs：后者会先跑
-      # packaging/fetch-tauri-nsis.ps1 预置 NSIS，该脚本在 runner 上
-      # 取不到 Get-FileHash 而中断；tauri 自身会按需下载 NSIS 工具链。
       - name: Build NSIS installer
-        working-directory: desktop
-        env:
-          WR_VERSION: ${{ steps.ver.outputs.version }}
-        run: npx tauri build --target x86_64-pc-windows-msvc
+        run: node scripts/build-desktop.mjs --out build/dist/release-v${{ steps.ver.outputs.version }}
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          path: build/dist/release-v*/WRouter_*_x64-setup.exe
           if-no-files-found: error
 
   linux:
