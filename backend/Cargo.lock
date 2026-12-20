@@ -2445,6 +2445,7 @@ dependencies = [
  "wr-domain",
  "wr-infra",
  "wr-test-utils",
+ "wr-viewmodel",
 ]
 
 [[package]]
@@ -2453,6 +2454,19 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "tokio",
+]
+
+[[package]]
+name = "wr-viewmodel"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
+ "uuid",
+ "wr-domain",
 ]
 
 [[package]]

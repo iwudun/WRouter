@@ -60,6 +60,9 @@ logs/
 # 前端日志解析源码目录与运行日志目录同名,单独放行。
 !frontend/src/pages/home/shared/logs/
 !frontend/src/pages/home/shared/logs/**
+# 视图模型的日志解析域源码目录（P2）同理放行。
+!backend/crates/wr-viewmodel/src/logs/
+!backend/crates/wr-viewmodel/src/logs/**
 *.ready.json
 
 # 桌面应用运行时数据（不应入库）

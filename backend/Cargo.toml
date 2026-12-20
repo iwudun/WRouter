@@ -7,6 +7,7 @@ members = [
     "crates/wr-server",
     "crates/wr-cli",
     "crates/wr-test-utils",
+    "crates/wr-viewmodel",
 ]
 
 [workspace.package]
@@ -24,6 +25,10 @@ wr-app = { path = "crates/wr-app" }
 wr-infra = { path = "crates/wr-infra" }
 wr-server = { path = "crates/wr-server" }
 wr-test-utils = { path = "crates/wr-test-utils" }
+wr-viewmodel = { path = "crates/wr-viewmodel" }
+
+# ---- URL 解析(纯计算;wr-viewmodel 的地址归一,与 reqwest 依赖树复用同一版本) ----
+url = "2"
 
 # ---- 异步运行时与 Web 框架(方案 #14 D1: axum + tokio) ----
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "time", "sync"] }

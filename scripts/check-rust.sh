@@ -25,6 +25,13 @@ if grep -Eq '^\s*(tokio|axum|reqwest|rusqlite|hyper|tower)\b' crates/wr-domain/C
 fi
 echo "[check-rust] wr-domain 纯度守护 OK"
 
+# ---- 纯度守护:wr-viewmodel(方案 20261219_02 §6.3:crate 内无 I/O、无 UI 依赖) ----
+if grep -Eq '^\s*(tokio|axum|reqwest|rusqlite|hyper|tower|cpui|cpui-desktop|winit)\b' crates/wr-viewmodel/Cargo.toml; then
+    echo "[check-rust] 纯度违规:wr-viewmodel 不得依赖 async 运行时/Web/HTTP/SQLite/UI crate(方案 §6.3)" >&2
+    exit 1
+fi
+echo "[check-rust] wr-viewmodel 纯度守护 OK"
+
 echo "[check-rust] cargo fmt --check"
 cargo fmt --all -- --check
 

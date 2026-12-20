@@ -1,0 +1,17 @@
+[package]
+name = "wr-viewmodel"
+description = "WRouter 视图模型:纯逻辑层(DTO、展示归一、日志解析与聚合、格式化与错误文案),禁止 I/O、异步运行时与 UI 依赖"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+version.workspace = true
+
+[dependencies]
+wr-domain = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+regex = { workspace = true }
+chrono = { workspace = true }
+url = { workspace = true }
+# 稳定随机 id（供应商/密钥/预设/聚合组 id；L11：不再用 JS Math.random）。
+uuid = { workspace = true }
