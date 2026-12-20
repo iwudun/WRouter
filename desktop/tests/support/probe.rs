@@ -1,13 +1,13 @@
-//! P3 验证用最小配置表单（设置域之外）：文本输入（连续输入去抖）+ 开关
-//! （动作型立即保存）。只用于 cpui-test 的 L3 状态机回放与缺陷回归
-//! （S1 / S2 / S3），不接入生产壳；P4 起真实设置域接入同一内核。
+//! L3 配置保存内核用例的最小表单（仅测试用；P3 期间在 `features/config/probe.rs`，
+//! P4 设置域接入真实配置编辑后移到测试夹具，不再进生产代码）。
 
 use std::time::Duration;
 
 use cpui::Ui;
 
-use crate::features::config::buffer::TextEditBuffer;
-use crate::features::config::kernel::{ConfigKernel, ConfigPhase};
+use wrouter_desktop::features::config::ConfigPhase;
+use wrouter_desktop::features::config::buffer::TextEditBuffer;
+use wrouter_desktop::features::config::kernel::ConfigKernel;
 
 /// 最小表单的本地状态（编辑缓冲等）。
 #[derive(Debug, Default)]

@@ -3,15 +3,19 @@
 
 #![allow(dead_code)]
 
+pub mod probe;
+
 use std::sync::{Arc, Mutex};
 
 use cpui_test::{Harness, Role, Setup};
-use serde_json::json;
+use serde_json::{Value, json};
 use wr_viewmodel::dto::{
     ApiKeyConfig, AppConfig, AppInfo, GatewayNetworkEndpoint, GatewayProviderConfig, GatewayStatus,
     RuntimeControl,
 };
 use wrouter_desktop::app::{AppState, ConnectionView, DesktopApp};
+use wrouter_desktop::client::error::ManagementError;
+use wrouter_desktop::client::management::{ApiMethod, ManagementApi};
 use wrouter_desktop::features::config::ConfigKernel;
 use wrouter_desktop::ui::i18n::Lang;
 use wrouter_desktop::ui::{fonts, theme};
@@ -78,9 +82,14 @@ pub fn ready_state(lang: Lang) -> AppState {
             ok: true,
             managed_by: "embedded".to_owned(),
             can_pause: true,
+            can_exit: false,
+            exit_action: "exitApp".to_owned(),
             gateway_state: "running".to_owned(),
             gateway_enabled: true,
             gateway_endpoint: "http://127.0.0.1:3460".to_owned(),
+            gateway_bind_host: "127.0.0.1".to_owned(),
+            management_endpoint: "http://127.0.0.1:3462".to_owned(),
+            gateway_address_source: "config".to_owned(),
             ..Default::default()
         }),
     );
@@ -178,4 +187,205 @@ pub fn alert_value(h: &Harness<DesktopApp>, title_needle: &str) -> Option<String
                 .is_some_and(|name| name.contains(title_needle))
         })
         .and_then(|element| element.node.value().map(str::to_owned))
+}
+
+/// 覆盖 runtimeControl 取数槽（测试夹具）。
+pub fn set_runtime_control(state: &mut AppState, control: RuntimeControl) {
+    let generation = state.runtime_control.begin();
+    state.runtime_control.apply(generation, Ok(control));
+}
+
+type RpcHandler = Box<dyn Fn(ApiMethod, &[Value]) -> Result<Value, ManagementError> + Send + Sync>;
+
+/// 同步执行的假管理面客户端（记录调用；按处理器返回回包，可指定失败）。
+pub struct FakeClient {
+    calls: Mutex<Vec<(ApiMethod, Vec<Value>)>>,
+    handler: RpcHandler,
+}
+
+impl FakeClient {
+    pub fn new(
+        handler: impl Fn(ApiMethod, &[Value]) -> Result<Value, ManagementError> + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            calls: Mutex::new(Vec::new()),
+            handler: Box::new(handler),
+        })
+    }
+
+    pub fn calls(&self) -> Vec<(ApiMethod, Vec<Value>)> {
+        self.calls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn count(&self, method: ApiMethod) -> usize {
+        self.methods()
+            .into_iter()
+            .filter(|item| *item == method)
+            .count()
+    }
+
+    pub fn methods(&self) -> Vec<ApiMethod> {
+        self.calls().into_iter().map(|(method, _)| method).collect()
+    }
+
+    pub fn args(&self, method: ApiMethod) -> Vec<Vec<Value>> {
+        self.calls()
+            .into_iter()
+            .filter(|(item, _)| *item == method)
+            .map(|(_, args)| args)
+            .collect()
+    }
+}
+
+impl ManagementApi for FakeClient {
+    fn call(&self, method: ApiMethod, args: Vec<Value>) -> Result<Value, ManagementError> {
+        self.calls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push((method, args.clone()));
+        (self.handler)(method, &args)
+    }
+}
+
+/// 假后端的可变状态（配置保存、地址应用会更新它，供后续 getConfig 读回）。
+pub struct FakeRpc {
+    pub config: Value,
+    pub control: Value,
+    pub gateway: Value,
+    pub info: Value,
+}
+
+impl FakeRpc {
+    pub fn from_state(state: &AppState) -> Self {
+        let config = state
+            .config
+            .saved()
+            .map(|config| serde_json::to_value(config).unwrap_or_else(|_| json!({})))
+            .unwrap_or_else(|| json!({}));
+        let control = state
+            .runtime_control
+            .data()
+            .map(|control| serde_json::to_value(control).unwrap_or_else(|_| json!({})))
+            .unwrap_or_else(|| json!({}));
+        let gateway = state
+            .gateway
+            .data()
+            .map(|status| serde_json::to_value(status).unwrap_or_else(|_| json!({})))
+            .unwrap_or_else(|| json!({}));
+        let info = state
+            .app_info
+            .data()
+            .map(|info| serde_json::to_value(info).unwrap_or_else(|_| json!({})))
+            .unwrap_or_else(|| json!({}));
+        Self {
+            config,
+            control,
+            gateway,
+            info,
+        }
+    }
+
+    /// 默认管理面回包：读方法返回当前假状态，saveConfig / applyGatewayAddress
+    /// 更新假状态并回显；未显式实现的方法按业务拒绝返回。
+    pub fn handle(&mut self, method: ApiMethod, args: &[Value]) -> Result<Value, ManagementError> {
+        match method {
+            ApiMethod::GetConfig => Ok(self.config.clone()),
+            ApiMethod::SaveConfig => {
+                let next = args.first().cloned().unwrap_or_else(|| json!({}));
+                self.config = next.clone();
+                Ok(next)
+            }
+            ApiMethod::GetRuntimeControl => Ok(self.control.clone()),
+            ApiMethod::GetGatewayStatus => Ok(self.gateway.clone()),
+            ApiMethod::GetAppInfo => Ok(self.info.clone()),
+            ApiMethod::SetGatewayEnabled => {
+                let enabled = args.first().and_then(Value::as_bool).unwrap_or(false);
+                self.control["gatewayEnabled"] = json!(enabled);
+                self.control["gatewayState"] = json!(if enabled { "running" } else { "stopped" });
+                Ok(json!({
+                    "ok": true,
+                    "enabled": enabled,
+                    "state": if enabled { "running" } else { "stopped" },
+                }))
+            }
+            ApiMethod::ApplyGatewayAddress => {
+                let host = args
+                    .first()
+                    .and_then(|value| value.get("host"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("127.0.0.1");
+                let port = args
+                    .first()
+                    .and_then(|value| value.get("port"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(3460);
+                self.config["HOST"] = json!(host);
+                self.config["PORT"] = json!(port);
+                self.config["gateway"]["host"] = json!(host);
+                self.config["gateway"]["port"] = json!(port);
+                self.control["gatewayBindHost"] = json!(host);
+                self.control["gatewayEndpoint"] = json!(format!("http://127.0.0.1:{port}"));
+                self.control["networkEndpoints"] = if host == "0.0.0.0" {
+                    json!([{
+                        "address": "192.168.1.10",
+                        "interfaceName": "以太网",
+                        "endpoint": format!("http://192.168.1.10:{port}"),
+                    }])
+                } else {
+                    json!([])
+                };
+                Ok(json!({
+                    "ok": true,
+                    "state": "running",
+                    "gatewayEndpoint": format!("http://127.0.0.1:{port}"),
+                    "gatewayBindHost": host,
+                    "networkEndpoints": self.control["networkEndpoints"],
+                    "managementEndpoint": self.control["managementEndpoint"],
+                    "gatewayAddressSource": "config",
+                }))
+            }
+            ApiMethod::StopService => Ok(json!({
+                "ok": true,
+                "stopping": true,
+                "restartHint": self.control["restartHint"].clone(),
+            })),
+            ApiMethod::ExportData => Ok(json!({
+                "schema": "wrouter-export",
+                "schemaVersion": 1,
+                "config": self.config.clone(),
+            })),
+            ApiMethod::TestProxyPreset => Ok(json!({
+                "ok": true,
+                "proxy": "",
+                "targets": [],
+            })),
+            other => Err(ManagementError::Rejected {
+                method: other,
+                reason: format!("fake server 未实现 {}", other.name()),
+            }),
+        }
+    }
+}
+
+/// 共享假后端状态与记录型客户端。
+pub fn shared_rpc(state: &AppState) -> Arc<Mutex<FakeRpc>> {
+    Arc::new(Mutex::new(FakeRpc::from_state(state)))
+}
+
+pub fn client_for(rpc: &Arc<Mutex<FakeRpc>>) -> Arc<FakeClient> {
+    let shared = rpc.clone();
+    FakeClient::new(move |method, args| {
+        shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .handle(method, args)
+    })
+}
+
+/// 带同步假客户端的设置页测试 Harness（1280×820 亮色）。
+pub fn settings_harness(state: AppState, client: Arc<FakeClient>) -> Harness<DesktopApp> {
+    harness(DesktopApp::for_harness_with_client(state, client))
 }

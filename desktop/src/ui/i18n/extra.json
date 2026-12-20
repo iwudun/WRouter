@@ -12,5 +12,42 @@
   },
   { "id": "BackendExited", "zh": "后端已退出", "en": "Backend exited" },
   { "id": "PlaceholderViewPending", "zh": "该视图将在后续阶段接入。", "en": "This view will be added in a later phase." },
-  { "id": "LogDirectory", "zh": "日志目录", "en": "Log directory" }
+  { "id": "LogDirectory", "zh": "日志目录", "en": "Log directory" },
+  { "id": "DataDirectory", "zh": "数据目录", "en": "Data directory" },
+  { "id": "ConfigDirectory", "zh": "配置目录", "en": "Config directory" },
+  {
+    "id": "EnterWholeNumberZeroOrMore",
+    "zh": "请输入不小于 0 的整数。",
+    "en": "Enter a whole number of 0 or more."
+  },
+  {
+    "id": "EnterRetryCountRange",
+    "zh": "请输入 0 到 9999 之间的整数。",
+    "en": "Enter a whole number between 0 and 9999."
+  },
+  {
+    "id": "EnterPositiveNumber",
+    "zh": "请输入大于 0 的数字。",
+    "en": "Enter a number greater than 0."
+  },
+  {
+    "id": "HostInvalidHint",
+    "zh": "主机必须是 IP 或主机名，不能包含协议、路径或空格。",
+    "en": "Host must be an IP or host name without a scheme, path or spaces."
+  },
+  {
+    "id": "SavePreferencesFailed",
+    "zh": "保存界面偏好失败",
+    "en": "Failed to save interface preferences"
+  },
+  {
+    "id": "FontAttribution",
+    "zh": "界面字体：Inter（SIL Open Font License 1.1）与 MiSans（小米 MiSans 免费商用许可，见 LICENSE-MiSans.txt）。",
+    "en": "Interface fonts: Inter (SIL Open Font License 1.1) and MiSans (Xiaomi MiSans Free Commercial License; see LICENSE-MiSans.txt)."
+  },
+  {
+    "id": "BackendExitTimedOut",
+    "zh": "后端未在预期时间内退出，可能仍在排空或已卡住。请查看日志目录。",
+    "en": "The backend did not exit in time; it may still be draining or stuck. Check the log directory."
+  }
 ]

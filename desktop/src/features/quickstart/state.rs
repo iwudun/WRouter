@@ -1,6 +1,6 @@
 //! 快速开始页的界面状态（页签、选中的供应商、复制反馈）。
 
-use std::time::Duration;
+pub use crate::ui::feedback::CopiedFeedback;
 
 /// 顶部三段页签。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9,13 +9,6 @@ pub enum QuickstartTab {
     Endpoint,
     Keys,
     Models,
-}
-
-/// 复制成功后的短暂反馈（对勾图标显示到 `until`，由 `ui.elapsed()` 计时）。
-#[derive(Clone, Debug, PartialEq)]
-pub struct CopiedFeedback {
-    pub key: String,
-    pub until: Duration,
 }
 
 #[derive(Debug, Default)]

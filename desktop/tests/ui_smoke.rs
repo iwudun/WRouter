@@ -86,8 +86,15 @@ fn settings_mode_overrides_sidebar_and_back_returns_to_quickstart() {
     }
     h.click(Role::Link, "About");
     assert_eq!(h.app.route(), &Route::Settings(SettingsPage::About));
-    assert!(has_label(&h, "About"), "未迁移的设置子页显示占位页标题");
-    assert!(has_label(&h, "later phase"), "占位页提示将在后续阶段接入");
+    assert!(
+        has_label(&h, "C:/data/config"),
+        "关于页显示真实配置目录（L6），labels={:?}",
+        support::labels(&h)
+    );
+    assert!(
+        !has_label(&h, "later phase"),
+        "设置子页已接入，不再显示占位提示"
+    );
 
     h.click(Role::Link, "Back to app");
     assert_eq!(
@@ -100,16 +107,36 @@ fn settings_mode_overrides_sidebar_and_back_returns_to_quickstart() {
 }
 
 #[test]
-fn unreachable_shows_alert_and_recheck_clears_state() {
+fn unreachable_shows_fullscreen_page_and_recheck_clears_state() {
     let mut state = ready_state(Lang::En);
     state.unreachable = true;
     let mut h = harness(DesktopApp::for_harness(state));
     assert!(
-        alert_value(&h, "Backend not responding").is_some(),
-        "失联态应有后端失去响应提示（Role::Alert）"
+        has_label(&h, "Backend not responding"),
+        "失联态应显示全屏「后端失去响应」页，labels={:?}",
+        support::labels(&h)
     );
+    assert!(
+        has_label(&h, "No events received for 3 seconds"),
+        "失联页应给出原因说明"
+    );
+    assert!(has_label(&h, "C:/logs"), "失联页应显示日志目录");
+    assert!(h.find(Role::Button, "Exit app").is_some());
     h.click(Role::Button, "Re-check");
     assert!(!h.app.state.unreachable, "重新检测清除失联态");
+    assert!(
+        h.find(Role::Button, "Re-check").is_none(),
+        "恢复后回到正常界面"
+    );
+}
+
+#[test]
+fn unreachable_exit_app_requests_window_close() {
+    let mut state = ready_state(Lang::En);
+    state.unreachable = true;
+    let mut h = harness(DesktopApp::for_harness(state));
+    let output = h.click(Role::Button, "Exit app");
+    assert!(output.request_close, "失联页退出应用应请求关闭窗口");
 }
 
 #[test]

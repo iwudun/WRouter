@@ -2,6 +2,7 @@
 //! 这里不认识业务类型（P3 起各域的视图在 `features/`）。
 
 pub mod components;
+pub mod feedback;
 pub mod fonts;
 pub mod i18n;
 pub mod icons;

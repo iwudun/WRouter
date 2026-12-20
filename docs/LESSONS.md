@@ -419,3 +419,12 @@
 - **why**：P3 快速开始顶部三步卡片容器用 `overflow_hidden()` 做圆角裁切且未给高度，整块塌成 0 高：文字仍在无障碍树（`full` rect）里，但命中区 `clips ∩ full` 为空，cpui-test 点页签/管理按钮全部无效；去掉 `overflow_hidden` 后恢复。同类风险在路由密钥列表、模型面板等所有圆角容器。
 - **证据**：seen 1（2026-12-20，`desktop/src/features/quickstart/view.rs` 的三步卡片容器；cpui 0.4.1 `Style::overflow_hidden` 文档与 `Context::after_layout` 的 `clips` 计算）。
 - **应用**：任何用 `overflow_hidden` 的 CPUI 容器；cpui-test 里「可访问树有名字但点击不生效」先查裁剪区与容器高度。
+
+### L-039
+
+**CPUI 表单字段与弹窗的无障碍名不在 `Role::Label` 上**
+
+- **规则**：`ui.field("名称")` 的可见标题会作为内部控件的无障碍名（`Role::TextInput` / `Role::ComboBox`），本身不作为独立 `Role::Label` 暴露；`ui.alert_dialog(key, title)` 的标题是 `Role::Dialog` 的名字。cpui-test 断言字段/弹窗时用 `find(Role::TextInput, "字段名")`、`find(Role::ComboBox, "字段名")` 或 `find(Role::Dialog, "标题")`；`has_label` 只适用于 `ui.text` / `section_header` / 开关行标题。另 `Badge` 没有 `.outline()`（默认中性即描边样式）。
+- **why**：P4 设置页测试首版用 `has_label("全局失败回退")` 与 `has_label("确定删除此代理？")` 均失败，实际元素分别挂在 ComboBox 的无障碍名与 Dialog 名字上；`Badge::outline()` 不存在，直接用默认 Badge 或 `.success()/.warning()`。
+- **证据**：seen 1（2026-12-21，`desktop/src/features/settings/cache_page.rs`、`proxy_dialog.rs`；`desktop/tests/settings_cache.rs`、`settings_network.rs`）。
+- **应用**：所有用 `ui.field(...)` 与 `ui.alert_dialog(...)` 的 cpui-test 用例；写断言前先确认目标角色。

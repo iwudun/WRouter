@@ -171,6 +171,11 @@ impl ConfigKernel {
         self.in_flight.is_some()
     }
 
+    /// 草稿修订号（界面层据其变化决定是否需要重绘）。
+    pub fn revision(&self) -> u64 {
+        self.draft_revision
+    }
+
     /// 发起首次加载 / 重试加载，返回代次。
     pub fn begin_load(&mut self) -> u64 {
         self.load_generation = self.load_generation.wrapping_add(1);

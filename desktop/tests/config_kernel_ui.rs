@@ -1,14 +1,16 @@
 //! P3 配置保存内核的 L3 用例（设置域之外的最小表单）：状态机经 CPUI 最小表单
 //! 驱动，修复项 S1（双写 / 不回滚）、S2（回包覆盖输入）、S3（未加载可编辑）逐条回归。
 
+mod support;
+
 use std::time::Duration;
 
 use cpui::accesskit::Toggled;
 use cpui::{App, Key, Shortcut, Ui};
 use cpui_test::{Harness, Role, Setup};
+use support::probe::{ProbeState, form};
 use wr_viewmodel::dto::AppConfig;
 
-use wrouter_desktop::features::config::probe::{ProbeState, form};
 use wrouter_desktop::features::config::{ConfigEffect, ConfigKernel, SaveRequest};
 use wrouter_desktop::ui::{fonts, theme};
 

@@ -19,13 +19,21 @@ use cpui::{App, AppControl, FileDialog, FileDialogOutcome, Ui, Window};
 use cpui_desktop::SingleInstance;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use wr_viewmodel::dto::{AppConfig, AppInfo, GatewayStatus, RuntimeControl};
+use wr_viewmodel::dto::providers::{ProxyPresetTestResult, ProxyPresetTestTargetResult};
+use wr_viewmodel::dto::{
+    AppConfig, AppInfo, ApplyGatewayAddressResult, GatewayStatus, RuntimeControl,
+    SetGatewayEnabledResult, StopServiceResult,
+};
+use wr_viewmodel::format::{NumberUnitLocale, NumberUnitPreference, resolve_number_unit_locale};
 
 use crate::backend::{BackendEvent, BackendHandle};
 use crate::client::error::ManagementError;
 use crate::client::events::{SseNotice, SseStatus};
 use crate::client::management::{ApiMethod, ManagementApi};
 use crate::features::config::{ConfigEffect, ConfigKernel, LoadOutcome, SaveRequest};
+use crate::features::gateway::GatewayControl;
+use crate::features::prefs::{self, ThemePreference, UiPrefs};
+use crate::features::settings::SettingsAction;
 use crate::features::shell::{self, Route, SettingsPage, ShellActions, UiState};
 use crate::log;
 use crate::platform::{autostart, export};
@@ -38,12 +46,15 @@ use crate::runtime::threads::{
 use crate::runtime::timers::DeadlineTable;
 use crate::ui::i18n::{Lang, TextKey, t};
 
+pub use crate::features::settings::ExportState;
+
 /// 定时逻辑的计时键。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DeadlineKind {
     Invalidation,
     Unreachable,
     DegradedPoll,
+    DrainTimeout,
 }
 
 /// 窗口尺寸（沿用现版 1280×820、最小 960×640）。
@@ -56,6 +67,8 @@ pub const WINDOW_MIN_HEIGHT: f32 = 640.0;
 pub const UNREACHABLE_AFTER: Duration = Duration::from_secs(3);
 /// 非 live 时降级轮询间隔。
 pub const DEGRADED_POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// 停止服务 / 关闭窗口后等待后端退出的上限（超过即给出可观测提示，U5）。
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(15);
 /// 导出保存对话框键。
 const EXPORT_DIALOG_KEY: &str = "export-data";
 
@@ -103,22 +116,16 @@ fn parse_dto<T: DeserializeOwned + Default>(method: ApiMethod, value: &Value) ->
     })
 }
 
-/// 导出流程状态（P3 保留数据链，导出入口在 P4 设置页）。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum ExportState {
-    #[default]
-    Idle,
-    Fetching,
-    Choosing,
-    Canceled,
-    Written(String),
-    Failed(String),
-}
-
 /// 应用状态（`update` 里经 `apply_*` 变更；`ui` 只读快照）。
 #[derive(Debug)]
 pub struct AppState {
     pub lang: Lang,
+    /// 系统区域语言（「跟随系统」选项展示与偏好解析用）。
+    pub system_lang: Lang,
+    pub prefs: UiPrefs,
+    /// 首次配置加载成功后是否还需要把 `AppConfig.theme` 作为一次迁移种子。
+    pub prefs_seed_pending: bool,
+    pub prefs_error: Option<String>,
     pub backend_phase: BackendPhase,
     pub connection: ConnectionView,
     pub disconnected_since: Option<Instant>,
@@ -129,10 +136,15 @@ pub struct AppState {
     pub runtime_control: FetchSlot<RuntimeControl>,
     pub app_info: FetchSlot<AppInfo>,
     pub config: ConfigKernel,
+    pub gateway_control: GatewayControl,
     pub invalidator: DomainInvalidator,
     pub alert: Option<String>,
     pub export: ExportState,
     pub service_stopping: bool,
+    /// 开始排空的时刻（SSE 停机通告或本地关闭窗口）。
+    pub drain_started: Option<Instant>,
+    /// 排空超过 [`DRAIN_TIMEOUT`] 仍未退出（U5 可观测提示）。
+    pub drain_timed_out: bool,
     pub log_dir: String,
     pub data_dir_hint: String,
 }
@@ -141,6 +153,10 @@ impl AppState {
     pub fn new(log_dir: String, data_dir_hint: String) -> Self {
         Self {
             lang: Lang::default(),
+            system_lang: Lang::default(),
+            prefs: UiPrefs::default(),
+            prefs_seed_pending: false,
+            prefs_error: None,
             backend_phase: BackendPhase::Running,
             connection: ConnectionView::Connecting,
             disconnected_since: None,
@@ -151,13 +167,26 @@ impl AppState {
             runtime_control: FetchSlot::new(),
             app_info: FetchSlot::new(),
             config: ConfigKernel::new(),
+            gateway_control: GatewayControl::default(),
             invalidator: DomainInvalidator::new(),
             alert: None,
             export: ExportState::Idle,
             service_stopping: false,
+            drain_started: None,
+            drain_timed_out: false,
             log_dir,
             data_dir_hint,
         }
+    }
+
+    /// 当前生效的数字单位偏好（跟随界面语言或显式指定）。
+    pub fn number_unit_preference(&self) -> NumberUnitPreference {
+        self.prefs.number_units.number_unit_preference()
+    }
+
+    /// 当前 compact 数字使用的 locale。
+    pub fn number_locale(&self) -> NumberUnitLocale {
+        resolve_number_unit_locale(self.number_unit_preference(), self.lang.is_zh())
     }
 
     /// 应用一条 SSE 通知（纯状态变更）。
@@ -202,6 +231,7 @@ impl AppState {
                 self.service_stopping = true;
                 if self.backend_phase == BackendPhase::Running {
                     self.backend_phase = BackendPhase::Draining;
+                    self.drain_started.get_or_insert(now);
                 }
             }
         }
@@ -214,6 +244,7 @@ impl AppState {
         self.connection = ConnectionView::Stopped;
         self.disconnected_since = None;
         self.unreachable = false;
+        self.drain_timed_out = false;
         match result {
             Ok(()) if was_draining || self.service_stopping => {}
             Ok(()) => self.alert = Some(t(self.lang, TextKey::BackendExited).to_owned()),
@@ -223,12 +254,35 @@ impl AppState {
 }
 
 /// 一次 RPC 的去向。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum PendingRequest {
-    Slot { kind: SlotKind, generation: u64 },
-    ConfigLoad { generation: u64 },
-    ConfigSave { save_request_id: u64 },
+    Slot {
+        kind: SlotKind,
+        generation: u64,
+    },
+    ConfigLoad {
+        generation: u64,
+    },
+    ConfigSave {
+        save_request_id: u64,
+    },
     ExportData,
+    ApplyGatewayAddress {
+        host: String,
+        port: u16,
+    },
+    SetGatewayEnabled,
+    StopService {
+        restart_hint: String,
+    },
+    ProxyTest {
+        seq: u64,
+    },
+    ProxyCheckStep {
+        seq: u64,
+        preset_id: String,
+        url: String,
+    },
 }
 
 /// 构造应用所需的运行时依赖（由 `lib::run` 装配）。
@@ -260,10 +314,17 @@ pub struct DesktopApp {
     next_request_id: u64,
     deadlines: DeadlineTable<DeadlineKind>,
     last_degraded_poll: Option<Instant>,
-    drain_started: Option<Instant>,
     export_payload: Option<String>,
     export_dialog_opened: bool,
-    autostart_reconciled: bool,
+    /// 同步执行 RPC（仅测试夹具）：动作发出的请求立即得到应答并落地。
+    sync_io: bool,
+    /// 是否使用 CPUI 原生文件对话框（测试夹具关闭，改用 `complete_export` 注入结果）。
+    native_file_dialog: bool,
+    prefs_dir: Option<PathBuf>,
+    autostart_sync_enabled: bool,
+    last_autostart: Option<bool>,
+    /// 自启对账调用轨迹（测试断言「写入配置后与注册表对账」）。
+    pub autostart_calls: Vec<bool>,
     web_port: u16,
     token: String,
 }
@@ -277,11 +338,17 @@ impl DesktopApp {
             runtime.post.clone(),
         );
         let timers = TimerWorker::spawn();
+        let system_locale = crate::platform::locale::system_locale();
+        let system_lang = Lang::from_locale(&system_locale);
+        let (prefs, prefs_seed_pending) = prefs::load_or_default(&runtime.data_dir);
         let mut state = AppState::new(
             runtime.log_dir.display().to_string(),
             runtime.data_dir.display().to_string(),
         );
-        state.lang = Lang::from_locale(&crate::platform::locale::system_locale());
+        state.system_lang = system_lang;
+        state.prefs = prefs;
+        state.lang = prefs.effective_lang(system_lang);
+        state.prefs_seed_pending = prefs_seed_pending;
         let mut app = Self {
             state,
             ui_state: UiState::new(Box::new(crate::platform::clipboard::copy_text)),
@@ -297,10 +364,14 @@ impl DesktopApp {
             next_request_id: 1,
             deadlines: DeadlineTable::new(),
             last_degraded_poll: None,
-            drain_started: None,
             export_payload: None,
             export_dialog_opened: false,
-            autostart_reconciled: false,
+            sync_io: false,
+            native_file_dialog: true,
+            prefs_dir: Some(runtime.data_dir.clone()),
+            autostart_sync_enabled: true,
+            last_autostart: None,
+            autostart_calls: Vec::new(),
             web_port: runtime.web_port,
             token: runtime.token,
         };
@@ -324,13 +395,23 @@ impl DesktopApp {
 
     /// 测试/冒烟用：不启动线程、不连后端，仅以给定状态渲染。
     pub fn for_harness(state: AppState) -> Self {
+        Self::harness_app(state, Arc::new(NoopClient), false)
+    }
+
+    /// 测试用：同步执行的假客户端（动作发出的 RPC 立即应答并经 `apply_rpc_done`
+    /// 落地，对应方案 §3.6 的 L3 夹具）。
+    pub fn for_harness_with_client(state: AppState, client: Arc<dyn ManagementApi>) -> Self {
+        Self::harness_app(state, client, true)
+    }
+
+    fn harness_app(state: AppState, client: Arc<dyn ManagementApi>, sync_io: bool) -> Self {
         let (post, rx) = Post::new();
         Self {
             state,
             ui_state: UiState::for_harness(),
             rx: Some(rx),
             post,
-            client: Arc::new(NoopClient),
+            client,
             backend: None,
             sse: None,
             timers: None,
@@ -340,19 +421,56 @@ impl DesktopApp {
             next_request_id: 1,
             deadlines: DeadlineTable::new(),
             last_degraded_poll: None,
-            drain_started: None,
             export_payload: None,
             export_dialog_opened: false,
-            autostart_reconciled: true,
+            sync_io,
+            native_file_dialog: false,
+            prefs_dir: None,
+            autostart_sync_enabled: false,
+            last_autostart: None,
+            autostart_calls: Vec::new(),
             web_port: 0,
             token: String::new(),
         }
+    }
+
+    /// 测试用：为偏好持久化指定数据目录（`ui-prefs.json` 落盘到该目录）。
+    pub fn with_prefs_dir(mut self, dir: PathBuf) -> Self {
+        self.prefs_dir = Some(dir);
+        self
+    }
+
+    /// 测试用：打开真实注册表对账（默认夹具关闭，只记录调用轨迹）。
+    pub fn with_autostart_sync(mut self) -> Self {
+        self.autostart_sync_enabled = true;
+        self
     }
 
     fn next_id(&mut self) -> u64 {
         let id = self.next_request_id;
         self.next_request_id += 1;
         id
+    }
+
+    /// 发一次管理面 RPC：生产走后台线程（`Update::RpcDone` 回传）；夹具同步落地。
+    fn send_rpc(&mut self, pending: PendingRequest, method: ApiMethod, args: Vec<Value>) {
+        let request_id = self.next_id();
+        self.pending.insert(request_id, pending);
+        if self.sync_io {
+            let started = Instant::now();
+            let client = self.client.clone();
+            let result = client.call(method, args);
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            self.apply_rpc_done(request_id, method, result, elapsed_ms, Instant::now());
+        } else {
+            spawn_rpc(
+                self.post.clone(),
+                self.client.clone(),
+                request_id,
+                method,
+                args,
+            );
+        }
     }
 
     /// 发起一次取数：开始槽（保留旧数据）→ 记 pending → 起请求线程。
@@ -365,13 +483,8 @@ impl DesktopApp {
                 self.state.runtime_control.begin(),
             ),
         };
-        let request_id = self.next_id();
-        self.pending
-            .insert(request_id, PendingRequest::Slot { kind, generation });
-        spawn_rpc(
-            self.post.clone(),
-            self.client.clone(),
-            request_id,
+        self.send_rpc(
+            PendingRequest::Slot { kind, generation },
             method,
             Vec::new(),
         );
@@ -384,26 +497,14 @@ impl DesktopApp {
         } else {
             self.state.config.begin_load()
         };
-        let request_id = self.next_id();
-        self.pending
-            .insert(request_id, PendingRequest::ConfigLoad { generation });
-        spawn_rpc(
-            self.post.clone(),
-            self.client.clone(),
-            request_id,
+        self.send_rpc(
+            PendingRequest::ConfigLoad { generation },
             ApiMethod::GetConfig,
             Vec::new(),
         );
     }
 
     fn start_config_save(&mut self, request: SaveRequest) {
-        let request_id = self.next_id();
-        self.pending.insert(
-            request_id,
-            PendingRequest::ConfigSave {
-                save_request_id: request.request_id,
-            },
-        );
         let args = match serde_json::to_value(&request.config) {
             Ok(value) => vec![value],
             Err(error) => {
@@ -411,10 +512,10 @@ impl DesktopApp {
                 Vec::new()
             }
         };
-        spawn_rpc(
-            self.post.clone(),
-            self.client.clone(),
-            request_id,
+        self.send_rpc(
+            PendingRequest::ConfigSave {
+                save_request_id: request.request_id,
+            },
             ApiMethod::SaveConfig,
             args,
         );
@@ -447,15 +548,187 @@ impl DesktopApp {
             return;
         }
         self.state.export = ExportState::Fetching;
-        let request_id = self.next_id();
-        self.pending.insert(request_id, PendingRequest::ExportData);
-        spawn_rpc(
-            self.post.clone(),
-            self.client.clone(),
-            request_id,
+        self.send_rpc(
+            PendingRequest::ExportData,
             ApiMethod::ExportData,
             Vec::new(),
         );
+    }
+
+    /// 应用设置域产出的意图（地址应用 / 服务控制 / 偏好 / 导出 / 代理测试）。
+    fn apply_settings_action(&mut self, action: SettingsAction) {
+        match action {
+            SettingsAction::ApplyGatewayAddress { host, port } => {
+                if self.state.gateway_control.apply_in_flight.is_some() {
+                    return;
+                }
+                self.state.gateway_control.apply_error = None;
+                self.state.gateway_control.apply_in_flight = Some((host.clone(), port));
+                self.send_rpc(
+                    PendingRequest::ApplyGatewayAddress {
+                        host: host.clone(),
+                        port,
+                    },
+                    ApiMethod::ApplyGatewayAddress,
+                    vec![serde_json::json!({ "host": host, "port": port })],
+                );
+            }
+            SettingsAction::SetGatewayEnabled(enabled) => {
+                if self.state.gateway_control.toggle_in_flight {
+                    return;
+                }
+                self.state.gateway_control.toggle_error = None;
+                self.state.gateway_control.toggle_in_flight = true;
+                self.send_rpc(
+                    PendingRequest::SetGatewayEnabled,
+                    ApiMethod::SetGatewayEnabled,
+                    vec![serde_json::json!(enabled)],
+                );
+            }
+            SettingsAction::StopService { restart_hint } => {
+                if self.state.gateway_control.stop_in_flight {
+                    return;
+                }
+                self.state.gateway_control.exit_error = None;
+                self.state.gateway_control.stop_in_flight = true;
+                self.send_rpc(
+                    PendingRequest::StopService { restart_hint },
+                    ApiMethod::StopService,
+                    Vec::new(),
+                );
+            }
+            SettingsAction::StartExport => self.start_export(),
+            SettingsAction::UpdatePrefs(prefs) => self.apply_prefs(prefs),
+            SettingsAction::TestProxyPreset { seq, preset } => {
+                match serde_json::to_value(&preset) {
+                    Ok(value) => self.send_rpc(
+                        PendingRequest::ProxyTest { seq },
+                        ApiMethod::TestProxyPreset,
+                        vec![serde_json::json!({ "preset": value })],
+                    ),
+                    Err(error) => {
+                        if let Some(draft) = self.ui_state.settings.proxy_draft.as_mut()
+                            && draft.test.seq == seq
+                        {
+                            draft.test.busy = false;
+                            draft.test.error = Some(format!("序列化代理预设失败: {error}"));
+                        }
+                    }
+                }
+            }
+            SettingsAction::StartProxyCheck { seq } => self.issue_proxy_check_step(seq),
+        }
+    }
+
+    /// 发出批量检测队列中的下一个「代理 × 目标」探测。
+    fn issue_proxy_check_step(&mut self, seq: u64) {
+        let next_task = {
+            let check = &mut self.ui_state.settings.proxy_check;
+            if !check.open || check.seq != seq || !check.busy {
+                return;
+            }
+            if check.cancel_requested || check.queue_index >= check.queue.len() {
+                check.busy = false;
+                check.queue.clear();
+                check.queue_index = 0;
+                None
+            } else {
+                let (preset_id, url) = check.queue[check.queue_index].clone();
+                check.queue_index += 1;
+                Some((preset_id, url))
+            }
+        };
+        let Some((preset_id, url)) = next_task else {
+            return;
+        };
+        let preset = self
+            .state
+            .config
+            .draft()
+            .and_then(|config| config.proxy.presets.as_ref())
+            .and_then(|presets| presets.iter().find(|preset| preset.id == preset_id))
+            .cloned();
+        let Some(preset) = preset else {
+            self.issue_proxy_check_step(seq);
+            return;
+        };
+        let args = match serde_json::to_value(&preset) {
+            Ok(value) => vec![serde_json::json!({ "preset": value, "targets": [url] })],
+            Err(_) => {
+                self.issue_proxy_check_step(seq);
+                return;
+            }
+        };
+        self.send_rpc(
+            PendingRequest::ProxyCheckStep {
+                seq,
+                preset_id,
+                url,
+            },
+            ApiMethod::TestProxyPreset,
+            args,
+        );
+    }
+
+    /// 应用界面偏好：即时生效并持久化到 `ui-prefs.json`（失败显示原因、不静默）。
+    fn apply_prefs(&mut self, prefs: UiPrefs) {
+        self.state.prefs = prefs;
+        self.state.lang = prefs.effective_lang(self.state.system_lang);
+        self.state.prefs_seed_pending = false;
+        self.state.prefs_error = None;
+        if let Some(dir) = &self.prefs_dir
+            && let Err(error) = prefs::save_to_dir(dir, &prefs)
+        {
+            log::recoverable(&format!("保存界面偏好失败: {error}"));
+            let prefix = t(self.state.lang, TextKey::SavePreferencesFailed);
+            self.state.prefs_error = Some(format!("{prefix}: {error}"));
+        }
+    }
+
+    /// `AppConfig.theme` 只读迁移种子：仅当 `ui-prefs.json` 缺失时，首次配置加载后
+    /// 把后端主题写入偏好文件一次。
+    fn maybe_seed_prefs(&mut self) {
+        if !self.state.prefs_seed_pending {
+            return;
+        }
+        let Some(theme) = self
+            .state
+            .config
+            .saved()
+            .map(|config| ThemePreference::parse(&config.theme))
+        else {
+            return;
+        };
+        let mut prefs = self.state.prefs;
+        prefs.theme = theme;
+        self.apply_prefs(prefs);
+    }
+
+    /// 开机自启与配置对账（配置加载/保存成功后调用；幂等，按目标值去重）。
+    fn sync_autostart(&mut self, enabled: bool) {
+        if self.last_autostart == Some(enabled) {
+            return;
+        }
+        self.last_autostart = Some(enabled);
+        self.autostart_calls.push(enabled);
+        if !self.autostart_sync_enabled {
+            return;
+        }
+        if std::env::var("WROUTER_DESKTOP_SKIP_AUTOSTART_SYNC").as_deref() == Ok("1") {
+            return;
+        }
+        match autostart::apply(enabled) {
+            Ok(true) => log::recoverable(&format!("开机自启已同步为 launchAtLogin={enabled}")),
+            Ok(false) => {}
+            Err(error) => log::recoverable(&format!("开机自启对账失败: {error}")),
+        }
+    }
+
+    /// 网关地址/启停变化后刷新 config、runtimeControl、gatewayStatus 三处状态。
+    fn refresh_after_gateway_change(&mut self) {
+        self.start_config_load(true);
+        self.start_slot_fetch(SlotKind::RuntimeControl);
+        self.start_slot_fetch(SlotKind::Gateway);
     }
 
     /// 按失效前缀发起对应取数（status 组与配置；其余域在 P4~P9 接入）。
@@ -476,6 +749,7 @@ impl DesktopApp {
             Update::Backend(BackendEvent::Ready(_)) => {}
             Update::Backend(BackendEvent::Exited(result)) => {
                 let drain_ms = self
+                    .state
                     .drain_started
                     .map(|started| now.saturating_duration_since(started).as_millis());
                 match &result {
@@ -515,121 +789,275 @@ impl DesktopApp {
                 method,
                 result,
                 elapsed_ms,
-            } => {
-                if let Err(error) = &result {
-                    log::rpc_failed(method.name(), elapsed_ms, &error.reason());
-                }
-                let Some(pending) = self.pending.remove(&request_id) else {
-                    log::recoverable(&format!("收到未知 request_id 的 RPC 结果: {request_id}"));
-                    return;
+            } => self.apply_rpc_done(request_id, method, result, elapsed_ms, now),
+        }
+    }
+
+    /// 一次 RPC 结果的唯一落地入口（生产经 `Update::RpcDone`，夹具同步直调）。
+    fn apply_rpc_done(
+        &mut self,
+        request_id: u64,
+        method: ApiMethod,
+        result: Result<Value, ManagementError>,
+        elapsed_ms: u64,
+        now: Instant,
+    ) {
+        if let Err(error) = &result {
+            log::rpc_failed(method.name(), elapsed_ms, &error.reason());
+        }
+        let Some(pending) = self.pending.remove(&request_id) else {
+            log::recoverable(&format!("收到未知 request_id 的 RPC 结果: {request_id}"));
+            return;
+        };
+        match pending {
+            PendingRequest::Slot { kind, generation } => {
+                let applied = match (kind, result) {
+                    (SlotKind::AppInfo, Ok(value)) => {
+                        let parsed = parse_dto::<AppInfo>(method, &value);
+                        self.state.app_info.apply(generation, parsed)
+                    }
+                    (SlotKind::AppInfo, Err(error)) => {
+                        self.state.app_info.apply(generation, Err(error.reason()))
+                    }
+                    (SlotKind::Gateway, Ok(value)) => {
+                        let parsed = parse_dto::<GatewayStatus>(method, &value);
+                        self.state.gateway.apply(generation, parsed)
+                    }
+                    (SlotKind::Gateway, Err(error)) => {
+                        self.state.gateway.apply(generation, Err(error.reason()))
+                    }
+                    (SlotKind::RuntimeControl, Ok(value)) => {
+                        let parsed = parse_dto::<RuntimeControl>(method, &value);
+                        self.state.runtime_control.apply(generation, parsed)
+                    }
+                    (SlotKind::RuntimeControl, Err(error)) => self
+                        .state
+                        .runtime_control
+                        .apply(generation, Err(error.reason())),
                 };
-                match pending {
-                    PendingRequest::Slot { kind, generation } => {
-                        let applied = match (kind, result) {
-                            (SlotKind::AppInfo, Ok(value)) => {
-                                let parsed = parse_dto::<AppInfo>(method, &value);
-                                self.state.app_info.apply(generation, parsed)
-                            }
-                            (SlotKind::AppInfo, Err(error)) => {
-                                self.state.app_info.apply(generation, Err(error.reason()))
-                            }
-                            (SlotKind::Gateway, Ok(value)) => {
-                                let parsed = parse_dto::<GatewayStatus>(method, &value);
-                                self.state.gateway.apply(generation, parsed)
-                            }
-                            (SlotKind::Gateway, Err(error)) => {
-                                self.state.gateway.apply(generation, Err(error.reason()))
-                            }
-                            (SlotKind::RuntimeControl, Ok(value)) => {
-                                let parsed = parse_dto::<RuntimeControl>(method, &value);
-                                self.state.runtime_control.apply(generation, parsed)
-                            }
-                            (SlotKind::RuntimeControl, Err(error)) => self
-                                .state
-                                .runtime_control
-                                .apply(generation, Err(error.reason())),
-                        };
-                        if !applied {
-                            log::recoverable(&format!(
-                                "丢弃过期取数结果: {} (gen {generation})",
-                                method.name()
-                            ));
-                        }
+                if !applied {
+                    log::recoverable(&format!(
+                        "丢弃过期取数结果: {} (gen {generation})",
+                        method.name()
+                    ));
+                }
+            }
+            PendingRequest::ConfigLoad { generation } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<AppConfig>(ApiMethod::GetConfig, &value),
+                    Err(error) => Err(error.reason()),
+                };
+                let outcome = self.state.config.apply_loaded(generation, parsed);
+                match outcome {
+                    LoadOutcome::LoadedFirst => {
+                        log::recoverable("配置加载完成");
+                        self.maybe_seed_prefs();
+                        self.sync_saved_autostart();
                     }
-                    PendingRequest::ConfigLoad { generation } => {
-                        let parsed = match result {
-                            Ok(value) => parse_dto::<AppConfig>(ApiMethod::GetConfig, &value),
-                            Err(error) => Err(error.reason()),
-                        };
-                        let outcome = self.state.config.apply_loaded(generation, parsed);
-                        match outcome {
-                            LoadOutcome::LoadedFirst => {
-                                log::recoverable("配置加载完成");
-                                self.reconcile_autostart();
-                            }
-                            LoadOutcome::FailedFirst(message) => {
-                                log::recoverable(&format!("读取配置失败（保持只读）: {message}"));
-                            }
-                            LoadOutcome::FailedRefresh(message) => {
-                                log::recoverable(&format!("刷新配置失败（保留旧配置）: {message}"));
-                            }
-                            LoadOutcome::LoadedRefresh => {
-                                self.reconcile_autostart();
-                            }
-                            LoadOutcome::Ignored => {
-                                log::recoverable(&format!(
-                                    "丢弃过期配置加载结果 (gen {generation})"
-                                ));
-                            }
-                        }
+                    LoadOutcome::FailedFirst(message) => {
+                        log::recoverable(&format!("读取配置失败（保持只读）: {message}"));
                     }
-                    PendingRequest::ConfigSave { save_request_id } => {
-                        let parsed = match result {
-                            Ok(value) => parse_dto::<AppConfig>(ApiMethod::SaveConfig, &value),
-                            Err(error) => Err(error.reason()),
-                        };
-                        let applied = self.state.config.apply_save_result(save_request_id, parsed);
-                        if !applied {
-                            log::recoverable("丢弃未知或过期的保存回包");
-                        }
+                    LoadOutcome::FailedRefresh(message) => {
+                        log::recoverable(&format!("刷新配置失败（保留旧配置）: {message}"));
                     }
-                    PendingRequest::ExportData => match result {
-                        Ok(value) => match serde_json::to_string_pretty(&value) {
-                            Ok(text) => {
-                                self.export_payload = Some(text);
-                                self.state.export = ExportState::Choosing;
-                            }
-                            Err(error) => {
-                                self.state.export =
-                                    ExportState::Failed(format!("导出内容序列化失败: {error}"));
-                            }
-                        },
-                        Err(error) => {
-                            self.state.export = ExportState::Failed(error.reason());
+                    LoadOutcome::LoadedRefresh => {
+                        self.maybe_seed_prefs();
+                        self.sync_saved_autostart();
+                    }
+                    LoadOutcome::Ignored => {
+                        log::recoverable(&format!("丢弃过期配置加载结果 (gen {generation})"));
+                    }
+                }
+            }
+            PendingRequest::ConfigSave { save_request_id } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<AppConfig>(ApiMethod::SaveConfig, &value),
+                    Err(error) => Err(error.reason()),
+                };
+                let success = parsed.is_ok();
+                let applied = self.state.config.apply_save_result(save_request_id, parsed);
+                if !applied {
+                    log::recoverable("丢弃未知或过期的保存回包");
+                } else if success {
+                    log::recoverable("配置已保存");
+                    self.sync_saved_autostart();
+                } else if let Some(error) = self.state.config.error() {
+                    log::save_failed("config", error, false);
+                }
+            }
+            PendingRequest::ExportData => match result {
+                Ok(value) => match serde_json::to_string_pretty(&value) {
+                    Ok(text) => {
+                        self.export_payload = Some(text);
+                        self.state.export = ExportState::Choosing;
+                    }
+                    Err(error) => {
+                        self.state.export =
+                            ExportState::Failed(format!("导出内容序列化失败: {error}"));
+                    }
+                },
+                Err(error) => {
+                    self.state.export = ExportState::Failed(error.reason());
+                }
+            },
+            PendingRequest::ApplyGatewayAddress { host, port } => {
+                self.state.gateway_control.apply_in_flight = None;
+                match result {
+                    Ok(value) => match parse_dto::<ApplyGatewayAddressResult>(method, &value) {
+                        Ok(_) => {
+                            self.state.gateway_control.apply_error = None;
+                            let settings = &mut self.ui_state.settings;
+                            settings.host_draft = host;
+                            settings.port_draft = port.to_string();
+                            settings.address_draft_dirty = false;
+                            self.refresh_after_gateway_change();
+                            self.ui_state.pending_toast =
+                                Some((self.state.lang, TextKey::ListenAddressApplied));
+                        }
+                        Err(message) => {
+                            self.state.gateway_control.apply_error = Some(message);
                         }
                     },
+                    Err(error) => {
+                        self.state.gateway_control.apply_error = Some(error.reason());
+                    }
+                }
+            }
+            PendingRequest::SetGatewayEnabled => {
+                self.state.gateway_control.toggle_in_flight = false;
+                match result {
+                    Ok(value) => {
+                        let _ = parse_dto::<SetGatewayEnabledResult>(method, &value);
+                        self.state.gateway_control.toggle_error = None;
+                        self.start_slot_fetch(SlotKind::RuntimeControl);
+                        self.start_slot_fetch(SlotKind::Gateway);
+                    }
+                    Err(error) => {
+                        self.state.gateway_control.toggle_error = Some(error.reason());
+                    }
+                }
+            }
+            PendingRequest::StopService { restart_hint } => {
+                self.state.gateway_control.stop_in_flight = false;
+                match result {
+                    Ok(value) => {
+                        let hint = parse_dto::<StopServiceResult>(method, &value)
+                            .ok()
+                            .map(|parsed| parsed.restart_hint)
+                            .filter(|hint| !hint.trim().is_empty())
+                            .unwrap_or(restart_hint);
+                        self.state.gateway_control.restart_hint = hint;
+                        self.state.gateway_control.exit_error = None;
+                        self.state.service_stopping = true;
+                        if self.state.backend_phase == BackendPhase::Running {
+                            self.state.backend_phase = BackendPhase::Draining;
+                            self.state.drain_started.get_or_insert(now);
+                        }
+                    }
+                    Err(error) => {
+                        self.state.gateway_control.exit_error = Some(error.reason());
+                    }
+                }
+            }
+            PendingRequest::ProxyTest { seq } => {
+                let Some(draft) = self.ui_state.settings.proxy_draft.as_mut() else {
+                    return;
+                };
+                if draft.test.seq != seq {
+                    return;
+                }
+                draft.test.busy = false;
+                match result {
+                    Ok(value) => {
+                        match parse_dto::<ProxyPresetTestResult>(ApiMethod::TestProxyPreset, &value)
+                        {
+                            Ok(parsed) => {
+                                draft.test.error = None;
+                                draft.test.result = Some(parsed);
+                            }
+                            Err(message) => {
+                                draft.test.result = None;
+                                draft.test.error = Some(message);
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        draft.test.result = None;
+                        draft.test.error = Some(error.reason());
+                    }
+                }
+            }
+            PendingRequest::ProxyCheckStep {
+                seq,
+                preset_id,
+                url,
+            } => {
+                let lang = self.state.lang;
+                let mut continue_queue = false;
+                {
+                    let check = &mut self.ui_state.settings.proxy_check;
+                    if !check.open || check.seq != seq {
+                        return;
+                    }
+                    let row = match result {
+                        Ok(value) => {
+                            match parse_dto::<ProxyPresetTestResult>(
+                                ApiMethod::TestProxyPreset,
+                                &value,
+                            ) {
+                                Ok(parsed) => {
+                                    parsed.targets.into_iter().next().unwrap_or_else(|| {
+                                        ProxyPresetTestTargetResult {
+                                            url: url.clone(),
+                                            ok: false,
+                                            error: Some(
+                                                t(lang, TextKey::ProxyTestFailed).to_owned(),
+                                            ),
+                                            ..Default::default()
+                                        }
+                                    })
+                                }
+                                Err(message) => ProxyPresetTestTargetResult {
+                                    url: url.clone(),
+                                    ok: false,
+                                    error: Some(message),
+                                    ..Default::default()
+                                },
+                            }
+                        }
+                        Err(error) => ProxyPresetTestTargetResult {
+                            url: url.clone(),
+                            ok: false,
+                            error: Some(error.reason()),
+                            ..Default::default()
+                        },
+                    };
+                    check.results.entry(preset_id).or_default().push(row);
+                    if check.cancel_requested || check.queue_index >= check.queue.len() {
+                        check.busy = false;
+                        check.queue.clear();
+                        check.queue_index = 0;
+                        check.cancel_requested = false;
+                    } else {
+                        continue_queue = true;
+                    }
+                }
+                if continue_queue {
+                    self.issue_proxy_check_step(seq);
                 }
             }
         }
     }
 
-    /// 开机自启与配置对账（首次配置加载成功后一次；与 P1 行为一致）。
-    fn reconcile_autostart(&mut self) {
-        if self.autostart_reconciled {
-            return;
-        }
-        let Some(config) = self.state.config.saved() else {
-            return;
-        };
-        self.autostart_reconciled = true;
-        let enabled = config.launch_at_login;
-        if std::env::var("WROUTER_DESKTOP_SKIP_AUTOSTART_SYNC").as_deref() == Ok("1") {
-            return;
-        }
-        match autostart::apply(enabled) {
-            Ok(true) => log::recoverable(&format!("开机自启已同步为 launchAtLogin={enabled}")),
-            Ok(false) => {}
-            Err(error) => log::recoverable(&format!("开机自启对账失败: {error}")),
+    /// 把已保存配置里的 `launchAtLogin` 与系统登录项对账（幂等）。
+    fn sync_saved_autostart(&mut self) {
+        if let Some(enabled) = self
+            .state
+            .config
+            .saved()
+            .map(|config| config.launch_at_login)
+        {
+            self.sync_autostart(enabled);
         }
     }
 
@@ -650,7 +1078,8 @@ impl DesktopApp {
             return;
         }
         self.state.backend_phase = BackendPhase::Draining;
-        self.drain_started = Some(Instant::now());
+        self.state.drain_started = Some(Instant::now());
+        self.state.drain_timed_out = false;
         log::backend_stop_requested();
         if let Some(backend) = self.backend.as_mut() {
             backend.stop();
@@ -698,6 +1127,16 @@ impl DesktopApp {
         {
             self.state.unreachable = true;
             log::recoverable("SSE 连续 3 秒不可达：进入失联态");
+        }
+
+        // 2.5) 排空超时（U5）：关闭窗口 / 停止服务后超过上限仍未退出 → 可观测提示。
+        if self.state.backend_phase == BackendPhase::Draining
+            && !self.state.drain_timed_out
+            && let Some(started) = self.state.drain_started
+            && now.saturating_duration_since(started) >= DRAIN_TIMEOUT
+        {
+            self.state.drain_timed_out = true;
+            log::recoverable("后端排空超过上限仍未退出（显示超时提示）");
         }
 
         // 3) 非 live 时 5 秒降级轮询（只刷可见视图；P3 视图始终可见）。
@@ -753,6 +1192,16 @@ impl DesktopApp {
             let at = (base + DEGRADED_POLL_INTERVAL).max(now + Duration::from_millis(1));
             self.deadlines.set(DeadlineKind::DegradedPoll, at);
         }
+        self.deadlines.clear(&DeadlineKind::DrainTimeout);
+        if self.state.backend_phase == BackendPhase::Draining
+            && !self.state.drain_timed_out
+            && let Some(started) = self.state.drain_started
+        {
+            let at = started + DRAIN_TIMEOUT;
+            if at > now {
+                self.deadlines.set(DeadlineKind::DrainTimeout, at);
+            }
+        }
         if let Some(timers) = &self.timers {
             timers.set_deadline(self.deadlines.next());
         }
@@ -760,6 +1209,9 @@ impl DesktopApp {
 
     /// 处理每帧的导出对话框流程（`ui.show_file_dialog` + `file_dialog_outcome`）。
     fn poll_export_dialog(&mut self, ui: &mut Ui<'_>) {
+        if !self.native_file_dialog {
+            return;
+        }
         if self.state.export == ExportState::Choosing
             && !self.export_dialog_opened
             && self.export_payload.is_some()
@@ -789,6 +1241,11 @@ impl DesktopApp {
             return;
         };
         self.export_dialog_opened = false;
+        self.apply_export_dialog_result(result);
+    }
+
+    /// 落地一次保存对话框结果（选定路径 / 取消 / 不可用）。
+    fn apply_export_dialog_result(&mut self, result: ExportDialogResult) {
         let payload = self.export_payload.take().unwrap_or_default();
         match result {
             ExportDialogResult::Chosen(Some(path)) => match export::write_export(&path, &payload) {
@@ -806,28 +1263,41 @@ impl DesktopApp {
         }
     }
 
-    fn apply_shell_actions(&mut self, actions: ShellActions) {
+    /// 测试用：注入导出保存对话框结果（取消 / 选定路径）。
+    pub fn complete_export(&mut self, result: ExportDialogResult) {
+        if self.state.export != ExportState::Choosing {
+            return;
+        }
+        self.apply_export_dialog_result(result);
+    }
+
+    fn apply_shell_actions(&mut self, actions: ShellActions) -> bool {
+        let mut changed = false;
         if actions.open_settings_gateway {
             self.ui_state.open_settings(SettingsPage::Gateway);
+            changed = true;
         }
         if actions.recheck {
             self.recheck();
+            changed = true;
         }
         if actions.retry_config {
             self.start_config_load(false);
+            changed = true;
         }
         if actions.dismiss_config_error {
             self.state.config.dismiss_error();
+            changed = true;
         }
         if actions.refresh_view {
             self.refresh_current_view();
+            changed = true;
         }
-    }
-
-    /// P4 起导出入口在设置页；P3 保留内部方法挂到数据链上（避免临时窗口回归）。
-    #[allow(dead_code)]
-    pub fn trigger_export(&mut self) {
-        self.start_export();
+        for action in actions.settings {
+            self.apply_settings_action(action);
+            changed = true;
+        }
+        changed
     }
 
     /// 当前语言（界面与测试读）。
@@ -841,7 +1311,9 @@ impl DesktopApp {
     }
 }
 
-enum ExportDialogResult {
+/// 导出保存对话框的结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportDialogResult {
     Chosen(Option<PathBuf>),
     Canceled,
     Unavailable,
@@ -862,11 +1334,18 @@ impl App for DesktopApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         self.poll_export_dialog(ui);
 
-        let actions = shell::view(ui, &self.state, &mut self.ui_state);
-        self.apply_shell_actions(actions);
+        let before_revision = self.state.config.revision();
+        let actions = shell::view(ui, &mut self.state, &mut self.ui_state);
+        let mut changed = self.apply_shell_actions(actions);
 
         let now = ui.elapsed();
         self.flush_config_effects(now);
+        if self.state.config.revision() != before_revision {
+            changed = true;
+        }
+        if changed {
+            ui.request_repaint();
+        }
         if let Some(due) = self.state.config.next_deadline() {
             ui.request_repaint_after(due.saturating_sub(now).max(Duration::from_millis(1)));
         }
@@ -1290,5 +1769,28 @@ mod tests {
             }
             other => panic!("expected save effect, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn drain_timeout_sets_observable_flag_for_exit_failure_hint() {
+        // U5：退出 / 停止服务后后端超时未退出 → 停止页给出可观测提示。
+        let mut app = DesktopApp::for_harness(state());
+        let base = Instant::now();
+        app.state.backend_phase = BackendPhase::Draining;
+        app.state.drain_started = Some(base);
+        app.process_timers(base + DRAIN_TIMEOUT - Duration::from_millis(1));
+        assert!(!app.state.drain_timed_out, "未到上限不提示");
+        app.process_timers(base + DRAIN_TIMEOUT);
+        assert!(app.state.drain_timed_out, "超过上限置超时提示标志");
+    }
+
+    #[test]
+    fn service_stopping_event_records_drain_start() {
+        let mut st = state();
+        let base = Instant::now();
+        st.apply_sse(SseNotice::ServiceStopping, base);
+        assert_eq!(st.backend_phase, BackendPhase::Draining);
+        assert_eq!(st.drain_started, Some(base));
+        assert!(!st.drain_timed_out);
     }
 }

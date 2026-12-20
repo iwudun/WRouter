@@ -2,6 +2,7 @@
 //! `AppState::apply` 落地）。
 
 use crate::features::quickstart::QuickstartUiState;
+use crate::features::settings::SettingsUiState;
 use crate::features::shell::route::{Route, SettingsPage};
 use crate::ui::ClipboardFn;
 
@@ -13,6 +14,8 @@ pub struct UiState {
     /// 再次进入设置时保留上次停留的子页。
     pub last_settings_page: SettingsPage,
     pub quickstart: QuickstartUiState,
+    /// 设置域本地状态（草稿、弹窗、复制反馈；S8 跨子页保留）。
+    pub settings: SettingsUiState,
     /// 剪贴板写入（生产=系统剪贴板写入+校验；测试可注入记录/失败替身）。
     pub clipboard: ClipboardFn,
     /// 后端异常退出提示弹窗已打开（单模态，避免重复 `open_dialog`）。
@@ -21,6 +24,8 @@ pub struct UiState {
     pub focus_search_requested: bool,
     /// F5 / Ctrl+R「刷新当前视图」计数（可观测、可测）。
     pub refresh_requests: u64,
+    /// 待显示的壳级 Toast（异步结果落地后由下一帧渲染，如「监听地址已应用」）。
+    pub pending_toast: Option<(crate::ui::i18n::Lang, crate::ui::i18n::TextKey)>,
 }
 
 impl UiState {
@@ -30,10 +35,12 @@ impl UiState {
             last_home_route: Route::Quickstart,
             last_settings_page: SettingsPage::Gateway,
             quickstart: QuickstartUiState::default(),
+            settings: SettingsUiState::default(),
             clipboard,
             alert_opened: false,
             focus_search_requested: false,
             refresh_requests: 0,
+            pending_toast: None,
         }
     }
 

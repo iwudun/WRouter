@@ -1,14 +1,15 @@
-//! 应用框架主视图（方案 §7.1）：自绘标题栏、侧栏、全局横幅、路由分发
-//! 与占位页；未迁移视图在 P4~P9 逐个替换。
+//! 应用框架主视图（方案 §7.1 / §8.1）：自绘标题栏、侧栏、全局横幅、
+//! 路由分发（快速开始 / 设置六页 / 占位页）、全屏停机与失联态。
 
-use cpui::{Edges, Key, Shortcut, Style, ToastPosition, Ui};
+use cpui::{Edges, Key, Locale, Shortcut, Style, ToastPosition, Ui};
 use wr_viewmodel::common::normalize_display_endpoint;
 use wr_viewmodel::dto::GatewayNetworkEndpoint;
-use wr_viewmodel::format::{NumberUnitLocale, NumberUnitPreference, resolve_number_unit_locale};
 
 use crate::app::{AppState, BackendPhase, ConnectionView};
 use crate::features::config::ConfigPhase;
+use crate::features::gateway;
 use crate::features::quickstart::{self, QuickstartInput};
+use crate::features::settings::{self, SettingsAction, SettingsContext};
 use crate::features::shell::banners;
 use crate::features::shell::route::Route;
 use crate::features::shell::sidebar::{self, SidebarConnection, SidebarProps};
@@ -23,17 +24,15 @@ use crate::ui::tokens::TITLE_BAR_HEIGHT;
 pub const ALERT_DIALOG_KEY: &str = "backend-exit";
 
 /// 主视图交给应用执行的意图（在 `ui` 之后由 `DesktopApp` 处理）。
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct ShellActions {
     pub recheck: bool,
     pub retry_config: bool,
     pub dismiss_config_error: bool,
     pub open_settings_gateway: bool,
     pub refresh_view: bool,
-}
-
-fn number_locale(lang: Lang) -> NumberUnitLocale {
-    resolve_number_unit_locale(NumberUnitPreference::System, lang.is_zh())
+    /// 设置域产出的意图（地址应用、服务控制、偏好、导出、代理测试等）。
+    pub settings: Vec<SettingsAction>,
 }
 
 fn sidebar_connection(connection: ConnectionView) -> SidebarConnection {
@@ -72,13 +71,34 @@ fn translate_gateway_error(lang: Lang, raw: Option<&str>) -> String {
     wr_viewmodel::error_i18n::translate_error_message(target, text)
 }
 
+/// 把界面偏好（主题、语言框架文案）同步到 CPUI 运行时。
+fn apply_runtime_prefs(ui: &mut Ui<'_>, app: &AppState) {
+    ui.set_appearance(app.prefs.theme.appearance());
+    let locale = if app.lang.is_zh() {
+        Locale::zh_cn()
+    } else {
+        Locale::en()
+    };
+    if ui.locale() != locale {
+        ui.set_locale(locale);
+    }
+}
+
 /// 渲染整个应用框架。
-pub fn view(ui: &mut Ui<'_>, app: &AppState, ui_state: &mut UiState) -> ShellActions {
+pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> ShellActions {
     let mut actions = ShellActions::default();
     let lang = app.lang;
     let theme = ui.theme();
     let compact = layout::is_compact(ui);
 
+    apply_runtime_prefs(ui, app);
+    if let Some((toast_lang, key)) = ui_state.pending_toast.take() {
+        ui.toast(t(toast_lang, key))
+            .success()
+            .duration(std::time::Duration::from_millis(
+                crate::ui::tokens::motion::TOAST_DURATION_MS,
+            ));
+    }
     ui.set_toast_position(ToastPosition::TopCenter);
     ui.set_toast_insets(Edges {
         top: TITLE_BAR_HEIGHT + 12.0,
@@ -98,30 +118,28 @@ pub fn view(ui: &mut Ui<'_>, app: &AppState, ui_state: &mut UiState) -> ShellAct
 
     // 关窗排空期：全屏「正在停止」态，保持界面响应（转圈持续出帧）。
     if app.backend_phase == BackendPhase::Draining {
-        ui.column()
-            .fill()
-            .items_center()
-            .justify_center()
-            .gap(10.0)
-            .children(|ui| {
-                ui.spinner().size(22.0);
-                ui.text(t(lang, TextKey::StoppingService)).font_semibold();
-                ui.text(t(
-                    lang,
-                    TextKey::TheStopRequestWasAcceptedWaitingForTheProcessToExit,
-                ))
-                .muted();
-            });
-        ui.request_repaint();
+        gateway::draining_screen(ui, lang, app.drain_timed_out, &app.log_dir);
+        return actions;
+    }
+
+    // 后端失联（连续 3 秒无响应）：全屏「后端失去响应」页（§8.1）。
+    if app.unreachable && app.backend_phase == BackendPhase::Running {
+        let detail = app
+            .gateway
+            .error()
+            .or_else(|| app.runtime_control.error())
+            .map(str::to_owned);
+        let outcome = gateway::unreachable_screen(ui, lang, detail.as_deref(), &app.log_dir);
+        actions.recheck = outcome.recheck;
         return actions;
     }
 
     let endpoint = display_endpoint(app);
-    let network_endpoints: &[GatewayNetworkEndpoint] = app
+    let network_endpoints: Vec<GatewayNetworkEndpoint> = app
         .gateway
         .data()
-        .map(|status| status.network_endpoints.as_slice())
-        .unwrap_or(&[]);
+        .map(|status| status.network_endpoints.clone())
+        .unwrap_or_default();
     let running = app
         .gateway
         .data()
@@ -147,7 +165,7 @@ pub fn view(ui: &mut Ui<'_>, app: &AppState, ui_state: &mut UiState) -> ShellAct
                 app,
                 ui_state,
                 &endpoint,
-                network_endpoints,
+                &network_endpoints,
                 running,
                 compact,
                 &mut actions,
@@ -162,7 +180,7 @@ pub fn view(ui: &mut Ui<'_>, app: &AppState, ui_state: &mut UiState) -> ShellAct
                 app,
                 ui_state,
                 &endpoint,
-                network_endpoints,
+                &network_endpoints,
                 running,
                 compact,
                 &mut actions,
@@ -176,7 +194,7 @@ pub fn view(ui: &mut Ui<'_>, app: &AppState, ui_state: &mut UiState) -> ShellAct
 #[allow(clippy::too_many_arguments)]
 fn main_content(
     ui: &mut Ui<'_>,
-    app: &AppState,
+    app: &mut AppState,
     ui_state: &mut UiState,
     endpoint: &str,
     network_endpoints: &[GatewayNetworkEndpoint],
@@ -187,11 +205,6 @@ fn main_content(
     let lang = app.lang;
     let pad = layout::page_padding(compact);
     ui.column().fill().min_w(0.0).children(|ui| {
-        if app.unreachable && app.backend_phase == BackendPhase::Running {
-            ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
-                banners::unreachable_banner(ui, lang, &mut actions.recheck);
-            });
-        }
         if let Some(gateway) = app.gateway.data()
             && gateway.state == "error"
         {
@@ -222,7 +235,7 @@ fn main_content(
                 let input = QuickstartInput {
                     lang,
                     compact,
-                    number_locale: number_locale(lang),
+                    number_locale: app.number_locale(),
                     config: app.config.draft(),
                     config_phase: app.config.phase(),
                     endpoint,
@@ -242,6 +255,46 @@ fn main_content(
                 if let Some(next) = outcome.navigate {
                     ui_state.navigate(next);
                 }
+            }
+            Route::Settings(page) => {
+                let page = *page;
+                let outcome = {
+                    let AppState {
+                        config,
+                        runtime_control,
+                        app_info,
+                        export,
+                        log_dir,
+                        data_dir_hint,
+                        gateway_control,
+                        prefs,
+                        prefs_error,
+                        system_lang,
+                        ..
+                    } = &mut *app;
+                    let ctx = SettingsContext {
+                        lang,
+                        system_lang: *system_lang,
+                        compact,
+                        runtime_control,
+                        app_info,
+                        export,
+                        log_dir,
+                        data_dir_hint,
+                        gateway_control,
+                        prefs,
+                        prefs_error: prefs_error.as_deref(),
+                    };
+                    let UiState {
+                        settings,
+                        clipboard,
+                        ..
+                    } = &mut *ui_state;
+                    layout::scroll_page(ui, compact, |ui| {
+                        settings::view(ui, page, settings, clipboard, config, &ctx)
+                    })
+                };
+                actions.settings.extend(outcome.actions);
             }
             other => placeholder(ui, other, lang, compact),
         }
