@@ -1,0 +1,23 @@
+# WRouter 桌面壳的独立 Cargo workspace（方案 20261219_02 D2）。
+#
+# 刻意不并入 backend/ workspace：
+#   1) backend 的 wr-domain 纯度守护与「离线可解」约束不受桌面壳依赖影响；
+#   2) CPUI 依赖树不污染 backend/Cargo.lock；
+#   3) 桌面壳可以独立 cargo build / test，不牵动后端门禁。
+#
+# 同目录下的 src-tauri/ 是旧 Tauri 壳，自带 [workspace]，不属于本 workspace
+# （P1 删除）。P0 只有预研示例 poc，正式壳 crate 在 P1 加入。
+[workspace]
+resolver = "3"
+members = ["poc"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+# 桌面壳只发 x86_64-pc-windows-msvc；测量与出包统一用下面的 release 配置，
+# P0 的性能预算以它为准（方案 §4.3）。
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
