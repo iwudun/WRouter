@@ -143,6 +143,8 @@ pub struct AppState {
     pub service_stopping: bool,
     /// 开始排空的时刻（SSE 停机通告或本地关闭窗口）。
     pub drain_started: Option<Instant>,
+    /// 排空全屏态在 `ui.elapsed()` 时间轴上的起点（帧内超时判定用；定时帧不跑 update）。
+    pub drain_ui_started: Option<Duration>,
     /// 排空超过 [`DRAIN_TIMEOUT`] 仍未退出（U5 可观测提示）。
     pub drain_timed_out: bool,
     pub log_dir: String,
@@ -173,6 +175,7 @@ impl AppState {
             export: ExportState::Idle,
             service_stopping: false,
             drain_started: None,
+            drain_ui_started: None,
             drain_timed_out: false,
             log_dir,
             data_dir_hint,
@@ -232,6 +235,7 @@ impl AppState {
                 if self.backend_phase == BackendPhase::Running {
                     self.backend_phase = BackendPhase::Draining;
                     self.drain_started.get_or_insert(now);
+                    self.drain_ui_started = None;
                 }
             }
         }
@@ -245,6 +249,7 @@ impl AppState {
         self.disconnected_since = None;
         self.unreachable = false;
         self.drain_timed_out = false;
+        self.drain_ui_started = None;
         match result {
             Ok(()) if was_draining || self.service_stopping => {}
             Ok(()) => self.alert = Some(t(self.lang, TextKey::BackendExited).to_owned()),
@@ -1079,6 +1084,7 @@ impl DesktopApp {
         }
         self.state.backend_phase = BackendPhase::Draining;
         self.state.drain_started = Some(Instant::now());
+        self.state.drain_ui_started = None;
         self.state.drain_timed_out = false;
         log::backend_stop_requested();
         if let Some(backend) = self.backend.as_mut() {
@@ -1300,6 +1306,24 @@ impl DesktopApp {
         changed
     }
 
+    /// 排空超时判定（U5）：`App::update` 不随定时 / 转圈帧运行，因此在 `ui` 内按
+    /// `ui.elapsed()` 幂等判定，保证停在全屏「正在停止」页时也会出现超时提示。
+    fn check_drain_timeout(&mut self, now: Duration) {
+        if self.state.backend_phase != BackendPhase::Draining {
+            self.state.drain_ui_started = None;
+            return;
+        }
+        match self.state.drain_ui_started {
+            None => self.state.drain_ui_started = Some(now),
+            Some(started) => {
+                if !self.state.drain_timed_out && now.saturating_sub(started) >= DRAIN_TIMEOUT {
+                    self.state.drain_timed_out = true;
+                    log::recoverable("后端排空超过上限仍未退出（显示超时提示）");
+                }
+            }
+        }
+    }
+
     /// 当前语言（界面与测试读）。
     pub fn lang(&self) -> Lang {
         self.state.lang
@@ -1332,6 +1356,7 @@ impl ManagementApi for NoopClient {
 
 impl App for DesktopApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.check_drain_timeout(ui.elapsed());
         self.poll_export_dialog(ui);
 
         let before_revision = self.state.config.revision();
@@ -1782,6 +1807,21 @@ mod tests {
         assert!(!app.state.drain_timed_out, "未到上限不提示");
         app.process_timers(base + DRAIN_TIMEOUT);
         assert!(app.state.drain_timed_out, "超过上限置超时提示标志");
+    }
+
+    #[test]
+    fn ui_frame_drain_timeout_triggers_without_update_ticks() {
+        // 定时 / 转圈帧不跑 App::update：帧内幂等判定也必须能在超时后置位。
+        let mut app = DesktopApp::for_harness(state());
+        app.state.backend_phase = BackendPhase::Draining;
+        app.check_drain_timeout(Duration::from_millis(10_000));
+        assert!(!app.state.drain_timed_out);
+        app.check_drain_timeout(
+            Duration::from_millis(10_000) + DRAIN_TIMEOUT - Duration::from_millis(1),
+        );
+        assert!(!app.state.drain_timed_out);
+        app.check_drain_timeout(Duration::from_millis(10_000) + DRAIN_TIMEOUT);
+        assert!(app.state.drain_timed_out, "仅靠帧内判定也能触发超时提示");
     }
 
     #[test]
