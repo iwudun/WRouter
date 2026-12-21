@@ -15,16 +15,18 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use cpui::{App, AppControl, FileDialog, FileDialogOutcome, Ui, Window};
+use cpui::{App, AppControl, FileDialog, FileDialogOutcome, Frame, Rect, Ui, Window};
 use cpui_desktop::SingleInstance;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use wr_viewmodel::dto::logs::CallLogPage;
 use wr_viewmodel::dto::providers::{
     ClearCredentialCooldownResult, GatewayEndpointSpeedTestResult,
     GatewayProviderConnectivityCheckReport, GatewayProviderEndpointDetectionReport,
     GatewayProviderModelsFetchResult, ProviderCredentialStats, ProxyPresetTestResult,
     ProxyPresetTestTargetResult,
 };
+use wr_viewmodel::dto::usage::UsageStatsSnapshot;
 use wr_viewmodel::dto::{
     AppConfig, AppInfo, ApplyGatewayAddressResult, GatewayStatus, RuntimeControl,
     SetGatewayEnabledResult, StopServiceResult,
@@ -37,6 +39,7 @@ use crate::client::events::{SseNotice, SseStatus};
 use crate::client::management::{ApiMethod, ManagementApi};
 use crate::features::api_keys::state::key_id_of;
 use crate::features::api_keys::{ApiKeySaveSuccess, ApiKeysAction};
+use crate::features::call_logs::CallLogsAction;
 use crate::features::config::{
     ConfigEffect, ConfigKernel, LoadOutcome, OptimisticEdit, SaveRequest,
 };
@@ -44,7 +47,10 @@ use crate::features::gateway::GatewayControl;
 use crate::features::prefs::{self, ThemePreference, UiPrefs};
 use crate::features::providers::{EndpointTab, ProvidersAction};
 use crate::features::settings::SettingsAction;
-use crate::features::shell::{self, Route, SettingsPage, ShellActions, UiState};
+use crate::features::shell::{
+    self, ModelManagementTab, Route, SettingsPage, ShellActions, UiState,
+};
+use crate::features::usage_stats::{FetchPlan, UsageStatsAction};
 use crate::log;
 use crate::platform::{autostart, export};
 use crate::runtime::channel::{Post, Update};
@@ -268,6 +274,13 @@ impl AppState {
     }
 }
 
+/// 使用统计双快照的取数种类。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UsageStatsKind {
+    Stats,
+    Activity,
+}
+
 /// 一次 RPC 的去向。
 #[derive(Clone, Debug, PartialEq)]
 enum PendingRequest {
@@ -334,6 +347,13 @@ enum PendingRequest {
         provider_id: String,
         seq: u64,
     },
+    CallLogs {
+        seq: u64,
+    },
+    UsageStats {
+        kind: UsageStatsKind,
+        seq: u64,
+    },
 }
 
 /// 构造应用所需的运行时依赖（由 `lib::run` 装配）。
@@ -376,6 +396,8 @@ pub struct DesktopApp {
     last_autostart: Option<bool>,
     /// 自启对账调用轨迹（测试断言「写入配置后与注册表对账」）。
     pub autostart_calls: Vec<bool>,
+    /// 上一帧路由（视图切换时触发对应域取数 / 脏域重取，S7）。
+    last_route: Route,
     web_port: u16,
     token: String,
 }
@@ -423,6 +445,7 @@ impl DesktopApp {
             autostart_sync_enabled: true,
             last_autostart: None,
             autostart_calls: Vec::new(),
+            last_route: Route::Quickstart,
             web_port: runtime.web_port,
             token: runtime.token,
         };
@@ -480,6 +503,7 @@ impl DesktopApp {
             autostart_sync_enabled: false,
             last_autostart: None,
             autostart_calls: Vec::new(),
+            last_route: Route::Quickstart,
             web_port: 0,
             token: String::new(),
         }
@@ -590,10 +614,15 @@ impl DesktopApp {
         self.start_slot_fetch(SlotKind::Gateway);
         self.start_slot_fetch(SlotKind::RuntimeControl);
         self.start_config_load(true);
-        if self.ui_state.route == Route::ApiKeys {
-            let ids = self.api_key_ids();
-            self.ui_state.api_keys.usage_key_ids = ids;
-            self.start_api_key_usage_fetch(true);
+        match &self.ui_state.route {
+            Route::ApiKeys => {
+                let ids = self.api_key_ids();
+                self.ui_state.api_keys.usage_key_ids = ids;
+                self.start_api_key_usage_fetch(true);
+            }
+            Route::CallLogs => self.start_call_logs_fetch(true),
+            Route::UsageStats => self.start_usage_stats_fetch(FetchPlan::both()),
+            _ => {}
         }
     }
 
@@ -788,19 +817,106 @@ impl DesktopApp {
         self.start_slot_fetch(SlotKind::Gateway);
     }
 
-    /// 按失效前缀发起对应取数（status 组、配置与用量；其余域在 P6~P9 接入）。
+    /// 按失效前缀发起对应取数（status 组、配置、日志与用量；其余域在 P6~P9 接入）。
+    ///
+    /// S7：失效域只在对应视图可见时重取；不可见时只标脏，回到可见时由
+    /// [`Self::sync_route_data`] 触发一次重取。
     pub fn fetch_dirty(&mut self, prefixes: Vec<&'static [&'static str]>) {
         for prefix in prefixes {
             match prefix {
                 ["status", "gateway"] => self.start_slot_fetch(SlotKind::Gateway),
                 ["status", "runtime-control"] => self.start_slot_fetch(SlotKind::RuntimeControl),
                 ["config"] => self.start_config_load(true),
-                // `usage-updated`：只在路由密钥页可见时刷新最后使用与额度用量（S7）。
-                ["usage"] if self.ui_state.route == Route::ApiKeys => {
-                    self.start_api_key_usage_fetch(false);
+                // `log-appended` / `inflight-changed`：只在调用日志页可见时重取。
+                ["callLogs"] => {
+                    if self.ui_state.route == Route::CallLogs {
+                        self.start_call_logs_fetch(false);
+                    } else {
+                        self.state.invalidator.mark_dirty(&["callLogs"]);
+                    }
+                }
+                // `usage-updated`：路由密钥页刷新最后使用与额度用量；使用统计页
+                // 刷新双快照；其余视图只标脏（S7）。
+                ["usage"] => match self.ui_state.route {
+                    Route::ApiKeys => self.start_api_key_usage_fetch(false),
+                    Route::UsageStats => {
+                        self.start_usage_stats_fetch(FetchPlan::both());
+                    }
+                    _ => self.state.invalidator.mark_dirty(&["usage"]),
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// 路由切换与脏域出队：进入调用日志 / 使用统计页时发起一次取数；同路由
+    /// 下积压的脏域（隐藏期间被标脏）在此补取。
+    fn sync_route_data(&mut self) {
+        let route = self.ui_state.route.clone();
+        if route != self.last_route {
+            self.last_route = route.clone();
+            match route {
+                Route::CallLogs => {
+                    self.state.invalidator.clear_dirty(&["callLogs"]);
+                    self.start_call_logs_fetch(false);
+                }
+                Route::UsageStats => {
+                    self.state.invalidator.clear_dirty(&["usage"]);
+                    self.start_usage_stats_fetch(FetchPlan::both());
                 }
                 _ => {}
             }
+            return;
+        }
+        match route {
+            Route::CallLogs if self.state.invalidator.is_stale(&["callLogs"]) => {
+                self.state.invalidator.clear_dirty(&["callLogs"]);
+                self.start_call_logs_fetch(false);
+            }
+            Route::UsageStats if self.state.invalidator.is_stale(&["usage"]) => {
+                self.state.invalidator.clear_dirty(&["usage"]);
+                self.start_usage_stats_fetch(FetchPlan::both());
+            }
+            _ => {}
+        }
+    }
+
+    /// 发起一次 `getCallLogs`（手动刷新显示旋转反馈）。
+    fn start_call_logs_fetch(&mut self, manual: bool) {
+        let seq = self.ui_state.call_logs.begin_fetch(manual);
+        let args = vec![self.ui_state.call_logs.filter.args()];
+        self.send_rpc(
+            PendingRequest::CallLogs { seq },
+            ApiMethod::GetCallLogs,
+            args,
+        );
+    }
+
+    /// 按计划发起使用统计的范围快照 / 活跃度快照取数（两者各有世代）。
+    fn start_usage_stats_fetch(&mut self, plan: FetchPlan) {
+        if plan.stats {
+            let seq = self.ui_state.usage_stats.begin_stats_fetch();
+            let args = self.ui_state.usage_stats.stats_request_args();
+            self.send_rpc(
+                PendingRequest::UsageStats {
+                    kind: UsageStatsKind::Stats,
+                    seq,
+                },
+                ApiMethod::GetUsageStats,
+                args,
+            );
+        }
+        if plan.activity {
+            let seq = self.ui_state.usage_stats.begin_activity_fetch();
+            let args = self.ui_state.usage_stats.activity_request_args();
+            self.send_rpc(
+                PendingRequest::UsageStats {
+                    kind: UsageStatsKind::Activity,
+                    seq,
+                },
+                ApiMethod::GetUsageStats,
+                args,
+            );
         }
     }
 
@@ -1269,6 +1385,30 @@ impl DesktopApp {
                     .detail
                     .apply_speed_result(&provider_id, seq, parsed);
             }
+            PendingRequest::CallLogs { seq } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<CallLogPage>(ApiMethod::GetCallLogs, &value),
+                    Err(error) => Err(error.reason()),
+                };
+                if !self.ui_state.call_logs.apply_page(seq, parsed) {
+                    log::recoverable(&format!("丢弃过期的调用日志回包 (seq {seq})"));
+                }
+            }
+            PendingRequest::UsageStats { kind, seq } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<UsageStatsSnapshot>(ApiMethod::GetUsageStats, &value),
+                    Err(error) => Err(error.reason()),
+                };
+                let applied = match kind {
+                    UsageStatsKind::Stats => self.ui_state.usage_stats.apply_stats(seq, parsed),
+                    UsageStatsKind::Activity => {
+                        self.ui_state.usage_stats.apply_activity(seq, parsed)
+                    }
+                };
+                if !applied {
+                    log::recoverable(&format!("丢弃过期的用量统计回包 (seq {seq})"));
+                }
+            }
         }
     }
 
@@ -1377,6 +1517,9 @@ impl DesktopApp {
                     .invalidator
                     .mark_dirty(&["status", "runtime-control"]);
                 self.state.invalidator.mark_dirty(&["config"]);
+                // 降级轮询同样覆盖日志与统计（不可见时 fetch_dirty 只标脏）。
+                self.state.invalidator.mark_dirty(&["callLogs"]);
+                self.state.invalidator.mark_dirty(&["usage"]);
                 let prefixes = self.state.invalidator.take_due(now);
                 self.fetch_dirty(prefixes);
             }
@@ -1529,7 +1672,43 @@ impl DesktopApp {
             self.apply_providers_action(action);
             changed = true;
         }
+        for action in actions.call_logs {
+            self.apply_call_logs_action(action);
+            changed = true;
+        }
+        for action in actions.usage_stats {
+            self.apply_usage_stats_action(action);
+            changed = true;
+        }
         changed
+    }
+
+    /// 应用调用日志页产出的意图（取数、打开详情 / 去定价）。
+    fn apply_call_logs_action(&mut self, action: CallLogsAction) {
+        match action {
+            CallLogsAction::Fetch { manual } => self.start_call_logs_fetch(manual),
+            CallLogsAction::OpenDetail { request_id } => {
+                self.ui_state.navigate(Route::CallLogDetail { request_id });
+            }
+            CallLogsAction::OpenPricing {
+                provider_id,
+                provider_name,
+                model,
+            } => {
+                self.ui_state
+                    .providers
+                    .request_pricing(provider_id, provider_name, model);
+                self.ui_state.model_management_tab = ModelManagementTab::Providers;
+                self.ui_state.navigate(Route::Providers);
+            }
+        }
+    }
+
+    /// 应用使用统计页产出的意图（双快照取数）。
+    fn apply_usage_stats_action(&mut self, action: UsageStatsAction) {
+        match action {
+            UsageStatsAction::Fetch(plan) => self.start_usage_stats_fetch(plan),
+        }
     }
 
     /// 应用供应商页产出的意图（端点检测、模型拉取、连通性 / 凭据统计 / 清冷却 / 测速、跳转代理设置）。
@@ -1794,10 +1973,12 @@ impl App for DesktopApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         self.check_drain_timeout(ui.elapsed());
         self.poll_export_dialog(ui);
+        self.sync_route_data();
 
         let before_revision = self.state.config.revision();
         let actions = shell::view(ui, &mut self.state, &mut self.ui_state);
         let mut changed = self.apply_shell_actions(actions);
+        self.sync_route_data();
 
         let now = ui.elapsed();
         self.flush_config_effects(now);
@@ -1820,6 +2001,15 @@ impl App for DesktopApp {
 
     fn close_requested(&mut self, _window: Window) -> bool {
         self.request_close()
+    }
+
+    /// 自绘区域：用量趋势图（仅在统计页可见时绘制）。
+    fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
+        if tag == crate::widgets::charts::TREND_CHART_TAG
+            && self.ui_state.route == Route::UsageStats
+        {
+            self.ui_state.usage_stats.chart.paint(frame, rect);
+        }
     }
 
     fn update(&mut self, app: &mut AppControl<'_>) {

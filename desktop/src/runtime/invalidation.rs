@@ -198,6 +198,11 @@ impl DomainInvalidator {
         self.dirty.contains(prefix)
     }
 
+    /// 清除某个前缀的脏标记（视图变为可见并已发起重取时调用）。
+    pub fn clear_dirty(&mut self, prefix: &'static [&'static str]) {
+        self.dirty.remove(prefix);
+    }
+
     /// 处理到期的失效：总是先标脏；只有视图可见时才交出待重取前缀（并清空脏集合）。
     pub fn take_due(&mut self, now: Instant) -> Vec<&'static [&'static str]> {
         for (_, prefixes) in self.coalescer.flush_due(now) {

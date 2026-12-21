@@ -38,6 +38,10 @@ pub struct ShellActions {
     pub api_keys: Vec<ApiKeysAction>,
     /// 供应商域产出的意图（端点协议检测）。
     pub providers: Vec<crate::features::providers::ProvidersAction>,
+    /// 调用日志域产出的意图（取数、打开详情 / 去定价）。
+    pub call_logs: Vec<crate::features::call_logs::CallLogsAction>,
+    /// 使用统计域产出的意图（双快照取数）。
+    pub usage_stats: Vec<crate::features::usage_stats::UsageStatsAction>,
 }
 
 fn sidebar_connection(connection: ConnectionView) -> SidebarConnection {
@@ -62,6 +66,23 @@ fn display_endpoint(app: &AppState) -> String {
         })
         .unwrap_or("");
     normalize_display_endpoint(raw.trim())
+}
+
+/// 展示币种与汇率（配置未加载或汇率非法时回落 CNY / 7.2）。
+pub fn cost_display(
+    draft: Option<&wr_viewmodel::dto::config::AppConfig>,
+) -> (wr_viewmodel::format::DisplayCurrency, f64) {
+    match draft {
+        Some(config) => {
+            let rate = if config.cost.usd_cny_rate.is_finite() && config.cost.usd_cny_rate > 0.0 {
+                config.cost.usd_cny_rate
+            } else {
+                7.2
+            };
+            (config.cost.display_currency, rate)
+        }
+        None => (wr_viewmodel::format::DisplayCurrency::Cny, 7.2),
+    }
 }
 
 fn translate_gateway_error(lang: Lang, raw: Option<&str>) -> String {
@@ -346,6 +367,57 @@ fn main_content(
                     })
                 };
                 actions.providers.extend(outcome);
+            }
+            Route::CallLogs => {
+                let number_locale = app.number_locale();
+                let outcome = {
+                    let AppState { config, .. } = &mut *app;
+                    let UiState {
+                        call_logs,
+                        clipboard,
+                        ..
+                    } = &mut *ui_state;
+                    let (currency, usd_cny_rate) = cost_display(config.draft());
+                    let ctx = crate::features::call_logs::CallLogsContext {
+                        lang,
+                        compact,
+                        number_locale,
+                        currency,
+                        usd_cny_rate,
+                    };
+                    layout::page_frame(ui, compact, |ui| {
+                        crate::features::call_logs::view(ui, call_logs, clipboard, &ctx)
+                    })
+                };
+                actions.call_logs.extend(outcome.actions);
+            }
+            Route::UsageStats => {
+                let number_locale = app.number_locale();
+                let outcome = {
+                    let AppState {
+                        config, gateway, ..
+                    } = &mut *app;
+                    let UiState { usage_stats, .. } = &mut *ui_state;
+                    let draft = config.draft();
+                    let (currency, usd_cny_rate) = cost_display(draft);
+                    let api_keys: &[wr_viewmodel::dto::config::ApiKeyConfig] = draft
+                        .map(|config| config.api_keys.as_slice())
+                        .unwrap_or(&[]);
+                    let gateway_state = gateway.data().map(|status| status.state.as_str());
+                    let ctx = crate::features::usage_stats::UsageStatsContext {
+                        lang,
+                        compact,
+                        number_locale,
+                        currency,
+                        usd_cny_rate,
+                        api_keys,
+                        gateway_state,
+                    };
+                    layout::page_frame(ui, compact, |ui| {
+                        crate::features::usage_stats::view(ui, usage_stats, &ctx)
+                    })
+                };
+                actions.usage_stats.extend(outcome.actions);
             }
             other => placeholder(ui, other, lang, compact),
         }

@@ -417,7 +417,7 @@
 
 - **规则**：CPUI `Style::overflow_hidden()` 会让容器在布局主轴方向不再随内容生长；纵向容器必须显式给高度、`max_h` 或让它 grow，否则高度只剩 padding，子控件同时被裁出命中区。需要圆角裁切又不想固定高度时，宁可去掉 `overflow_hidden`，或改为只裁横向。
 - **why**：P3 快速开始顶部三步卡片容器用 `overflow_hidden()` 做圆角裁切且未给高度，整块塌成 0 高：文字仍在无障碍树（`full` rect）里，但命中区 `clips ∩ full` 为空，cpui-test 点页签/管理按钮全部无效；去掉 `overflow_hidden` 后恢复。同类风险在路由密钥列表、模型面板等所有圆角容器。
-- **证据**：seen 1（2026-12-20，`desktop/src/features/quickstart/view.rs` 的三步卡片容器；cpui 0.4.1 `Style::overflow_hidden` 文档与 `Context::after_layout` 的 `clips` 计算）。
+- **证据**：seen 2（2026-12-20，`desktop/src/features/quickstart/view.rs` 的三步卡片容器；cpui 0.4.1 `Style::overflow_hidden` 文档与 `Context::after_layout` 的 `clips` 计算；2026-12-21 P8 `desktop/src/features/call_logs/details.rs` 尝试表容器加 `overflow_hidden()` 后高度塌成 1px，行溢出并被下一条日志行盖住，展开行「查看详情」点击被吞；去掉后恢复）。
 - **应用**：任何用 `overflow_hidden` 的 CPUI 容器；cpui-test 里「可访问树有名字但点击不生效」先查裁剪区与容器高度。
 
 ### L-039
@@ -455,3 +455,12 @@
 - **why**：P7 密钥池测试 `inline_key_edit_reveal_and_empty_keeps_old` 出现「保存成功但编辑态仍在」；追查发现 press 帧失焦已提交、release 帧命中位置上的掩码按钮重开编辑（draft 为刚保存的新密钥）。密码输入断言 `Role::TextInput` 找不到，改 `Role::PasswordInput` 后通过；掩码与权重按钮因 `aria_label` 覆盖文本而无法按显示值定位。
 - **证据**：seen 1（2026-12-21，`desktop/src/features/providers/credentials.rs`、`desktop/src/ui/components/password_field.rs`、`desktop/tests/provider_api_keys.rs`）。
 - **应用**：CPUI 立即模式里所有「失焦会改布局」的编辑交互；处理密码输入与带文案按钮的无障碍名 / 断言时。
+
+### L-043
+
+**CPUI 宽内容会按 min-content 撑开主内容列；表头 overlay 会拦截后续浮层；Dialog 宽度固定**
+
+- **规则**：① 页面内含宽内容（1310 宽表、53 周热力图、两列 284 高卡片）时，给页面根列与滚动内容列**固定宽度** `layout::inner_width(ui, compact)`（窗口宽 − 侧栏 − 页面左右内边距；紧凑态无侧栏），否则 CPUI 会按子内容的 min-content 把 `page_frame` 与主内容列整体撑出视口，卡片半宽、热力图格尺寸与工具栏位置全部错位。② `ui.overlay(...)` 参与命中测试并按声明顺序盖住之后声明的内容：用 overlay 做粘性表头会盖住工具栏展开的下拉选项，点选项被吞。表头改为正常布局流 + 上一帧横向偏移回传（`ui.local_mut` 存偏移 + 不一致时 `request_repaint` 追帧），不再用 overlay。③ CPUI `Dialog` 宽度固定且不可配，弹窗内容列不要写死大于对话框的 `.w(...)`，用 `.w_fill()` + 两列等自适应布局，否则右侧列被裁。
+- **why**：P8 使用统计页在 1280 宽度下双列卡片被撑到 1268 宽、活跃度格按 24px 上限撑出窗口（「客户端」维度页签与热力图格子坐标 x>1490 点不到）；调用日志页表头 overlay 挡住工具栏密钥下拉的选项点击（选完仍显示「全部密钥」）；当明细弹窗 `w(520)` 右列被裁；尝试表容器 `overflow_hidden()` 复现 L-038。
+- **证据**：seen 1（2026-12-21，`desktop/src/widgets/wide_table.rs`、`desktop/src/ui/layout.rs` 的 `inner_width`、`desktop/src/features/usage_stats/{view,activity}.rs`、`desktop/tests/{call_logs,usage_stats}.rs`）。
+- **应用**：CPUI 新页面含宽表 / 固定高度卡片 / 固定表头 / 自绘区间；cpui-test 报「元素在窗口外」或下拉选项点不中时先查这两点。

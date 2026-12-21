@@ -77,6 +77,14 @@ pub struct ModelScopeDialogState {
     pub new_api_base_url: Option<String>,
 }
 
+/// 从调用日志「去定价」跳入的目标（跨视图参数）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PricingTarget {
+    pub provider_id: Option<String>,
+    pub provider_name: Option<String>,
+    pub model: String,
+}
+
 /// 界面上的一次性提示（校验错误用本地化文案键，RPC 异常保留原文）。
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToastMessage {
@@ -129,6 +137,8 @@ pub struct ProvidersUiState {
     pub detail: ProviderDetailState,
     /// 独立 RPC 成功后下一帧取走的成功提示（P7）。
     pub success_toast: Option<ToastMessage>,
+    /// 调用日志「去定价」待处理目标（P8；下一帧 sync 消费）。
+    pub pricing_target: Option<PricingTarget>,
 }
 
 impl Default for ProvidersUiState {
@@ -164,7 +174,22 @@ impl ProvidersUiState {
             toast: None,
             detail: ProviderDetailState::new(),
             success_toast: None,
+            pricing_target: None,
         }
+    }
+
+    /// 记录一次「去定价」跳转目标（由 app 在调用日志页触发）。
+    pub fn request_pricing(
+        &mut self,
+        provider_id: Option<String>,
+        provider_name: Option<String>,
+        model: String,
+    ) {
+        self.pricing_target = Some(PricingTarget {
+            provider_id,
+            provider_name,
+            model,
+        });
     }
 
     /// 每帧入口：校正选中项、同步按 id 键控的派生状态、按需重算列表缓存。
@@ -176,6 +201,37 @@ impl ProvidersUiState {
             self.reset_provider_scoped();
             return;
         };
+        // 从调用日志「去定价」跳入：选中对应供应商并直接打开该模型的编辑弹窗。
+        let mut open_pricing_model: Option<(String, String)> = None;
+        if let Some(target) = self.pricing_target.take() {
+            self.query.clear();
+            if let Some((index, provider)) = config.providers.iter().enumerate().find(|(_, p)| {
+                target
+                    .provider_id
+                    .as_deref()
+                    .is_some_and(|id| p.id.as_deref() == Some(id))
+                    || target
+                        .provider_name
+                        .as_deref()
+                        .is_some_and(|name| p.name.as_deref() == Some(name))
+            }) {
+                let key = model::provider_key(provider, index);
+                self.select(&key);
+                let suffix = format!("/{}", target.model);
+                let model = provider
+                    .models
+                    .as_ref()
+                    .and_then(|models| {
+                        models.iter().find(|name| {
+                            name.as_str() == target.model.as_str() || name.ends_with(&suffix)
+                        })
+                    })
+                    .cloned();
+                if let Some(model) = model {
+                    open_pricing_model = Some((key, model));
+                }
+            }
+        }
         let ids = provider_keys(config);
         let next_selected = match self.selected_id.as_deref() {
             Some(id) if ids.iter().any(|item| item == id) => Some(id.to_owned()),
@@ -192,6 +248,11 @@ impl ProvidersUiState {
         let Some(provider) = find_provider(config, &selected) else {
             return;
         };
+        if let Some((owner, model)) = open_pricing_model
+            && owner == selected
+        {
+            self.detail.open_edit_model(&selected, provider, &model);
+        }
         // 名称输入缓冲：只在切换供应商时从配置播种（S2：不覆盖正在输入的内容）。
         if self.name_owner_id.as_deref() != Some(selected.as_str()) {
             self.name_owner_id = Some(selected.clone());

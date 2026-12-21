@@ -272,6 +272,12 @@ pub struct FakeRpc {
     pub clear_cooldown: Option<Value>,
     /// `testApiEndpoints` 的回包（P7）。
     pub speed_results: Value,
+    /// `getCallLogs` 的回包（P8）。
+    pub call_logs: Value,
+    /// `getUsageStats` 的回包（P8）：按 period 覆盖，缺省回落 `usage_stats`。
+    pub usage_stats_by_period: std::collections::BTreeMap<String, Value>,
+    /// `getUsageStats` 的默认回包（P8）。
+    pub usage_stats: Value,
 }
 
 impl FakeRpc {
@@ -309,6 +315,9 @@ impl FakeRpc {
             credential_stats: json!({"providers": []}),
             clear_cooldown: None,
             speed_results: json!([]),
+            call_logs: empty_call_log_page_json(),
+            usage_stats_by_period: std::collections::BTreeMap::new(),
+            usage_stats: empty_usage_snapshot_json("today"),
         }
     }
 
@@ -417,6 +426,15 @@ impl FakeRpc {
                 }))
             }
             ApiMethod::TestApiEndpoints => Ok(self.speed_results.clone()),
+            ApiMethod::GetCallLogs => Ok(self.call_logs.clone()),
+            ApiMethod::GetUsageStats => {
+                let period = args.first().and_then(Value::as_str).unwrap_or("today");
+                Ok(self
+                    .usage_stats_by_period
+                    .get(period)
+                    .cloned()
+                    .unwrap_or_else(|| self.usage_stats.clone()))
+            }
             other => Err(ManagementError::Rejected {
                 method: other,
                 reason: format!("fake server 未实现 {}", other.name()),
@@ -443,4 +461,67 @@ pub fn client_for(rpc: &Arc<Mutex<FakeRpc>>) -> Arc<FakeClient> {
 /// 带同步假客户端的设置页测试 Harness（1280×820 亮色）。
 pub fn settings_harness(state: AppState, client: Arc<FakeClient>) -> Harness<DesktopApp> {
     harness(DesktopApp::for_harness_with_client(state, client))
+}
+
+/// 空调用日志页回包（`FakeRpc` 默认夹具）。
+pub fn empty_call_log_page_json() -> Value {
+    json!({
+        "generatedAt": "2026-12-21T00:00:00Z",
+        "items": [],
+        "options": {"credentials": [], "models": []},
+        "page": 1,
+        "pageSize": 25,
+        "statusCounts": {"all": 0, "canceled": 0, "completed": 0, "failed": 0, "pending": 0, "processing": 0},
+        "total": 0,
+        "totalRows": 0,
+        "totalPages": 1,
+        "windowSize": 2000
+    })
+}
+
+/// 空用量快照回包（`FakeRpc` 默认夹具）。
+pub fn empty_usage_snapshot_json(range: &str) -> Value {
+    json!({
+        "clientModels": [],
+        "generatedAt": "2026-12-21T00:00:00Z",
+        "modelSeries": [],
+        "models": [],
+        "providerModels": [],
+        "range": range,
+        "recentRequests": [],
+        "series": [],
+        "totals": {
+            "avgDurationMs": 0.0,
+            "cacheRatio": 0.0,
+            "cacheTokens": 0,
+            "cacheWriteTokens": 0,
+            "costUsd": 0.0,
+            "errorCount": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "requestCount": 0,
+            "successRate": 0.0,
+            "totalTokens": 0,
+            "unpricedRequests": 0
+        }
+    })
+}
+
+/// 带同步假客户端的调用日志 / 使用统计页 Harness：导航到指定路由并渲染两帧。
+pub fn data_page_harness(
+    mut state: AppState,
+    route: wrouter_desktop::features::shell::Route,
+    rpc_setup: impl FnOnce(&mut FakeRpc),
+    lang: Lang,
+) -> Harness<DesktopApp> {
+    state.lang = lang;
+    let rpc = shared_rpc(&state);
+    rpc_setup(&mut rpc.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+    let client = client_for(&rpc);
+    let mut app = DesktopApp::for_harness_with_client(state, client);
+    app.ui_state.navigate(route);
+    let mut h = harness(app);
+    h.frame();
+    h.frame();
+    h
 }

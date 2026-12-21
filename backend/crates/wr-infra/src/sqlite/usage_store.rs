@@ -20,7 +20,7 @@
 //!
 //! JSON 键序与 Python dict 字面量逐位对齐(R5.9 管理面 parity 比对响应体)。
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, Local, NaiveDate, TimeZone, Utc};
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value};
 
@@ -331,11 +331,7 @@ pub(crate) fn load_rows(
 
 /// 派生表是否已是当前列名(20261108_01 §13)。旧表在升级重建失败时会被
 /// 保留;此时读取侧必须退回原始行聚合,不能拿旧列名去查新表。
-fn table_has_column(
-    connection: &Connection,
-    table: &str,
-    column: &str,
-) -> Result<bool, PortError> {
+fn table_has_column(connection: &Connection, table: &str, column: &str) -> Result<bool, PortError> {
     let count: i64 = connection
         .query_row(
             "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name=?2",
@@ -765,10 +761,7 @@ fn strips_hidden_reasoning(item: &Map<String, Value>) -> bool {
 /// (`duration_ms − first_byte_ms`)与既有突发守卫;旧数据不迁移,
 /// 口径断代见方案 §8。旧行来源标记为 [`DecodeSource::LegacyDecodeWindow`],
 /// 统计页只聚合新口径样本。
-pub(crate) fn decode_tps_sample(
-    item: &Map<String, Value>,
-    is_error: bool,
-) -> Option<DecodeSample> {
+pub(crate) fn decode_tps_sample(item: &Map<String, Value>, is_error: bool) -> Option<DecodeSample> {
     if is_error {
         return None;
     }
@@ -1378,7 +1371,10 @@ impl GroupRow {
         map.insert("requestCount".to_owned(), Value::from(total.request_count));
         map.insert("totalTokens".to_owned(), Value::from(total.total_tokens));
         map.insert("costUsd".to_owned(), number(round_even(total.cost_usd, 10)));
-        map.insert("unpricedRequests".to_owned(), Value::from(total.unpriced_count));
+        map.insert(
+            "unpricedRequests".to_owned(),
+            Value::from(total.unpriced_count),
+        );
         map.insert("avgDurationMs".to_owned(), number(total.avg_duration()));
         map.insert("cacheRatio".to_owned(), number(total.cache_ratio()));
         map.insert("cacheTokens".to_owned(), Value::from(total.cache_tokens));
@@ -1391,10 +1387,7 @@ impl GroupRow {
             "avgFirstByteMs".to_owned(),
             number(total.avg_first_byte_ms()),
         );
-        map.insert(
-            "avgDecodeTps".to_owned(),
-            number(total.avg_decode_tps()),
-        );
+        map.insert("avgDecodeTps".to_owned(), number(total.avg_decode_tps()));
         map.insert("key".to_owned(), string(self.key.clone()));
         map.insert("label".to_owned(), string(self.label.clone()));
         map.insert("maxShare".to_owned(), number(max_share));
@@ -1593,7 +1586,10 @@ impl UsageAggregate {
         } else {
             catalog.display_name(&label_provider)
         };
-        let provider_label = format!("{} / {} / {}", display_provider, dims.api_key_id, base_model);
+        let provider_label = format!(
+            "{} / {} / {}",
+            display_provider, dims.api_key_id, base_model
+        );
         self.provider_models
             .get_or_insert_with(&provider_key, || GroupRow {
                 total: Accumulator::default(),
@@ -1647,12 +1643,39 @@ fn tuple_key(internal: &str) -> String {
 }
 
 fn bucket_key(moment: DateTime<Utc>, bucket_seconds: i64) -> String {
-    let epoch = moment.timestamp();
-    let floored = epoch - epoch.rem_euclid(bucket_seconds);
-    Utc.timestamp_opt(floored, 0)
-        .single()
-        .map(|value| iso_format(&value))
-        .unwrap_or_default()
+    let local = moment.with_timezone(&Local);
+    let offset = *local.offset();
+    series_bucket_key(moment, bucket_seconds, offset)
+}
+
+/// 带显式时区偏移的桶键（跨日边界单测用固定时区，L1）。
+///
+/// 日桶（`bucket_seconds >= 86400`）按**本地日历日**切分：桶键取该本地日
+/// 零点对应的 UTC 时刻（`iso_format`），范围边界（`today` / 自定义窗口）
+/// 同样按本地日切，两者口径一致；小时桶仍按 UTC 整点切分（rollup 的
+/// 小时桶与 `hybrid_split` 依赖该对齐）。
+fn series_bucket_key(moment: DateTime<Utc>, bucket_seconds: i64, offset: FixedOffset) -> String {
+    if bucket_seconds >= 86_400 {
+        let date = moment.with_timezone(&offset).date_naive();
+        iso_format(&local_midnight_in(date, offset))
+    } else {
+        let epoch = moment.timestamp();
+        let floored = epoch - epoch.rem_euclid(bucket_seconds);
+        Utc.timestamp_opt(floored, 0)
+            .single()
+            .map(|value| iso_format(&value))
+            .unwrap_or_default()
+    }
+}
+
+/// 某本地日历日在指定偏移下的零点（UTC 时刻）。
+fn local_midnight_in(date: NaiveDate, offset: FixedOffset) -> DateTime<Utc> {
+    let naive = date.and_hms_opt(0, 0, 0).unwrap_or_default();
+    offset
+        .from_local_datetime(&naive)
+        .earliest()
+        .map(|moment| moment.with_timezone(&Utc))
+        .unwrap_or_else(|| Utc.from_utc_datetime(&naive))
 }
 
 /// 桶键 → 本地时区轴标签(小时桶 `MM-DD HH:00`,天桶 `MM-DD`)。
@@ -1695,6 +1718,11 @@ fn complete_buckets(
         Some(moment) => moment.timestamp().saturating_sub(1).min(now_epoch),
         None => now_epoch,
     };
+    if bucket_seconds >= 86_400 {
+        // 日桶按本地日历日补零（L1）：逐本地日推进，跨 DST 也不会偏小时。
+        complete_local_days(buckets, min_created, last_allowed);
+        return;
+    }
     let mut current = start_epoch - start_epoch.rem_euclid(bucket_seconds);
     while current <= last_allowed {
         if let Some(moment) = Utc.timestamp_opt(current, 0).single() {
@@ -1703,6 +1731,47 @@ fn complete_buckets(
             entry.label = bucket_label(&key, bucket_seconds);
         }
         current += bucket_seconds;
+    }
+}
+
+/// 某本地日历日的本地零点（UTC 时刻，按 `Local` 当前时区规则，跨 DST 正确）。
+fn local_midnight_local(date: NaiveDate) -> DateTime<Utc> {
+    let naive = date.and_hms_opt(0, 0, 0).unwrap_or_default();
+    Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .map(|moment| moment.with_timezone(&Utc))
+        .unwrap_or_else(|| Utc.from_utc_datetime(&naive))
+}
+
+/// 日桶补零：从范围起点（或最早非空桶的本地日）起逐本地日历日补到
+/// `last_allowed_epoch` 所在的本地日（L1）。
+fn complete_local_days(
+    buckets: &mut OrderedTable<SeriesRow>,
+    min_created: Option<DateTime<Utc>>,
+    last_allowed_epoch: i64,
+) {
+    let last_moment = Utc
+        .timestamp_opt(last_allowed_epoch.max(0), 0)
+        .single()
+        .unwrap_or_else(Utc::now);
+    let last_date = last_moment.with_timezone(&Local).date_naive();
+    let start_date = match min_created {
+        Some(moment) => moment.with_timezone(&Local).date_naive(),
+        None => buckets
+            .entries
+            .iter()
+            .filter_map(|(key, _)| parse_iso(key))
+            .map(|moment| moment.with_timezone(&Local).date_naive())
+            .min()
+            .unwrap_or(last_date),
+    };
+    let mut date = start_date;
+    while date <= last_date {
+        let key = iso_format(&local_midnight_local(date));
+        let entry = buckets.get_or_insert_with(&key, || SeriesRow::new(&key));
+        entry.label = bucket_label(&key, 86_400);
+        date += chrono::Duration::days(1);
     }
 }
 
@@ -1815,7 +1884,8 @@ pub(crate) fn hybrid_split(
         }
         None => rollup_floor,
     };
-    let hi_bind = Utc.timestamp_opt(rollup_min, 0)
+    let hi_bind = Utc
+        .timestamp_opt(rollup_min, 0)
         .single()
         .map(|moment| moment.format("%Y-%m-%d %H:%M:%S").to_string());
     (hi_bind, rollup_min)
@@ -2038,20 +2108,19 @@ impl UsageStore for SqliteStore {
                 .read(move |connection| {
                     // 旧派生表(升级重建失败被保留)不做卷积读取 —— 列名
                     // 已变,查询必然失败;退回原始行聚合保证数值正确。
-                    let rollup_current = table_has_column(connection, "usage_rollup", "decode_tokens")?
-                        && table_has_column(connection, "usage_rollup", "cache_write_tokens")?
-                        && table_has_column(
-                            connection,
-                            "usage_rollup",
-                            "cache_hit_denominator_tokens",
-                        )?;
+                    let rollup_current =
+                        table_has_column(connection, "usage_rollup", "decode_tokens")?
+                            && table_has_column(connection, "usage_rollup", "cache_write_tokens")?
+                            && table_has_column(
+                                connection,
+                                "usage_rollup",
+                                "cache_hit_denominator_tokens",
+                            )?;
                     let rollup_floor: Option<i64> = if rollup_current {
                         connection
-                            .query_row(
-                                "SELECT MIN(bucket_epoch) FROM usage_rollup",
-                                [],
-                                |row| row.get::<_, Option<i64>>(0),
-                            )
+                            .query_row("SELECT MIN(bucket_epoch) FROM usage_rollup", [], |row| {
+                                row.get::<_, Option<i64>>(0)
+                            })
                             .context("probe usage_rollup coverage")?
                     } else {
                         None
@@ -2068,8 +2137,7 @@ impl UsageStore for SqliteStore {
                         }
                         None => (max_bind.clone(), None),
                     };
-                    let rows =
-                        load_rows(connection, bind.as_deref(), raw_hi_bind.as_deref())?;
+                    let rows = load_rows(connection, bind.as_deref(), raw_hi_bind.as_deref())?;
                     let (rollup_rows, recent_candidates) = match rollup_min {
                         Some(min) => {
                             let rollup = load_rollup_rows(connection, min, max_epoch)?;
@@ -2186,14 +2254,8 @@ impl UsageStore for SqliteStore {
                     ("outputTokens", Value::from(totals.output_tokens)),
                     ("requestCount", Value::from(totals.request_count)),
                     ("successRate", number(totals.success_rate())),
-                    (
-                        "avgFirstByteMs",
-                        number(totals.avg_first_byte_ms()),
-                    ),
-                    (
-                        "avgDecodeTps",
-                        number(totals.avg_decode_tps()),
-                    ),
+                    ("avgFirstByteMs", number(totals.avg_first_byte_ms())),
+                    ("avgDecodeTps", number(totals.avg_decode_tps())),
                     ("totalTokens", Value::from(totals.total_tokens)),
                     // 阶段四 C-8:首字延迟 / 吞吐的分位数(无样本 → 0,
                     // 与 `avgFirstByteMs` 的空样本口径一致)。分位数取
@@ -2356,3 +2418,7 @@ mod stage_one_metrics_tests;
 /// 阶段四 C-8:分位数(直方图)口径。
 #[cfg(test)]
 mod quantile_tests;
+
+/// L1 回归:日桶按本地日切分。
+#[cfg(test)]
+mod local_day_bucket_tests;

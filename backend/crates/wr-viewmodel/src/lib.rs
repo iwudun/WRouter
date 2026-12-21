@@ -31,6 +31,7 @@ impl Lang {
 }
 
 pub mod api_keys;
+pub mod call_logs;
 pub mod common;
 pub mod config;
 pub mod datetime;
@@ -50,3 +51,4 @@ pub mod rpc_error;
 pub mod url;
 pub mod usage;
 pub mod usage_activity;
+pub mod usage_view;

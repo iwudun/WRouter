@@ -49,6 +49,46 @@ pub fn parse_datetime(value: &str) -> Option<DateTime<Local>> {
     None
 }
 
+/// 解析时间串为 Unix 毫秒（在途耗时插值 / 冻结用，L12）。
+pub fn epoch_millis(value: &str) -> Option<i64> {
+    parse_datetime(value).map(|dt| dt.timestamp_millis())
+}
+
+/// 星期全称（跟随界面语言：zh `星期一`… / en `Monday`…）。
+pub fn format_weekday_long(date: NaiveDate, lang: Lang) -> String {
+    let weekday = date.weekday();
+    match lang {
+        Lang::Zh => match weekday {
+            chrono::Weekday::Mon => "星期一",
+            chrono::Weekday::Tue => "星期二",
+            chrono::Weekday::Wed => "星期三",
+            chrono::Weekday::Thu => "星期四",
+            chrono::Weekday::Fri => "星期五",
+            chrono::Weekday::Sat => "星期六",
+            chrono::Weekday::Sun => "星期日",
+        }
+        .to_owned(),
+        Lang::En => match weekday {
+            chrono::Weekday::Mon => "Monday",
+            chrono::Weekday::Tue => "Tuesday",
+            chrono::Weekday::Wed => "Wednesday",
+            chrono::Weekday::Thu => "Thursday",
+            chrono::Weekday::Fri => "Friday",
+            chrono::Weekday::Sat => "Saturday",
+            chrono::Weekday::Sun => "Sunday",
+        }
+        .to_owned(),
+    }
+}
+
+/// 年月标题（日期选择面板）：zh `2026年12月` / en `December 2026`。
+pub fn format_month_year(date: NaiveDate, lang: Lang) -> String {
+    match lang {
+        Lang::Zh => format!("{}年{}月", date.year(), date.month()),
+        Lang::En => format!("{} {}", long_month_en(date.month()), date.year()),
+    }
+}
+
 /// 本地时间 `YYYY-MM-DD HH:mm:ss`（`formatLogDateTime`）；无法解析返回空串。
 pub fn format_datetime_seconds(value: &str) -> String {
     let Some(dt) = parse_datetime(value) else {
@@ -184,7 +224,10 @@ pub fn local_datetime_iso(
 pub fn format_timestamp_millis(millis: f64, lang: Lang) -> String {
     let seconds = (millis / 1000.0).floor() as i64;
     let nanos = (((millis / 1000.0) - seconds as f64).max(0.0) * 1e9) as u32;
-    match Local.timestamp_opt(seconds, nanos.min(999_999_999)).single() {
+    match Local
+        .timestamp_opt(seconds, nanos.min(999_999_999))
+        .single()
+    {
         Some(dt) => format!(
             "{} {}",
             format_date_long(dt.date_naive(), lang),
@@ -292,5 +335,26 @@ mod tests {
         );
         assert_eq!(format_datetime_seconds("not a date"), "");
         assert_eq!(format_datetime_seconds(""), "");
+    }
+
+    #[test]
+    fn weekday_and_month_year_follow_language() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        assert_eq!(format_weekday_long(date, Lang::Zh), "星期一");
+        assert_eq!(format_weekday_long(date, Lang::En), "Monday");
+        assert_eq!(format_month_year(date, Lang::Zh), "2026年12月");
+        assert_eq!(format_month_year(date, Lang::En), "December 2026");
+    }
+
+    #[test]
+    fn epoch_millis_parses_offset_and_local_text() {
+        let iso = local_datetime_iso(2026, 12, 21, 1, 30).unwrap();
+        let parsed = parse_datetime(&iso).unwrap();
+        assert_eq!(epoch_millis(&iso), Some(parsed.timestamp_millis()));
+        assert_eq!(
+            epoch_millis("2026-12-21T00:00:00+00:00"),
+            Some(1_797_811_200_000)
+        );
+        assert_eq!(epoch_millis("bad"), None);
     }
 }

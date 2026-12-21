@@ -11,6 +11,7 @@ pub mod log;
 pub mod platform;
 pub mod runtime;
 pub mod ui;
+pub mod widgets;
 
 use std::sync::Arc;
 use std::time::Instant;
