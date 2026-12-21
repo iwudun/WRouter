@@ -7,7 +7,7 @@ use wr_viewmodel::dto::config::AppConfig;
 use wr_viewmodel::dto::providers::{BUILTIN_CLIENT_FINGERPRINT_PRESETS, GatewayProviderConfig};
 
 use crate::features::config::ConfigKernel;
-use crate::features::providers::detail_state::ProviderDetailState;
+use crate::features::providers::detail::ProviderDetailState;
 use crate::features::providers::{
     ProvidersAction, ProvidersContext, ProvidersOutcome, advanced_ops,
 };

@@ -307,7 +307,10 @@ mod tests {
         assert_eq!(random_base36(0), "");
         let id = random_base36(12);
         assert_eq!(id.len(), 12);
-        assert!(id.chars().all(|ch| ch.is_ascii_digit() || ch.is_ascii_lowercase()));
+        assert!(
+            id.chars()
+                .all(|ch| ch.is_ascii_digit() || ch.is_ascii_lowercase())
+        );
         assert_ne!(random_base36(12), random_base36(12));
     }
 

@@ -9,7 +9,7 @@ use wr_viewmodel::dto::providers::{
 };
 
 use crate::features::providers::ProvidersContext;
-use crate::features::providers::detail_state::{ConnectivityOutcome, ProviderDetailState};
+use crate::features::providers::detail::{ConnectivityOutcome, ProviderDetailState};
 use crate::features::providers::endpoints::wire_label;
 use crate::features::providers::models::{translate_probe_message, translate_probe_warning_text};
 use crate::ui::format::number_text;

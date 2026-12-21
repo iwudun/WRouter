@@ -10,9 +10,7 @@ use wr_viewmodel::providers::{
 };
 
 use crate::features::config::ConfigKernel;
-use crate::features::providers::detail_state::{
-    AddKeyValidation, InlineKeyField, ProviderDetailState,
-};
+use crate::features::providers::detail::{AddKeyValidation, InlineKeyField, ProviderDetailState};
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, credential_ops};
 use crate::ui::components::password_field::password_field;
@@ -228,23 +226,19 @@ pub fn view(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn account_row(
-    ui: &mut Ui<'_>,
-    detail: &mut ProviderDetailState,
-    kernel: &mut ConfigKernel,
-    provider_id: &str,
-    accounts: &[ProviderCredentialConfig],
-    account: &ProviderCredentialConfig,
-    fixed_mode: bool,
-    editable: bool,
+struct AccountStatus {
+    state_kind: &'static str,
+    badge_text: String,
+    badge_title: String,
+}
+
+fn account_status(
+    detail: &ProviderDetailState,
+    account_id: &str,
+    enabled: bool,
     lang: Lang,
-    outcome: &mut ProvidersOutcome,
-) {
-    let theme = ui.theme();
-    let muted = theme.muted_foreground;
-    let account_id = account.id.clone().unwrap_or_default();
-    let enabled = account.enabled != Some(false);
-    let stat = detail.stats.get(&account_id).cloned();
+) -> AccountStatus {
+    let stat = detail.stats.get(account_id).cloned();
     let now = crate::runtime::now_ms() as f64;
     let cooling = stat
         .as_ref()
@@ -291,7 +285,303 @@ fn account_row(
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
+    AccountStatus {
+        state_kind,
+        badge_text,
+        badge_title,
+    }
+}
 
+struct AccountRowFlags {
+    start_edit: Option<InlineKeyField>,
+    save_edit: bool,
+    cancel_edit: bool,
+    commit_edit: bool,
+    clear_clicked: bool,
+    remove_clicked: bool,
+    toggle_value: bool,
+    toggle_changed: bool,
+}
+
+impl AccountRowFlags {
+    fn new(enabled: bool) -> Self {
+        Self {
+            start_edit: None,
+            save_edit: false,
+            cancel_edit: false,
+            commit_edit: false,
+            clear_clicked: false,
+            remove_clicked: false,
+            toggle_value: enabled,
+            toggle_changed: false,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn account_name_cell(
+    ui: &mut Ui<'_>,
+    detail: &mut ProviderDetailState,
+    account: &ProviderCredentialConfig,
+    account_id: &str,
+    editing_field: Option<InlineKeyField>,
+    can_save: bool,
+    editable: bool,
+    lang: Lang,
+    flags: &mut AccountRowFlags,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    ui.container(Style::row().w(136.0).min_w(0.0).items_center().gap(4.0))
+        .children(|ui| {
+            if editing_field == Some(InlineKeyField::Label) {
+                let mut submitted = false;
+                if let Some(edit) = detail.inline_key_edit.as_mut() {
+                    let response = ui
+                        .text_input(&mut edit.draft)
+                        .w_fill()
+                        .aria_label(t(lang, TextKey::KeyName).to_owned())
+                        .disabled(!editable)
+                        .response();
+                    if response.submitted() {
+                        submitted = true;
+                    }
+                }
+                if submitted {
+                    flags.commit_edit = true;
+                }
+                if row_action_button(
+                    ui,
+                    lang,
+                    "Check",
+                    theme.success,
+                    TextKey::Save,
+                    !can_save || !editable,
+                ) {
+                    flags.save_edit = true;
+                }
+                if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
+                    flags.cancel_edit = true;
+                }
+            } else {
+                let label = account
+                    .label
+                    .clone()
+                    .filter(|label| !label.trim().is_empty())
+                    .unwrap_or_else(|| account_id.to_owned());
+                if ui
+                    .button(label)
+                    .ghost()
+                    .small()
+                    .disabled(!editable)
+                    .tooltip(t(lang, TextKey::KeyName).to_owned())
+                    .clicked()
+                {
+                    flags.start_edit = Some(InlineKeyField::Label);
+                }
+            }
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn account_key_cell(
+    ui: &mut Ui<'_>,
+    detail: &mut ProviderDetailState,
+    account: &ProviderCredentialConfig,
+    editing_field: Option<InlineKeyField>,
+    editable: bool,
+    status: &AccountStatus,
+    lang: Lang,
+    flags: &mut AccountRowFlags,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    ui.row()
+        .w_fill()
+        .min_w(0.0)
+        .items_center()
+        .gap(6.0)
+        .children(|ui| {
+            if editing_field == Some(InlineKeyField::ApiKey) {
+                if let Some(edit) = detail.inline_key_edit.as_mut() {
+                    let submitted = password_field(
+                        ui,
+                        &mut edit.draft,
+                        &mut edit.revealed,
+                        lang,
+                        t(lang, TextKey::APIKey),
+                        t(lang, TextKey::SetKey),
+                        !editable,
+                    );
+                    if submitted {
+                        flags.commit_edit = true;
+                    }
+                }
+                if row_action_button(ui, lang, "Check", theme.success, TextKey::Save, !editable) {
+                    flags.save_edit = true;
+                }
+                if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
+                    flags.cancel_edit = true;
+                }
+            } else {
+                let masked = credential_ops::masked_api_key(account.api_key.as_deref());
+                let label = if masked.is_empty() {
+                    t(lang, TextKey::NotSet).to_owned()
+                } else {
+                    masked
+                };
+                if ui
+                    .button(label)
+                    .ghost()
+                    .small()
+                    .w_fill()
+                    .disabled(!editable)
+                    .tooltip(t(lang, TextKey::EditAPIKey).to_owned())
+                    .clicked()
+                {
+                    flags.start_edit = Some(InlineKeyField::ApiKey);
+                }
+            }
+            let mut badge = ui.badge(status.badge_text.clone());
+            badge = match status.state_kind {
+                "ok" => badge.success(),
+                "cooling" => badge.warning(),
+                _ => badge,
+            };
+            if !status.badge_title.is_empty() {
+                badge = badge.tooltip(status.badge_title.clone());
+            }
+            let _ = badge;
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn account_weight_cell(
+    ui: &mut Ui<'_>,
+    detail: &mut ProviderDetailState,
+    account: &ProviderCredentialConfig,
+    fixed_mode: bool,
+    enabled: bool,
+    editing_field: Option<InlineKeyField>,
+    weight_valid: bool,
+    editable: bool,
+    lang: Lang,
+    flags: &mut AccountRowFlags,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    if fixed_mode {
+        if enabled {
+            ui.badge(t(lang, TextKey::CurrentFixed));
+        }
+    } else if editing_field == Some(InlineKeyField::Weight) {
+        let mut submitted = false;
+        ui.container(Style::row().w(104.0).items_center().gap(4.0))
+            .children(|ui| {
+                if let Some(edit) = detail.inline_key_edit.as_mut() {
+                    let response = ui
+                        .text_input(&mut edit.draft)
+                        .w(60.0)
+                        .aria_label(t(lang, TextKey::Weight).to_owned())
+                        .disabled(!editable)
+                        .response();
+                    if response.submitted() {
+                        submitted = true;
+                    }
+                }
+                if row_action_button(
+                    ui,
+                    lang,
+                    "Check",
+                    theme.success,
+                    TextKey::Save,
+                    !weight_valid || !editable,
+                ) {
+                    flags.save_edit = true;
+                }
+                if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
+                    flags.cancel_edit = true;
+                }
+            });
+        if submitted {
+            flags.commit_edit = true;
+        }
+    } else {
+        ui.container(Style::row().w(104.0)).children(|ui| {
+            let label = format!(
+                "{} {}",
+                t(lang, TextKey::Weight),
+                format_weight(account.weight.unwrap_or(1.0))
+            );
+            if ui
+                .button(label)
+                .ghost()
+                .small()
+                .disabled(!editable)
+                .tooltip(t(lang, TextKey::Weight).to_owned())
+                .clicked()
+            {
+                flags.start_edit = Some(InlineKeyField::Weight);
+            }
+        });
+    }
+}
+
+fn account_actions_menu(
+    ui: &mut Ui<'_>,
+    state_kind: &str,
+    clearing: bool,
+    editable: bool,
+    lang: Lang,
+    flags: &mut AccountRowFlags,
+) {
+    let muted = ui.theme().muted_foreground;
+    let actions_label = t(lang, TextKey::APIKeyActions).to_owned();
+    let trigger = ui
+        .button("")
+        .icon(icons::icon_source("Trash2", muted))
+        .icon_only()
+        .ghost()
+        .small()
+        .tooltip(actions_label.clone())
+        .aria_label(actions_label)
+        .response();
+    ui.dropdown_menu(&trigger).children(|ui| {
+        if state_kind == "cooling" {
+            let label = t(lang, TextKey::ClearCooldown).to_owned();
+            if ui
+                .menu_item(label)
+                .disabled(!editable || clearing)
+                .clicked()
+            {
+                flags.clear_clicked = true;
+            }
+        }
+        let label = t(lang, TextKey::RemoveKey).to_owned();
+        if ui.menu_item(label).disabled(!editable).clicked() {
+            flags.remove_clicked = true;
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn account_row(
+    ui: &mut Ui<'_>,
+    detail: &mut ProviderDetailState,
+    kernel: &mut ConfigKernel,
+    provider_id: &str,
+    accounts: &[ProviderCredentialConfig],
+    account: &ProviderCredentialConfig,
+    fixed_mode: bool,
+    editable: bool,
+    lang: Lang,
+    outcome: &mut ProvidersOutcome,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    let account_id = account.id.clone().unwrap_or_default();
+    let enabled = account.enabled != Some(false);
+    let status = account_status(detail, &account_id, enabled, lang);
     let editing = detail
         .inline_key_edit
         .as_ref()
@@ -307,15 +597,7 @@ fn account_row(
         .as_ref()
         .filter(|(id, _)| id == &account_id)
         .map(|(_, message)| message.clone());
-
-    let mut start_edit: Option<InlineKeyField> = None;
-    let mut save_edit = false;
-    let mut cancel_edit = false;
-    let mut commit_edit = false;
-    let mut clear_clicked = false;
-    let mut remove_clicked = false;
-    let mut toggle_value = enabled;
-    let mut toggle_changed = false;
+    let mut flags = AccountRowFlags::new(enabled);
 
     ui.column().w_fill().min_w(0.0).children(|ui| {
         ui.container(
@@ -334,219 +616,53 @@ fn account_row(
                 .children(|ui| {
                     icons::draw(ui, "GripVertical", 14.0, muted.alpha(0.55));
                 });
-
-            // 名称列（136）。
-            ui.container(Style::row().w(136.0).min_w(0.0).items_center().gap(4.0))
-                .children(|ui| {
-                    if editing_field == Some(InlineKeyField::Label) {
-                        let mut submitted = false;
-                        if let Some(edit) = detail.inline_key_edit.as_mut() {
-                            let response = ui
-                                .text_input(&mut edit.draft)
-                                .w_fill()
-                                .aria_label(t(lang, TextKey::KeyName).to_owned())
-                                .disabled(!editable)
-                                .response();
-                            if response.submitted() {
-                                submitted = true;
-                            }
-                        }
-                        if submitted {
-                            commit_edit = true;
-                        }
-                        if row_action_button(
-                            ui,
-                            lang,
-                            "Check",
-                            theme.success,
-                            TextKey::Save,
-                            !can_save || !editable,
-                        ) {
-                            save_edit = true;
-                        }
-                        if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
-                            cancel_edit = true;
-                        }
-                    } else {
-                        let label = account
-                            .label
-                            .clone()
-                            .filter(|label| !label.trim().is_empty())
-                            .unwrap_or_else(|| account_id.clone());
-                        if ui
-                            .button(label)
-                            .ghost()
-                            .small()
-                            .disabled(!editable)
-                            .tooltip(t(lang, TextKey::KeyName).to_owned())
-                            .clicked()
-                        {
-                            start_edit = Some(InlineKeyField::Label);
-                        }
-                    }
-                });
-
-            // 密钥列（弹性）+ 状态徽标。
-            ui.row()
-                .w_fill()
-                .min_w(0.0)
-                .items_center()
-                .gap(6.0)
-                .children(|ui| {
-                    if editing_field == Some(InlineKeyField::ApiKey) {
-                        if let Some(edit) = detail.inline_key_edit.as_mut() {
-                            let submitted = password_field(
-                                ui,
-                                &mut edit.draft,
-                                &mut edit.revealed,
-                                lang,
-                                t(lang, TextKey::APIKey),
-                                t(lang, TextKey::SetKey),
-                                !editable,
-                            );
-                            if submitted {
-                                commit_edit = true;
-                            }
-                        }
-                        if row_action_button(
-                            ui,
-                            lang,
-                            "Check",
-                            theme.success,
-                            TextKey::Save,
-                            !editable,
-                        ) {
-                            save_edit = true;
-                        }
-                        if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
-                            cancel_edit = true;
-                        }
-                    } else {
-                        let masked = credential_ops::masked_api_key(account.api_key.as_deref());
-                        let label = if masked.is_empty() {
-                            t(lang, TextKey::NotSet).to_owned()
-                        } else {
-                            masked
-                        };
-                        if ui
-                            .button(label)
-                            .ghost()
-                            .small()
-                            .w_fill()
-                            .disabled(!editable)
-                            .tooltip(t(lang, TextKey::EditAPIKey).to_owned())
-                            .clicked()
-                        {
-                            start_edit = Some(InlineKeyField::ApiKey);
-                        }
-                    }
-                    let mut badge = ui.badge(badge_text);
-                    badge = match state_kind {
-                        "ok" => badge.success(),
-                        "cooling" => badge.warning(),
-                        _ => badge,
-                    };
-                    if !badge_title.is_empty() {
-                        badge = badge.tooltip(badge_title);
-                    }
-                    let _ = badge;
-                });
-
-            // 固定密钥徽标 / 负载均衡权重。
-            if fixed_mode {
-                if enabled {
-                    ui.badge(t(lang, TextKey::CurrentFixed));
-                }
-            } else if editing_field == Some(InlineKeyField::Weight) {
-                let mut submitted = false;
-                ui.container(Style::row().w(104.0).items_center().gap(4.0))
-                    .children(|ui| {
-                        if let Some(edit) = detail.inline_key_edit.as_mut() {
-                            let response = ui
-                                .text_input(&mut edit.draft)
-                                .w(60.0)
-                                .aria_label(t(lang, TextKey::Weight).to_owned())
-                                .disabled(!editable)
-                                .response();
-                            if response.submitted() {
-                                submitted = true;
-                            }
-                        }
-                        if row_action_button(
-                            ui,
-                            lang,
-                            "Check",
-                            theme.success,
-                            TextKey::Save,
-                            !weight_valid || !editable,
-                        ) {
-                            save_edit = true;
-                        }
-                        if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
-                            cancel_edit = true;
-                        }
-                    });
-                if submitted {
-                    commit_edit = true;
-                }
-            } else {
-                ui.container(Style::row().w(104.0)).children(|ui| {
-                    let label = format!(
-                        "{} {}",
-                        t(lang, TextKey::Weight),
-                        format_weight(account.weight.unwrap_or(1.0))
-                    );
-                    if ui
-                        .button(label)
-                        .ghost()
-                        .small()
-                        .disabled(!editable)
-                        .tooltip(t(lang, TextKey::Weight).to_owned())
-                        .clicked()
-                    {
-                        start_edit = Some(InlineKeyField::Weight);
-                    }
-                });
-            }
+            account_name_cell(
+                ui,
+                detail,
+                account,
+                &account_id,
+                editing_field,
+                can_save,
+                editable,
+                lang,
+                &mut flags,
+            );
+            account_key_cell(
+                ui,
+                detail,
+                account,
+                editing_field,
+                editable,
+                &status,
+                lang,
+                &mut flags,
+            );
+            account_weight_cell(
+                ui,
+                detail,
+                account,
+                fixed_mode,
+                enabled,
+                editing_field,
+                weight_valid,
+                editable,
+                lang,
+                &mut flags,
+            );
 
             // 启用开关。
             let switch_label = t(lang, TextKey::KeyStatus).to_owned();
             if ui
-                .switch(&mut toggle_value, "")
+                .switch(&mut flags.toggle_value, "")
                 .aria_label(switch_label)
                 .disabled(!editable)
                 .changed()
             {
-                toggle_changed = true;
+                flags.toggle_changed = true;
             }
 
             // 行尾菜单（清除冷却 / 删除）。
-            let actions_label = t(lang, TextKey::APIKeyActions).to_owned();
-            let trigger = ui
-                .button("")
-                .icon(icons::icon_source("Trash2", muted))
-                .icon_only()
-                .ghost()
-                .small()
-                .tooltip(actions_label.clone())
-                .aria_label(actions_label)
-                .response();
-            ui.dropdown_menu(&trigger).children(|ui| {
-                if state_kind == "cooling" {
-                    let label = t(lang, TextKey::ClearCooldown).to_owned();
-                    if ui
-                        .menu_item(label)
-                        .disabled(!editable || clearing)
-                        .clicked()
-                    {
-                        clear_clicked = true;
-                    }
-                }
-                let label = t(lang, TextKey::RemoveKey).to_owned();
-                if ui.menu_item(label).disabled(!editable).clicked() {
-                    remove_clicked = true;
-                }
-            });
+            account_actions_menu(ui, status.state_kind, clearing, editable, lang, &mut flags);
         });
 
         if editing_field == Some(InlineKeyField::Weight) && !weight_valid {
@@ -570,30 +686,32 @@ fn account_row(
         }
     });
 
-    if let Some(field) = start_edit {
+    if let Some(field) = flags.start_edit {
         detail.start_inline_key_edit(accounts, &account_id, field);
     }
     if editing.is_some() && editable {
-        if cancel_edit || ui.key_pressed(Key::Escape) {
+        if flags.cancel_edit || ui.key_pressed(Key::Escape) {
             detail.cancel_inline_key_edit();
-        } else if save_edit || commit_edit {
+        } else if flags.save_edit || flags.commit_edit {
             detail.commit_inline_key_edit(kernel, provider_id, accounts);
         }
     }
-    if toggle_changed {
+    if flags.toggle_changed {
         detail.toggle_account_enabled(
             kernel,
             provider_id,
             fixed_mode,
             accounts,
             &account_id,
-            toggle_value,
+            flags.toggle_value,
         );
     }
-    if clear_clicked && let Some(action) = detail.start_clear_cooldown(provider_id, &account_id) {
+    if flags.clear_clicked
+        && let Some(action) = detail.start_clear_cooldown(provider_id, &account_id)
+    {
         outcome.actions.push(action);
     }
-    if remove_clicked {
+    if flags.remove_clicked {
         detail.request_delete_key(&account_id);
     }
 }

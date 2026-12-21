@@ -12,7 +12,6 @@ pub mod connectivity;
 pub mod credential_ops;
 pub mod credentials;
 pub mod detail;
-pub mod detail_state;
 pub mod dialogs;
 pub mod endpoints;
 pub mod list;
