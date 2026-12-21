@@ -446,3 +446,12 @@
 - **why**：P5 面板测试首版断言 `combo.node.value() == "p3"` 与实际 `"Third"` 不符；权重输入在 `type_text` 的后续无输入帧被清掉缓冲，失焦时按旧值 1.0 落库而不是 5。
 - **证据**：seen 1（2026-12-21，`desktop/src/features/model_groups/panel.rs` 的权重输入与 `desktop/tests/model_group_panel.rs`）。
 - **应用**：所有 `ui.select` 断言与带本地文本缓冲的立即模式输入（数值、名称、搜索词）。
+
+### L-042
+
+**立即模式行内编辑不要用「失焦」触发会切换布局的提交；密码框是 `Role::PasswordInput`；带可见文案的按钮别写 `aria_label`**
+
+- **规则**：① 行内编辑（密钥名称 / 密钥 / 权重）的提交只由回车或 Save 按钮、取消由 Cancel/Esc 触发，**不因 `lost_focus` 立即提交**：鼠标点击 Save 时按下帧先触发输入框失焦，若失焦帧就提交并退出编辑态，原位置会换成另一个控件（掩码按钮），同一帧的释放事件会命中新控件（重新进入编辑）——出现「点保存却重开编辑」。② CPUI `text_input(...).password()` 的无障碍角色是 `Role::PasswordInput`（不是 `Role::TextInput`），切到明文后才回到 `Role::TextInput`。③ 带可见文案的按钮不要再写 `.aria_label(...)`：`aria_label` 会覆盖可见文本成为无障碍名，cpui-test 就无法按显示值（掩码、`Weight 2`、`Key 4`）定位或断言按钮文本；只有纯图标按钮才需要 `aria_label`。
+- **why**：P7 密钥池测试 `inline_key_edit_reveal_and_empty_keeps_old` 出现「保存成功但编辑态仍在」；追查发现 press 帧失焦已提交、release 帧命中位置上的掩码按钮重开编辑（draft 为刚保存的新密钥）。密码输入断言 `Role::TextInput` 找不到，改 `Role::PasswordInput` 后通过；掩码与权重按钮因 `aria_label` 覆盖文本而无法按显示值定位。
+- **证据**：seen 1（2026-12-21，`desktop/src/features/providers/credentials.rs`、`desktop/src/ui/components/password_field.rs`、`desktop/tests/provider_api_keys.rs`）。
+- **应用**：CPUI 立即模式里所有「失焦会改布局」的编辑交互；处理密码输入与带文案按钮的无障碍名 / 断言时。

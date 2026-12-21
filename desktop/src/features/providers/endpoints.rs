@@ -160,6 +160,16 @@ pub fn view(
                         }
                     }
                 }
+                let speed_label = t(lang, TextKey::ManageSpeedTest).to_owned();
+                if ui
+                    .button(speed_label)
+                    .outline()
+                    .small()
+                    .icon(icons::icon_source("Zap", muted))
+                    .clicked()
+                {
+                    state.detail.open_speed_test(provider_id, provider);
+                }
             });
 
         if legacy_read_only {

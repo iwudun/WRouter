@@ -23,6 +23,7 @@ pub fn view(
     kernel: &mut ConfigKernel,
     lang: Lang,
     compact: bool,
+    number_locale: wr_viewmodel::format::NumberUnitLocale,
 ) -> Vec<ProvidersAction> {
     if kernel.draft().is_none() {
         ui.column().w_fill().gap(12.0).children(|ui| {
@@ -49,8 +50,12 @@ pub fn view(
         ui.separator();
         match *tab {
             ModelManagementTab::Providers => {
-                let ctx = ProvidersContext { lang, compact };
-                let outcome = providers::view(ui, providers_state, kernel, &ctx);
+                let ctx = ProvidersContext {
+                    lang,
+                    compact,
+                    number_locale,
+                };
+                let outcome = providers::view(ui, providers_state, kernel, clipboard, &ctx);
                 actions.extend(outcome.actions);
             }
             ModelManagementTab::ModelGroups => {

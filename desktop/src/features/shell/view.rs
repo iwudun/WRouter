@@ -321,6 +321,7 @@ fn main_content(
                 actions.api_keys.extend(outcome.actions);
             }
             Route::Providers => {
+                let number_locale = app.number_locale();
                 let outcome = {
                     let AppState { config, .. } = &mut *app;
                     let UiState {
@@ -340,6 +341,7 @@ fn main_content(
                             config,
                             lang,
                             compact,
+                            number_locale,
                         )
                     })
                 };

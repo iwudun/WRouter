@@ -62,5 +62,14 @@
   },
   { "id": "ModelCountSingular", "zh": "个模型", "en": "model" },
   { "id": "ModelCountPlural", "zh": "个模型", "en": "models" },
-  { "id": "PerWindowPrefix", "zh": "每", "en": "per" }
+  { "id": "PerWindowPrefix", "zh": "每", "en": "per" },
+  {
+    "id": "WeightMustBeAPositiveWholeNumber",
+    "zh": "权重必须是正整数。",
+    "en": "Weight must be a positive whole number."
+  },
+  { "id": "DuplicateHeaderName", "zh": "请求头名称重复。", "en": "Duplicate header name." },
+  { "id": "FailedToClearCooldown", "zh": "清除冷却失败。", "en": "Failed to clear cooldown." },
+  { "id": "UpstreamEchoedModel", "zh": "上游回显模型", "en": "Upstream echoed model" },
+  { "id": "InsteadOfRequested", "zh": "而非请求的", "en": "instead of requested" }
 ]

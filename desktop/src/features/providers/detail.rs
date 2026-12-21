@@ -1,17 +1,21 @@
-//! 供应商详情面板（P6 范围）：头部（图标 / 名称 / 启用 / 删除）、
-//! 供应商名称字段与端点表；模型 / 密钥池 / 高级设置由 P7 补齐。
+//! 供应商详情面板：头部（图标 / 名称 / 启用 / 删除）、供应商名称字段、
+//! 端点表（P6）、API 密钥区、高级设置折叠区与模型列表（P7）及各自弹窗。
 
 use cpui::{Key, Style, Ui};
 use wr_viewmodel::dto::config::AppConfig;
 
 use crate::features::config::ConfigKernel;
-use crate::features::providers::endpoints;
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome};
+use crate::features::providers::{
+    advanced, connectivity, credentials, endpoints, model_form, models, models_fetch, speedtest,
+};
+use crate::ui::ClipboardFn;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
+#[allow(clippy::too_many_arguments)]
 pub fn view(
     ui: &mut Ui<'_>,
     state: &mut ProvidersUiState,
@@ -19,6 +23,7 @@ pub fn view(
     config: &AppConfig,
     editable: bool,
     ctx: &ProvidersContext,
+    clipboard: &mut ClipboardFn,
     outcome: &mut ProvidersOutcome,
 ) {
     let lang = ctx.lang;
@@ -61,7 +66,70 @@ pub fn view(
                 ctx,
                 outcome,
             );
+            credentials::view(
+                ui,
+                state,
+                kernel,
+                &provider,
+                &provider_id,
+                editable,
+                ctx,
+                outcome,
+            );
+            advanced::view(
+                ui,
+                &mut state.detail,
+                kernel,
+                config,
+                &provider,
+                &provider_id,
+                editable,
+                ctx,
+                outcome,
+            );
+            models::view(
+                ui,
+                state,
+                kernel,
+                clipboard,
+                &provider,
+                &provider_id,
+                editable,
+                ctx,
+                outcome,
+            );
         });
+    model_form::view(
+        ui,
+        &mut state.detail,
+        kernel,
+        config,
+        &provider,
+        editable,
+        ctx,
+    );
+    models_fetch::view(
+        ui,
+        &mut state.detail,
+        kernel,
+        &provider,
+        &provider_id,
+        editable,
+        ctx,
+        outcome,
+    );
+    connectivity::view(ui, &mut state.detail, ctx);
+    speedtest::view(
+        ui,
+        &mut state.detail,
+        kernel,
+        config,
+        &provider,
+        &provider_id,
+        editable,
+        ctx,
+        outcome,
+    );
 }
 
 fn header(

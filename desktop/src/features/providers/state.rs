@@ -25,6 +25,8 @@ use wr_viewmodel::proxy_presets::probe_proxy_payload;
 use wr_viewmodel::url::{normalize_provider_endpoint_base_url, provider_endpoint_url_error};
 
 use crate::features::config::ConfigKernel;
+use crate::features::providers::ProvidersAction;
+use crate::features::providers::detail_state::ProviderDetailState;
 use crate::features::providers::model::{
     self, ProviderListEntry, effective_url_mode, endpoint_map, endpoint_models, find_provider,
     provider_keys,
@@ -123,6 +125,10 @@ pub struct ProvidersUiState {
     pub pending_toast: Option<TextKey>,
     /// 下一帧渲染时取走的一次性提示。
     pub toast: Option<ToastMessage>,
+    /// P7 详情区块（模型 / 密钥池 / 探测 / 高级设置）的本地状态。
+    pub detail: ProviderDetailState,
+    /// 独立 RPC 成功后下一帧取走的成功提示（P7）。
+    pub success_toast: Option<ToastMessage>,
 }
 
 impl Default for ProvidersUiState {
@@ -156,6 +162,8 @@ impl ProvidersUiState {
             pending_created_id: None,
             pending_toast: None,
             toast: None,
+            detail: ProviderDetailState::new(),
+            success_toast: None,
         }
     }
 
@@ -246,6 +254,7 @@ impl ProvidersUiState {
         self.default_confirm = None;
         self.model_scope = None;
         self.endpoint_tab = EndpointTab::Chat;
+        self.detail.reset_for_provider();
     }
 
     fn clear_in_flight_detection(&mut self) {
@@ -276,6 +285,23 @@ impl ProvidersUiState {
         self.toast.take()
     }
 
+    /// 取走一次性成功提示（P7 独立 RPC / 保存回包后的成功反馈）。
+    pub fn take_success_toast(&mut self) -> Option<ToastMessage> {
+        self.success_toast
+            .take()
+            .or_else(|| self.detail.success_toast.take())
+    }
+
+    /// 每帧入口（P7）：旧密钥迁移、存量密钥补名、凭据统计拉取与高级设置行同步。
+    pub fn prepare_detail(
+        &mut self,
+        kernel: &mut ConfigKernel,
+        lang: Lang,
+    ) -> Vec<ProvidersAction> {
+        self.detail
+            .prepare(kernel, self.selected_id.as_deref(), lang)
+    }
+
     // -----------------------------------------------------------------------
     // 列表：添加 / 排序 / 启停 / 删除
     // -----------------------------------------------------------------------
@@ -299,13 +325,18 @@ impl ProvidersUiState {
         true
     }
 
-    /// `saveConfig` 成功：选中刚创建的供应商并取走挂起的成功提示。
+    /// `saveConfig` 成功：选中刚创建的供应商并取走挂起的成功提示；P7 的
+    /// 弹窗关闭与成功提示同样等回包后再落地（S5）。
     pub fn on_save_success(&mut self, config: Option<&AppConfig>) -> Option<TextKey> {
         if let Some(id) = self.pending_created_id.take()
             && config.is_some_and(|config| find_provider(config, &id).is_some())
         {
             self.selected_id = Some(id);
             self.reset_provider_scoped();
+        }
+        self.detail.on_save_success();
+        if let Some(toast) = self.detail.success_toast.take() {
+            self.success_toast = Some(toast);
         }
         self.pending_toast.take()
     }
@@ -314,6 +345,7 @@ impl ProvidersUiState {
     pub fn on_save_failure(&mut self) {
         self.pending_created_id = None;
         self.pending_toast = None;
+        self.detail.on_save_failure();
     }
 
     pub fn reorder_providers(

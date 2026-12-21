@@ -6,4 +6,6 @@
 
 pub mod field;
 pub mod gallery;
+pub mod headers_editor;
+pub mod password_field;
 pub mod surface;

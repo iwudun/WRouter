@@ -379,13 +379,16 @@ fn gemini_row_shows_disabled_base_full_control() {
     let full = row_element(&h, "Gemini", Role::Button, "Full").expect("Full");
     assert!(base.node.is_disabled());
     assert!(full.node.is_disabled());
-    // 禁用时点击不触发保存。
+    // 禁用时点击不触发保存（P7 起打开详情会自动为存量密钥补默认名，故对比点击前后增量）。
+    let saves_before = o
+        .client
+        .count(wrouter_desktop::client::management::ApiMethod::SaveConfig);
     h.click_at(full.center());
     h.frame();
     assert_eq!(
         o.client
             .count(wrouter_desktop::client::management::ApiMethod::SaveConfig),
-        0
+        saves_before
     );
 }
 

@@ -20,7 +20,10 @@ use cpui_desktop::SingleInstance;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use wr_viewmodel::dto::providers::{
-    GatewayProviderEndpointDetectionReport, ProxyPresetTestResult, ProxyPresetTestTargetResult,
+    ClearCredentialCooldownResult, GatewayEndpointSpeedTestResult,
+    GatewayProviderConnectivityCheckReport, GatewayProviderEndpointDetectionReport,
+    GatewayProviderModelsFetchResult, ProviderCredentialStats, ProxyPresetTestResult,
+    ProxyPresetTestTargetResult,
 };
 use wr_viewmodel::dto::{
     AppConfig, AppInfo, ApplyGatewayAddressResult, GatewayStatus, RuntimeControl,
@@ -309,6 +312,27 @@ enum PendingRequest {
         provider_id: String,
         seq: u64,
         tab: EndpointTab,
+    },
+    FetchProviderModels {
+        provider_id: String,
+        seq: u64,
+    },
+    ConnectivityCheck {
+        provider_id: String,
+        seq: u64,
+    },
+    CredentialStats {
+        provider_id: String,
+        seq: u64,
+    },
+    ClearCooldown {
+        provider_id: String,
+        account_id: String,
+        seq: u64,
+    },
+    SpeedTest {
+        provider_id: String,
+        seq: u64,
     },
 }
 
@@ -1167,6 +1191,84 @@ impl DesktopApp {
                     .providers
                     .apply_detection_report(&provider_id, seq, tab, parsed);
             }
+            PendingRequest::FetchProviderModels { provider_id, seq } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<GatewayProviderModelsFetchResult>(
+                        ApiMethod::FetchProviderModels,
+                        &value,
+                    ),
+                    Err(error) => Err(error.reason()),
+                };
+                self.ui_state
+                    .providers
+                    .detail
+                    .apply_models_fetch_result(&provider_id, seq, parsed);
+            }
+            PendingRequest::ConnectivityCheck { provider_id, seq } => {
+                let provider_name = self.state.config.draft().and_then(|config| {
+                    crate::features::providers::model::find_provider(config, &provider_id)
+                        .and_then(|provider| provider.name.clone())
+                });
+                let parsed = match result {
+                    Ok(value) => parse_dto::<GatewayProviderConnectivityCheckReport>(
+                        ApiMethod::CheckProviderConnectivity,
+                        &value,
+                    ),
+                    Err(error) => Err(error.reason()),
+                };
+                self.ui_state.providers.detail.apply_connectivity_result(
+                    &provider_id,
+                    seq,
+                    provider_name,
+                    parsed,
+                );
+            }
+            PendingRequest::CredentialStats { provider_id, seq } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<ProviderCredentialStats>(
+                        ApiMethod::GetProviderCredentialStats,
+                        &value,
+                    ),
+                    Err(error) => Err(error.reason()),
+                };
+                self.ui_state
+                    .providers
+                    .detail
+                    .apply_stats_result(&provider_id, seq, parsed);
+            }
+            PendingRequest::ClearCooldown {
+                provider_id,
+                account_id,
+                seq,
+            } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<ClearCredentialCooldownResult>(
+                        ApiMethod::ClearCredentialCooldown,
+                        &value,
+                    ),
+                    Err(error) => Err(error.reason()),
+                };
+                self.ui_state.providers.detail.apply_clear_cooldown_result(
+                    &provider_id,
+                    &account_id,
+                    seq,
+                    parsed,
+                    self.state.lang,
+                );
+            }
+            PendingRequest::SpeedTest { provider_id, seq } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<Vec<GatewayEndpointSpeedTestResult>>(
+                        ApiMethod::TestApiEndpoints,
+                        &value,
+                    ),
+                    Err(error) => Err(error.reason()),
+                };
+                self.ui_state
+                    .providers
+                    .detail
+                    .apply_speed_result(&provider_id, seq, parsed);
+            }
         }
     }
 
@@ -1430,7 +1532,7 @@ impl DesktopApp {
         changed
     }
 
-    /// 应用供应商页产出的意图（端点协议检测）。
+    /// 应用供应商页产出的意图（端点检测、模型拉取、连通性 / 凭据统计 / 清冷却 / 测速、跳转代理设置）。
     fn apply_providers_action(&mut self, action: ProvidersAction) {
         match action {
             ProvidersAction::DetectEndpoints {
@@ -1448,6 +1550,70 @@ impl DesktopApp {
                     ApiMethod::DetectProviderEndpoints,
                     vec![payload],
                 );
+            }
+            ProvidersAction::FetchProviderModels {
+                provider_id,
+                seq,
+                payload,
+            } => {
+                self.send_rpc(
+                    PendingRequest::FetchProviderModels { provider_id, seq },
+                    ApiMethod::FetchProviderModels,
+                    vec![payload],
+                );
+            }
+            ProvidersAction::CheckConnectivity {
+                provider_id,
+                seq,
+                payload,
+            } => {
+                self.send_rpc(
+                    PendingRequest::ConnectivityCheck { provider_id, seq },
+                    ApiMethod::CheckProviderConnectivity,
+                    vec![payload],
+                );
+            }
+            ProvidersAction::FetchCredentialStats { provider_id, seq } => {
+                self.send_rpc(
+                    PendingRequest::CredentialStats {
+                        provider_id: provider_id.clone(),
+                        seq,
+                    },
+                    ApiMethod::GetProviderCredentialStats,
+                    vec![serde_json::json!({ "providerId": provider_id })],
+                );
+            }
+            ProvidersAction::ClearCredentialCooldown {
+                provider_id,
+                account_id,
+                seq,
+            } => {
+                self.send_rpc(
+                    PendingRequest::ClearCooldown {
+                        provider_id: provider_id.clone(),
+                        account_id: account_id.clone(),
+                        seq,
+                    },
+                    ApiMethod::ClearCredentialCooldown,
+                    vec![serde_json::json!({
+                        "providerId": provider_id,
+                        "accountId": account_id,
+                    })],
+                );
+            }
+            ProvidersAction::SpeedTest {
+                provider_id,
+                seq,
+                payload,
+            } => {
+                self.send_rpc(
+                    PendingRequest::SpeedTest { provider_id, seq },
+                    ApiMethod::TestApiEndpoints,
+                    vec![payload],
+                );
+            }
+            ProvidersAction::OpenProxySettings => {
+                self.ui_state.open_settings(SettingsPage::Network);
             }
         }
     }

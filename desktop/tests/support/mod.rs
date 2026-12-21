@@ -262,6 +262,16 @@ pub struct FakeRpc {
     pub last_used: Value,
     /// `detectProviderEndpoints` 的回包（测试可覆盖）。
     pub detect_report: Value,
+    /// `fetchProviderModels` 的回包（P7）。
+    pub models_fetch: Value,
+    /// `checkProviderConnectivity` 的回包（P7）。
+    pub connectivity_report: Value,
+    /// `getProviderCredentialStats` 的回包（P7）。
+    pub credential_stats: Value,
+    /// `clearCredentialCooldown` 的回包；`None` = 按入参回显 `cleared: true`。
+    pub clear_cooldown: Option<Value>,
+    /// `testApiEndpoints` 的回包（P7）。
+    pub speed_results: Value,
 }
 
 impl FakeRpc {
@@ -294,6 +304,11 @@ impl FakeRpc {
             quota_usage: json!({}),
             last_used: json!({}),
             detect_report: json!({"results": []}),
+            models_fetch: json!({"ok": true, "models": []}),
+            connectivity_report: json!({"failed": [], "passed": [], "results": []}),
+            credential_stats: json!({"providers": []}),
+            clear_cooldown: None,
+            speed_results: json!([]),
         }
     }
 
@@ -387,6 +402,21 @@ impl FakeRpc {
             ApiMethod::GetApiKeyQuotaUsage => Ok(self.quota_usage.clone()),
             ApiMethod::GetApiKeyLastUsed => Ok(self.last_used.clone()),
             ApiMethod::DetectProviderEndpoints => Ok(self.detect_report.clone()),
+            ApiMethod::FetchProviderModels => Ok(self.models_fetch.clone()),
+            ApiMethod::CheckProviderConnectivity => Ok(self.connectivity_report.clone()),
+            ApiMethod::GetProviderCredentialStats => Ok(self.credential_stats.clone()),
+            ApiMethod::ClearCredentialCooldown => {
+                if let Some(result) = self.clear_cooldown.clone() {
+                    return Ok(result);
+                }
+                let call = args.first().cloned().unwrap_or_else(|| json!({}));
+                Ok(json!({
+                    "accountId": call.get("accountId").cloned().unwrap_or_else(|| json!("")),
+                    "providerId": call.get("providerId").cloned().unwrap_or_else(|| json!("")),
+                    "cleared": true,
+                }))
+            }
+            ApiMethod::TestApiEndpoints => Ok(self.speed_results.clone()),
             other => Err(ManagementError::Rejected {
                 method: other,
                 reason: format!("fake server 未实现 {}", other.name()),
