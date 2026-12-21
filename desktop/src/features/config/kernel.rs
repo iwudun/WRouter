@@ -57,6 +57,18 @@ pub enum SaveKind {
     Continuous,
 }
 
+/// 外部保存通道（如 `saveApiKeys`）的乐观编辑快照：失败时回滚，成功时按修订号
+/// 决定是否用回包替换草稿（S2）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct OptimisticEdit {
+    /// 编辑前的草稿修订号。
+    pub base_revision: u64,
+    /// 乐观编辑后的草稿修订号。
+    pub revision: u64,
+    /// 编辑前的草稿快照（失败回滚用）。
+    pub previous: AppConfig,
+}
+
 /// 交给调用方发起一次 `saveConfig` RPC 的请求。
 #[derive(Clone, Debug, PartialEq)]
 pub struct SaveRequest {
@@ -317,6 +329,63 @@ impl ConfigKernel {
         match self.save_mode {
             Some(SaveMode::Debounced { due }) => Some(due),
             _ => None,
+        }
+    }
+
+    /// 外部保存通道（如 `saveApiKeys`）的乐观编辑：把编辑应用到草稿并递增修订号，
+    /// 返回可交给 [`apply_optimistic_result`] 的回滚快照。不排 `saveConfig`。
+    pub fn begin_optimistic_edit(
+        &mut self,
+        edit: impl FnOnce(&mut AppConfig),
+    ) -> Option<OptimisticEdit> {
+        if !self.can_edit() {
+            return None;
+        }
+        let previous = self.draft.clone()?;
+        let base_revision = self.draft_revision;
+        if !self.apply_edit(edit) {
+            return None;
+        }
+        Some(OptimisticEdit {
+            base_revision,
+            revision: self.draft_revision,
+            previous,
+        })
+    }
+
+    /// 落地一次外部保存通道的结果。
+    ///
+    /// - 成功：`saved` 更新为回包；期间无新编辑（修订号一致）时同步草稿（S2）。
+    /// - 失败：恢复编辑前快照；若期间已有新编辑，只回滚 `APIKEYS` / `APIKEY`，
+    ///   保留其他域的编辑，不把失败的密钥变更留在草稿里。
+    pub fn apply_optimistic_result(
+        &mut self,
+        edit: &OptimisticEdit,
+        result: Result<AppConfig, String>,
+    ) {
+        match result {
+            Ok(config) => {
+                let normalized = normalize_config(config);
+                self.saved = Some(normalized.clone());
+                self.saved_revision = edit.revision;
+                if self.draft_revision == edit.revision {
+                    self.draft = Some(normalized);
+                    self.save_mode = None;
+                }
+                self.error = None;
+            }
+            Err(_message) => {
+                if self.draft_revision == edit.revision {
+                    self.draft = Some(edit.previous.clone());
+                    self.draft_revision = edit.base_revision;
+                    if self.draft_revision == self.saved_revision {
+                        self.save_mode = None;
+                    }
+                } else if let Some(draft) = self.draft.as_mut() {
+                    draft.api_keys = edit.previous.api_keys.clone();
+                    draft.api_key = edit.previous.api_key.clone();
+                }
+            }
         }
     }
 
@@ -644,5 +713,76 @@ mod tests {
         assert_eq!(parsed.version, 2);
         let error = parse_config(&json!({"Providers": "not-an-array"})).unwrap_err();
         assert!(error.contains("配置格式异常"));
+    }
+
+    fn key_value(secret: &str) -> wr_viewmodel::dto::ApiKeyConfig {
+        serde_json::from_value(json!({
+            "id": format!("id-{secret}"),
+            "key": secret,
+            "name": secret
+        }))
+        .expect("样本密钥可反序列化")
+    }
+
+    #[test]
+    fn optimistic_external_save_syncs_draft_on_success_and_does_not_queue_save_config() {
+        let mut kernel = loaded();
+        let edit = kernel
+            .begin_optimistic_edit(|config| config.api_keys = vec![key_value("sk-a")])
+            .expect("可编辑时应能乐观编辑");
+        assert!(kernel.is_dirty(), "乐观编辑已进入草稿");
+        assert!(
+            take_save(&mut kernel, t(0)).is_none(),
+            "外部通道不排 saveConfig"
+        );
+        let mut response = sample_config("beta");
+        response.api_keys = vec![key_value("sk-a")];
+        kernel.apply_optimistic_result(&edit, Ok(response));
+        assert!(!kernel.is_dirty());
+        assert_eq!(kernel.saved().unwrap().preferred_provider, "beta");
+        assert_eq!(kernel.draft().unwrap().api_keys.len(), 1);
+    }
+
+    #[test]
+    fn optimistic_external_save_keeps_newer_edits_on_success() {
+        let mut kernel = loaded();
+        let edit = kernel
+            .begin_optimistic_edit(|config| config.api_keys = vec![key_value("sk-a")])
+            .unwrap();
+        // 在途期间另一域有新编辑（S2：回包不覆盖未保存编辑）。
+        assert!(kernel.edit_action(|config| config.preferred_provider = "newer".to_owned()));
+        let response = sample_config("stale");
+        kernel.apply_optimistic_result(&edit, Ok(response));
+        assert_eq!(kernel.draft().unwrap().preferred_provider, "newer");
+        assert_eq!(kernel.draft().unwrap().api_keys.len(), 1);
+        assert!(kernel.is_dirty(), "新编辑仍待保存");
+    }
+
+    #[test]
+    fn optimistic_external_save_failure_rolls_back_draft() {
+        let mut kernel = loaded();
+        let edit = kernel
+            .begin_optimistic_edit(|config| config.api_keys = vec![key_value("sk-a")])
+            .unwrap();
+        kernel.apply_optimistic_result(&edit, Err("save failed".to_owned()));
+        assert!(kernel.draft().unwrap().api_keys.is_empty(), "失败回滚草稿");
+        assert!(!kernel.is_dirty());
+        assert!(kernel.error().is_none(), "外部通道错误由域状态展示");
+    }
+
+    #[test]
+    fn optimistic_external_save_failure_only_rolls_back_keys_for_newer_edits() {
+        let mut kernel = loaded();
+        let edit = kernel
+            .begin_optimistic_edit(|config| config.api_keys = vec![key_value("sk-a")])
+            .unwrap();
+        assert!(kernel.edit_action(|config| config.preferred_provider = "newer".to_owned()));
+        kernel.apply_optimistic_result(&edit, Err("save failed".to_owned()));
+        assert!(kernel.draft().unwrap().api_keys.is_empty(), "密钥变更回滚");
+        assert_eq!(
+            kernel.draft().unwrap().preferred_provider,
+            "newer",
+            "其他域的新编辑保留"
+        );
     }
 }

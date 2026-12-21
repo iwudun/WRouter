@@ -256,6 +256,10 @@ pub struct FakeRpc {
     pub control: Value,
     pub gateway: Value,
     pub info: Value,
+    /// `getApiKeyQuotaUsage` 的回包（密钥 id → 条目）。
+    pub quota_usage: Value,
+    /// `getApiKeyLastUsed` 的回包（密钥 id → ISO 时间串）。
+    pub last_used: Value,
 }
 
 impl FakeRpc {
@@ -285,6 +289,8 @@ impl FakeRpc {
             control,
             gateway,
             info,
+            quota_usage: json!({}),
+            last_used: json!({}),
         }
     }
 
@@ -362,6 +368,21 @@ impl FakeRpc {
                 "proxy": "",
                 "targets": [],
             })),
+            ApiMethod::SaveApiKeys => {
+                let keys = args.first().cloned().unwrap_or_else(|| json!([]));
+                let first = keys
+                    .as_array()
+                    .and_then(|items| items.first())
+                    .and_then(|item| item.get("key"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                self.config["APIKEYS"] = keys;
+                self.config["APIKEY"] = json!(first);
+                Ok(self.config.clone())
+            }
+            ApiMethod::GetApiKeyQuotaUsage => Ok(self.quota_usage.clone()),
+            ApiMethod::GetApiKeyLastUsed => Ok(self.last_used.clone()),
             other => Err(ManagementError::Rejected {
                 method: other,
                 reason: format!("fake server 未实现 {}", other.name()),

@@ -7,5 +7,6 @@ pub mod kernel;
 
 pub use buffer::TextEditBuffer;
 pub use kernel::{
-    ConfigEffect, ConfigKernel, ConfigPhase, LoadOutcome, SAVE_DEBOUNCE, SaveKind, SaveRequest,
+    ConfigEffect, ConfigKernel, ConfigPhase, LoadOutcome, OptimisticEdit, SAVE_DEBOUNCE, SaveKind,
+    SaveRequest,
 };

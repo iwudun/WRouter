@@ -49,5 +49,18 @@
     "id": "BackendExitTimedOut",
     "zh": "后端未在预期时间内退出，可能仍在排空或已卡住。请查看日志目录。",
     "en": "The backend did not exit in time; it may still be draining or stuck. Check the log directory."
-  }
+  },
+  {
+    "id": "EnterPositiveWholeNumber",
+    "zh": "请输入大于 0 的整数。",
+    "en": "Enter a whole number greater than 0."
+  },
+  {
+    "id": "ExpirationInvalid",
+    "zh": "请填写有效的过期时间（格式 YYYY-MM-DDTHH:MM）。",
+    "en": "Enter a valid expiration time (YYYY-MM-DDTHH:MM)."
+  },
+  { "id": "ModelCountSingular", "zh": "个模型", "en": "model" },
+  { "id": "ModelCountPlural", "zh": "个模型", "en": "models" },
+  { "id": "PerWindowPrefix", "zh": "每", "en": "per" }
 ]

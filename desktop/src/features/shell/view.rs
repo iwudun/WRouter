@@ -6,6 +6,7 @@ use wr_viewmodel::common::normalize_display_endpoint;
 use wr_viewmodel::dto::GatewayNetworkEndpoint;
 
 use crate::app::{AppState, BackendPhase, ConnectionView};
+use crate::features::api_keys::{self, ApiKeysAction, ApiKeysContext};
 use crate::features::config::ConfigPhase;
 use crate::features::gateway;
 use crate::features::quickstart::{self, QuickstartInput};
@@ -33,6 +34,8 @@ pub struct ShellActions {
     pub refresh_view: bool,
     /// 设置域产出的意图（地址应用、服务控制、偏好、导出、代理测试等）。
     pub settings: Vec<SettingsAction>,
+    /// 路由密钥域产出的意图（用量刷新、保存密钥）。
+    pub api_keys: Vec<ApiKeysAction>,
 }
 
 fn sidebar_connection(connection: ConnectionView) -> SidebarConnection {
@@ -295,6 +298,37 @@ fn main_content(
                     })
                 };
                 actions.settings.extend(outcome.actions);
+            }
+            Route::ApiKeys => {
+                let ctx = ApiKeysContext {
+                    lang,
+                    compact,
+                    number_locale: app.number_locale(),
+                };
+                let outcome = {
+                    let AppState { config, .. } = &mut *app;
+                    let UiState {
+                        api_keys,
+                        clipboard,
+                        ..
+                    } = &mut *ui_state;
+                    layout::scroll_page(ui, compact, |ui| {
+                        api_keys::view(ui, api_keys, clipboard, config, &ctx)
+                    })
+                };
+                actions.api_keys.extend(outcome.actions);
+            }
+            Route::Providers => {
+                let ctx = crate::features::model_groups::ModelGroupsContext { lang, compact };
+                let AppState { config, .. } = &mut *app;
+                let UiState {
+                    model_groups,
+                    clipboard,
+                    ..
+                } = &mut *ui_state;
+                layout::scroll_page(ui, compact, |ui| {
+                    crate::features::model_groups::view(ui, model_groups, clipboard, config, &ctx)
+                });
             }
             other => placeholder(ui, other, lang, compact),
         }

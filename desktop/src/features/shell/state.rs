@@ -1,6 +1,8 @@
 //! 壳的界面状态（立即模式：输入处理在 `ui` 里就地更新，异步结果仍只经
 //! `AppState::apply` 落地）。
 
+use crate::features::api_keys::ApiKeysUiState;
+use crate::features::model_groups::ModelGroupsUiState;
 use crate::features::quickstart::QuickstartUiState;
 use crate::features::settings::SettingsUiState;
 use crate::features::shell::route::{Route, SettingsPage};
@@ -16,6 +18,10 @@ pub struct UiState {
     pub quickstart: QuickstartUiState,
     /// 设置域本地状态（草稿、弹窗、复制反馈；S8 跨子页保留）。
     pub settings: SettingsUiState,
+    /// 路由密钥域本地状态（查询、筛选、弹窗、复制反馈、用量数据）。
+    pub api_keys: ApiKeysUiState,
+    /// 聚合模型域本地状态（标签页、分组选择、目标行草稿、快捷添加、浮层）。
+    pub model_groups: ModelGroupsUiState,
     /// 剪贴板写入（生产=系统剪贴板写入+校验；测试可注入记录/失败替身）。
     pub clipboard: ClipboardFn,
     /// 后端异常退出提示弹窗已打开（单模态，避免重复 `open_dialog`）。
@@ -36,6 +42,8 @@ impl UiState {
             last_settings_page: SettingsPage::Gateway,
             quickstart: QuickstartUiState::default(),
             settings: SettingsUiState::default(),
+            api_keys: ApiKeysUiState::new(),
+            model_groups: ModelGroupsUiState::new(),
             clipboard,
             alert_opened: false,
             focus_search_requested: false,

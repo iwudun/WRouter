@@ -428,3 +428,21 @@
 - **why**：P4 设置页测试首版用 `has_label("全局失败回退")` 与 `has_label("确定删除此代理？")` 均失败，实际元素分别挂在 ComboBox 的无障碍名与 Dialog 名字上；`Badge::outline()` 不存在，直接用默认 Badge 或 `.success()/.warning()`。
 - **证据**：seen 1（2026-12-21，`desktop/src/features/settings/cache_page.rs`、`proxy_dialog.rs`；`desktop/tests/settings_cache.rs`、`settings_network.rs`）。
 - **应用**：所有用 `ui.field(...)` 与 `ui.alert_dialog(...)` 的 cpui-test 用例；写断言前先确认目标角色。
+
+### L-040
+
+**CPUI 纯图标按钮只有 `tooltip` 不进无障碍名，必须显式 `aria_label`**
+
+- **规则**：`ui.button("").icon(...).icon_only().tooltip(text)` 在无障碍树里的名字仍为空（或只有空标签）；cpui-test 按 `Role::Button` + 名称定位时找不到。纯图标按钮一律同时写 `.tooltip(...)` 与 `.aria_label(...)`（标题栏三键、复制按钮、`field_label_hint` 问号按钮均如此）。另外 `Container`（`ui.row()` / `ui.column()` / `ui.container(Style…)`）没有 `.tooltip()` 方法，提示要挂到其中的 `ui.text(...)` / `ui.button(...)` 上。
+- **why**：P5 密钥弹窗测试 `find(Role::Button, "Leave empty to allow all models")` 失败；`field_label_hint` 只设了 tooltip。补 `aria_label` 后通过且读屏可用。把 `.tooltip()` 写在 `ui.column()` 上则直接编译失败。
+- **证据**：seen 1（2026-12-21，`desktop/src/ui/components/field.rs` 的 `field_label_hint`；`desktop/tests/api_keys.rs`）。
+- **应用**：所有纯图标按钮与自定义小件；断言无障碍名前先确认按钮同时有 tooltip 与 aria_label。
+
+### L-041
+
+**CPUI `ui.select` 的无障碍 value 是选项显示文案；本地缓冲输入不要每帧清缓冲**
+
+- **规则**：① `ui.select(&mut value, &options)` 在无障碍树里的 `node.value()` 是当前选项的**显示 label**（例如 `"Third"`），不是回传的内部值（`"p3"`）；cpui-test 断言下拉当前值要用 label，内部值看应用状态。② 立即模式里边输入边缓冲的字段（如权重）不能在渲染前 `remove` 缓冲再按 `response.changed()` 重插：没有输入的帧 `changed()` 为 false，缓冲会在下一帧丢失；应只读取缓冲、仅在输入变化时写入、在失焦 / 回车 / 提交时清除。
+- **why**：P5 面板测试首版断言 `combo.node.value() == "p3"` 与实际 `"Third"` 不符；权重输入在 `type_text` 的后续无输入帧被清掉缓冲，失焦时按旧值 1.0 落库而不是 5。
+- **证据**：seen 1（2026-12-21，`desktop/src/features/model_groups/panel.rs` 的权重输入与 `desktop/tests/model_group_panel.rs`）。
+- **应用**：所有 `ui.select` 断言与带本地文本缓冲的立即模式输入（数值、名称、搜索词）。

@@ -132,6 +132,37 @@ pub fn format_time_short(dt: DateTime<Local>, lang: Lang) -> String {
     }
 }
 
+/// 时间戳拆成（日期、时间、完整提示）：列表时间列用（`format_date_numeric` +
+/// `format_time_short`）。无法解析返回 `None`。
+pub fn format_timestamp_parts(value: &str, lang: Lang) -> Option<(String, String, String)> {
+    let dt = parse_datetime(value)?;
+    let date = format_date_numeric(dt.date_naive(), lang);
+    let time = format_time_short(dt, lang);
+    let full = format!("{} {}", format_date_long(dt.date_naive(), lang), time);
+    Some((date, time, full))
+}
+
+/// 仅日期（`{month:"short", day:"numeric"}`；与当前年份不同时带回年份）。
+pub fn format_date_with_optional_year(value: &str, lang: Lang) -> Option<String> {
+    let dt = parse_datetime(value)?;
+    let date = dt.date_naive();
+    if date.year() == Local::now().year() {
+        Some(format_date_short(date, lang))
+    } else {
+        Some(format_date_long(date, lang))
+    }
+}
+
+/// 完整时间提示（`format_date_long` + `format_time_short`）。
+pub fn format_datetime_full(value: &str, lang: Lang) -> Option<String> {
+    let dt = parse_datetime(value)?;
+    Some(format!(
+        "{} {}",
+        format_date_long(dt.date_naive(), lang),
+        format_time_short(dt, lang)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +201,35 @@ mod tests {
             .single()
             .unwrap();
         assert_eq!(format_time_short(morning, Lang::En), "12:05 AM");
+    }
+
+    #[test]
+    fn timestamp_parts_and_expiry_label_follow_language() {
+        let date = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let dt = Local
+            .from_local_datetime(&date.and_time(NaiveTime::from_hms_opt(12, 34, 0).unwrap()))
+            .single()
+            .unwrap();
+        let iso = dt.to_rfc3339();
+        let (day, time, full) = format_timestamp_parts(&iso, Lang::En).unwrap();
+        assert_eq!(day, "12/02/2026");
+        assert_eq!(time, "12:34 PM");
+        assert!(full.contains("December 2, 2026"));
+        let (zh_day, zh_time, _) = format_timestamp_parts(&iso, Lang::Zh).unwrap();
+        assert_eq!(zh_day, "2026/12/02");
+        assert_eq!(zh_time, "12:34");
+        assert!(format_timestamp_parts("not-a-date", Lang::En).is_none());
+        // 当年到期只给短日期；跨年给长日期。
+        let this_year = Local::now().date_naive();
+        let same = format_date_with_optional_year(&this_year.to_string(), Lang::En).unwrap();
+        assert!(!same.contains(','));
+        let other = format_date_with_optional_year("2000-01-02", Lang::En).unwrap();
+        assert!(other.contains("2000"));
+        assert!(
+            format_datetime_full("2000-01-02", Lang::Zh)
+                .unwrap()
+                .contains("2000年1月2日")
+        );
     }
 
     #[test]

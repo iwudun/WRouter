@@ -10,7 +10,8 @@ pub fn field_label_hint(ui: &mut Ui<'_>, text: &str) {
         .icon_only()
         .ghost()
         .small()
-        .tooltip(text)
+        .tooltip(text.to_owned())
+        .aria_label(text.to_owned())
         .response();
     ui.hover_card(&trigger).children(|ui| {
         for line in text.split('\n') {

@@ -204,6 +204,17 @@ pub struct ApiKeyQuotaUsageEntry {
     pub extra: Map<String, Value>,
 }
 
+impl From<&crate::dto::usage::ApiKeyQuotaUsageEntry> for ApiKeyQuotaUsageEntry {
+    /// 管理面 DTO（含 `totals`/`windowMs`/`lifetime` 全字段）→ 状态与额度计量用的精简条目。
+    fn from(entry: &crate::dto::usage::ApiKeyQuotaUsageEntry) -> Self {
+        Self {
+            cost_usd: entry.cost_usd,
+            total_tokens: entry.total_tokens.map(|value| value as f64),
+            extra: entry.extra.clone(),
+        }
+    }
+}
+
 /// 新增 / 编辑密钥草稿（`AddApiKeyDraft`）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddApiKeyDraft {

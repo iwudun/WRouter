@@ -30,7 +30,11 @@ use crate::backend::{BackendEvent, BackendHandle};
 use crate::client::error::ManagementError;
 use crate::client::events::{SseNotice, SseStatus};
 use crate::client::management::{ApiMethod, ManagementApi};
-use crate::features::config::{ConfigEffect, ConfigKernel, LoadOutcome, SaveRequest};
+use crate::features::api_keys::state::key_id_of;
+use crate::features::api_keys::{ApiKeySaveSuccess, ApiKeysAction};
+use crate::features::config::{
+    ConfigEffect, ConfigKernel, LoadOutcome, OptimisticEdit, SaveRequest,
+};
 use crate::features::gateway::GatewayControl;
 use crate::features::prefs::{self, ThemePreference, UiPrefs};
 use crate::features::settings::SettingsAction;
@@ -288,6 +292,16 @@ enum PendingRequest {
         preset_id: String,
         url: String,
     },
+    SaveApiKeys {
+        seq: u64,
+        edit: Box<OptimisticEdit>,
+    },
+    ApiKeyQuotaUsage {
+        seq: u64,
+    },
+    ApiKeyLastUsed {
+        seq: u64,
+    },
 }
 
 /// 构造应用所需的运行时依赖（由 `lib::run` 装配）。
@@ -538,11 +552,17 @@ impl DesktopApp {
         }
     }
 
-    /// F5 / Ctrl+R：刷新当前视图用到的数据（P3 快速开始 = 网关状态 + 配置）。
+    /// F5 / Ctrl+R：刷新当前视图用到的数据（P3 快速开始 = 网关状态 + 配置；
+    /// 路由密钥页另刷新用量与最后使用）。
     pub fn refresh_current_view(&mut self) {
         self.start_slot_fetch(SlotKind::Gateway);
         self.start_slot_fetch(SlotKind::RuntimeControl);
         self.start_config_load(true);
+        if self.ui_state.route == Route::ApiKeys {
+            let ids = self.api_key_ids();
+            self.ui_state.api_keys.usage_key_ids = ids;
+            self.start_api_key_usage_fetch(true);
+        }
     }
 
     fn start_export(&mut self) {
@@ -736,13 +756,17 @@ impl DesktopApp {
         self.start_slot_fetch(SlotKind::Gateway);
     }
 
-    /// 按失效前缀发起对应取数（status 组与配置；其余域在 P4~P9 接入）。
+    /// 按失效前缀发起对应取数（status 组、配置与用量；其余域在 P6~P9 接入）。
     pub fn fetch_dirty(&mut self, prefixes: Vec<&'static [&'static str]>) {
         for prefix in prefixes {
             match prefix {
                 ["status", "gateway"] => self.start_slot_fetch(SlotKind::Gateway),
                 ["status", "runtime-control"] => self.start_slot_fetch(SlotKind::RuntimeControl),
                 ["config"] => self.start_config_load(true),
+                // `usage-updated`：只在路由密钥页可见时刷新最后使用与额度用量（S7）。
+                ["usage"] if self.ui_state.route == Route::ApiKeys => {
+                    self.start_api_key_usage_fetch(false);
+                }
                 _ => {}
             }
         }
@@ -1051,6 +1075,60 @@ impl DesktopApp {
                     self.issue_proxy_check_step(seq);
                 }
             }
+            PendingRequest::SaveApiKeys { seq, edit } => {
+                let parsed = match result {
+                    Ok(value) => parse_dto::<AppConfig>(ApiMethod::SaveApiKeys, &value),
+                    Err(error) => Err(error.reason()),
+                };
+                self.apply_api_keys_save_result(seq, &edit, parsed);
+            }
+            PendingRequest::ApiKeyQuotaUsage { seq } => {
+                let state = &mut self.ui_state.api_keys;
+                if state.usage_seq != seq {
+                    return;
+                }
+                if state.usage_pending > 0 {
+                    state.usage_pending -= 1;
+                }
+                match result {
+                    Ok(value) => {
+                        state.usage = wr_viewmodel::usage::parse_quota_usage_entries(&value);
+                    }
+                    Err(error) => log::recoverable(&format!(
+                        "获取路由密钥用量失败（保留旧值）: {}",
+                        error.reason()
+                    )),
+                }
+                if state.usage_pending == 0 {
+                    state.usage_loading = false;
+                }
+            }
+            PendingRequest::ApiKeyLastUsed { seq } => {
+                let state = &mut self.ui_state.api_keys;
+                if state.usage_seq != seq {
+                    return;
+                }
+                if state.usage_pending > 0 {
+                    state.usage_pending -= 1;
+                }
+                match result {
+                    Ok(value) => {
+                        if let Ok(map) = parse_dto::<std::collections::BTreeMap<String, String>>(
+                            ApiMethod::GetApiKeyLastUsed,
+                            &value,
+                        ) {
+                            state.last_used = map;
+                        }
+                    }
+                    Err(error) => log::recoverable(&format!(
+                        "获取路由密钥最后使用时间失败（保留旧值）: {}",
+                        error.reason()
+                    )),
+                }
+                if state.usage_pending == 0 {
+                    state.usage_loading = false;
+                }
+            }
         }
     }
 
@@ -1303,7 +1381,135 @@ impl DesktopApp {
             self.apply_settings_action(action);
             changed = true;
         }
+        for action in actions.api_keys {
+            self.apply_api_keys_action(action);
+            changed = true;
+        }
         changed
+    }
+
+    /// 应用路由密钥页产出的意图（用量刷新 / `saveApiKeys`）。
+    fn apply_api_keys_action(&mut self, action: ApiKeysAction) {
+        match action {
+            ApiKeysAction::FetchUsage { manual } => {
+                self.ui_state.api_keys.usage_key_ids = self.api_key_ids();
+                self.start_api_key_usage_fetch(manual);
+            }
+            ApiKeysAction::SaveKeys(request) => {
+                let request = *request;
+                let args = match serde_json::to_value(&request.keys) {
+                    Ok(value) => vec![value],
+                    Err(error) => {
+                        log::recoverable(&format!("序列化路由密钥失败（按保存失败处理）: {error}"));
+                        Vec::new()
+                    }
+                };
+                self.send_rpc(
+                    PendingRequest::SaveApiKeys {
+                        seq: request.seq,
+                        edit: Box::new(request.edit),
+                    },
+                    ApiMethod::SaveApiKeys,
+                    args,
+                );
+            }
+        }
+    }
+
+    fn api_key_ids(&self) -> Option<Vec<String>> {
+        let config = self.state.config.draft()?;
+        Some(
+            wr_viewmodel::api_keys::create_api_key_list(config)
+                .iter()
+                .map(key_id_of)
+                .collect(),
+        )
+    }
+
+    /// 拉取路由密钥用量与最后使用（两项各自失败都静默保留旧值）。
+    fn start_api_key_usage_fetch(&mut self, manual: bool) {
+        let seq = {
+            let state = &mut self.ui_state.api_keys;
+            state.usage_seq = state.usage_seq.wrapping_add(1);
+            if manual {
+                state.usage_loading = true;
+            }
+            state.usage_pending = 2;
+            state.usage_seq
+        };
+        self.send_rpc(
+            PendingRequest::ApiKeyQuotaUsage { seq },
+            ApiMethod::GetApiKeyQuotaUsage,
+            Vec::new(),
+        );
+        self.send_rpc(
+            PendingRequest::ApiKeyLastUsed { seq },
+            ApiMethod::GetApiKeyLastUsed,
+            Vec::new(),
+        );
+    }
+
+    /// 进入路由密钥页 / 密钥增删后自动拉取用量（对齐现版 `useEffect([apiKeys.length])`）。
+    fn sync_api_key_usage(&mut self) -> bool {
+        if self.ui_state.route != Route::ApiKeys {
+            self.ui_state.api_keys.usage_key_ids = None;
+            return false;
+        }
+        let Some(ids) = self.api_key_ids() else {
+            return false;
+        };
+        if self.ui_state.api_keys.usage_key_ids.as_ref() == Some(&ids) {
+            return false;
+        }
+        self.ui_state.api_keys.usage_key_ids = Some(ids);
+        self.start_api_key_usage_fetch(false);
+        true
+    }
+
+    /// 落地一次 `saveApiKeys` 回包：成功同步配置与弹窗，失败回滚草稿并就地报错。
+    fn apply_api_keys_save_result(
+        &mut self,
+        seq: u64,
+        edit: &OptimisticEdit,
+        result: Result<AppConfig, String>,
+    ) {
+        if self.ui_state.api_keys.save_seq != seq {
+            log::recoverable("丢弃过期的路由密钥保存回包");
+            return;
+        }
+        let state = &mut self.ui_state.api_keys;
+        match result {
+            Ok(config) => {
+                self.state.config.apply_optimistic_result(edit, Ok(config));
+                log::recoverable("路由密钥已保存");
+                state.saving = false;
+                state.error = None;
+                match state.pending_success.take() {
+                    Some(ApiKeySaveSuccess::Created(created)) => {
+                        state.add_open = false;
+                        state.add_models_open = false;
+                        state.add_model_query.clear();
+                        state.add_draft = wr_viewmodel::api_keys::create_api_key_draft();
+                        state.created = Some(created);
+                    }
+                    Some(ApiKeySaveSuccess::CloseEdit) => {
+                        state.edit_target = None;
+                        state.edit_models_open = false;
+                        state.edit_model_query.clear();
+                    }
+                    Some(ApiKeySaveSuccess::None) | None => {}
+                }
+            }
+            Err(reason) => {
+                log::recoverable(&format!("保存路由密钥失败: {reason}"));
+                self.state
+                    .config
+                    .apply_optimistic_result(edit, Err(reason.clone()));
+                state.saving = false;
+                state.error = Some(reason);
+                state.pending_success = None;
+            }
+        }
     }
 
     /// 排空超时判定（U5）：`App::update` 不随定时 / 转圈帧运行，因此在 `ui` 内按
@@ -1366,6 +1572,9 @@ impl App for DesktopApp {
         let now = ui.elapsed();
         self.flush_config_effects(now);
         if self.state.config.revision() != before_revision {
+            changed = true;
+        }
+        if self.sync_api_key_usage() {
             changed = true;
         }
         if changed {
