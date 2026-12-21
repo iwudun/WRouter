@@ -78,9 +78,6 @@ async fn build_app_with(tag: &str, payload: Value) -> (axum::Router, std::path::
         body_capture_max_bytes: wr_domain::observability::RAW_BODY_MAX_BYTES,
         max_body_bytes: wr_server::settings::DEFAULT_MAX_BODY_BYTES,
         capabilities_file: std::path::PathBuf::from("contracts/wrouter-capabilities.json"),
-        frontend_dir: std::path::PathBuf::from("frontend/dist"),
-        // 20261102_01 P1-5:管理面静态托管开关(测试默认关闭)。
-        serve_ui: false,
         // 20261102_01 P6:托管方式(测试按独立进程语义)。
         managed_by: wr_server::service_control::ManagedBy::Process,
     };

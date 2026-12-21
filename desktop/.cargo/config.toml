@@ -4,7 +4,6 @@
 target = "x86_64-pc-windows-msvc"
 
 # 静态链接 C 运行库：导入表里不出现 VCRUNTIME140.dll（它随 VC++ 可再发行包安装，
-# 不是 Windows 自带的），干净机器不用装任何运行库。现装的 Tauri 壳之所以只依赖系统 DLL，
-# 是因为 `tauri build` 默认带这一项；新的 cargo 链路必须自己加。
+# 不是 Windows 自带的），干净机器不用装任何运行库。新壳的 cargo 链路需自行开启这一项。
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

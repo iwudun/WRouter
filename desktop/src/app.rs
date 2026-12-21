@@ -2286,8 +2286,7 @@ mod tests {
             "python": "rust (0.2.6)",
             "ports": {"gateway": 3460, "web": 3462, "proxy": 3463},
             "dataDir": "C:/data",
-            "configDir": "C:/config",
-            "frontendDir": "C:/frontend"
+            "configDir": "C:/config"
         });
         let parsed = parse_dto::<AppInfo>(ApiMethod::GetAppInfo, &app_info).unwrap();
         assert_eq!(parsed.data_dir, "C:/data");

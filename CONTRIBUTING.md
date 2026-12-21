@@ -19,7 +19,7 @@
 
 ```bash
 npm run setup     # 安装依赖并构建后端二进制
-npm run dev       # 启动 Vite + Tauri 桌面壳
+npm run dev       # 启动 CPUI 原生桌面壳（cargo run -p wrouter-desktop）
 ```
 
 细节见 `docs/reference/05-开发指南.md` 与 `docs/reference/06-构建与发布.md`。
@@ -40,12 +40,12 @@ npm run dev       # 启动 Vite + Tauri 桌面壳
 
 ```bash
 bash scripts/check-rust.sh                 # 后端质量门
-cd frontend && npm run typecheck && npm test
-node scripts/validate-capabilities.mjs     # RPC 契约一致性
+cd desktop && cargo fmt -- --check && cargo clippy -- -D warnings && cargo test
+node scripts/validate-capabilities.mjs     # RPC 契约一致性（契约 ↔ 后端 ↔ 桌面客户端）
 npm run version:check                      # 版本号一致
 ```
 
-`cargo fmt --check`、`cargo clippy -D warnings`、`npm run typecheck:unused` 在主干上本来就有红，按“本次是否新增”判定，不要顺手全仓格式化。
+`cargo fmt --check`、`cargo clippy -D warnings` 在主干上本来就有既有告警，按“本次是否新增”判定，不要顺手全仓格式化。
 
 ## PR 规则
 

@@ -54,7 +54,6 @@ fn test_settings(tag: &str) -> (Settings, u16, u16) {
     settings.auth_token = "test-stop-drain-token".to_owned();
     settings.ready_file = None;
     settings.parent_pid = None;
-    settings.serve_ui = false;
     // 页面可停服务的语义(独立进程 / systemd 托管)。
     settings.managed_by = wr_server::service_control::ManagedBy::Process;
     let web_port = settings.web_port;

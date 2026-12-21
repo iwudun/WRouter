@@ -1,6 +1,6 @@
 ; WRouter Windows 安装脚本（方案 20261219_02 §5.1 / D12）。
 ;
-; 替代 Tauri 的 NSIS 模板：`cargo build --release` + `makensis` 出包。
+; CPUI 桌面壳的 NSIS 脚本：`cargo build --release` + `makensis` 出包。
 ;
 ; 由 scripts/build-desktop.mjs 调用（必须带 `-INPUTCHARSET UTF8`）：
 ;   makensis /INPUTCHARSET UTF8 /DWR_VERSION=0.2.6 \
@@ -11,7 +11,7 @@
 ;   - per-user 安装（不写 HKLM、不需要管理员），默认装到 %LOCALAPPDATA%\WRouter；
 ;   - SimpChinese / English 语言选择；
 ;   - 开始菜单（WRouter 文件夹）与桌面快捷方式；
-;   - 卸载项字段与 0.2.6（Tauri NSIS）现值一致，从 0.2.6 可原地升级；
+;   - 卸载项字段与 0.2.6（旧版 NSIS 安装器）现值一致，从 0.2.6 可原地升级；
 ;   - 读取旧 InstallLocation 作为默认安装位置（显式 /D= 优先）；
 ;   - 升级时结束运行中的旧进程，清理旧 frontend\、10 个 VC 运行库 DLL 与
 ;     %LOCALAPPDATA%\com.wrouter.desktop\EBWebView 残留；安装包不携带运行库；
@@ -110,7 +110,7 @@ Section "-WRouter install" SecInstall
   File "/oname=${MAIN_EXE}" "${EXE_FILE}"
   File "/oname=${CAPABILITIES}" "${CAP_FILE}"
 
-  ; 清理旧 Tauri 壳的静态前端与 10 个 VC 运行库 DLL（新包不携带运行库，只依赖系统 DLL）。
+  ; 清理旧版壳的静态前端与 10 个 VC 运行库 DLL（新包不携带运行库，只依赖系统 DLL）。
   RMDir /r "$INSTDIR\frontend"
   Delete "$INSTDIR\concrt140.dll"
   Delete "$INSTDIR\msvcp140.dll"

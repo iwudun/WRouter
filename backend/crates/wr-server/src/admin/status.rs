@@ -8,10 +8,8 @@
 //! - proxy/captures 状态服务已随前端 networking 页移除(2026-09-05,
 //!   Rust 本就无 MITM 引擎,相应 RPC 从注册表删除)。
 
-use std::net::{IpAddr, SocketAddr};
-
 use axum::Json;
-use axum::extract::{ConnectInfo, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
@@ -79,19 +77,6 @@ pub fn svc_app_info(state: &AdminState) -> Value {
         },
         "dataDir": s.data_dir.to_string_lossy(),
         "configDir": s.config_dir.to_string_lossy(),
-        "frontendDir": s.frontend_dir.to_string_lossy(),
-    })
-}
-
-/// RPC `getUpdateStatus`(静态 idle,镜像 handlers/misc.py)。
-pub fn svc_update_status() -> Value {
-    json!({
-        "state": "idle",
-        "supported": false,
-        "canCheck": false,
-        "canDownload": false,
-        "canInstall": false,
-        "currentVersion": VERSION,
     })
 }
 
@@ -124,44 +109,6 @@ pub async fn get_capabilities(State(state): State<AdminState>) -> Json<Value> {
         }
     }
     Json(caps)
-}
-
-/// GET /api/wr/session(方案 20261102_01 P1-3):浏览器 / Tauri 首屏取
-/// 管理令牌的入口。
-///
-/// 设计要点:
-/// - **仅 loopback 来源放行**(D4:本版本不放开远程管理);非 loopback
-///   一律 403,避免管理面被绑到 `0.0.0.0` 时成为令牌泄露面(R5);
-/// - **令牌绝不放进 URL**(URL 会进浏览器历史 / 日志 / Referer)——前端
-///   只经同源 `fetch` 获取,拿到后存 sessionStorage;
-/// - 该路由挂在免认证组(不进 protected),否则前端拿不到令牌。
-pub async fn session_endpoint(
-    State(state): State<AdminState>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-) -> Response {
-    if !is_loopback_peer(peer.ip()) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({"detail": "Session endpoint is loopback-only"})),
-        )
-            .into_response();
-    }
-    Json(json!({"token": state.settings.auth_token})).into_response()
-}
-
-/// loopback 判定:IPv4 回环 + IPv6 `::1` + IPv4-mapped 回环
-/// (`::ffff:127.0.0.1`,双栈监听下的常见 peer 形态)。
-fn is_loopback_peer(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_loopback(),
-        IpAddr::V6(v6) => {
-            v6.is_loopback()
-                || v6
-                    .to_ipv4_mapped()
-                    .map(|v4| v4.is_loopback())
-                    .unwrap_or(false)
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------

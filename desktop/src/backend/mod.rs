@@ -1,4 +1,4 @@
-//! 后端**同进程**托管（移植自旧 Tauri 壳 `backend.rs`，方案 §5.1）。
+//! 后端**同进程**托管（方案 §5.1）。
 //!
 //! 后端跑在独立线程 + 独立 tokio runtime 上，复用 CLI 同一套
 //! [`wr_server::run_serve_with_shutdown`]。关闭窗口 → 停机信号 → 双面优雅停机 →
@@ -187,7 +187,7 @@ async fn health_ok(web_port: u16) -> bool {
 ///
 /// - 只监听回环 `127.0.0.1`（网关面与管理面都固定回环，局域网开关由运行期
 ///   `applyGatewayAddress` 切换）；
-/// - 不再托管任何前端静态资源（`serve_ui = false`，D1 不再使用浏览器）；
+/// - 不再托管任何前端静态资源（D1 不再使用浏览器）；
 /// - `capabilities_file` 指向随包契约文件（与 exe 同级，见 [`resolve_capabilities_file`]）；
 /// - 没有父进程探活、没有 ready 文件；
 /// - 数据目录默认 `%APPDATA%\WRouter\data`（`WROUTER_DATA_DIR` 可覆盖）。
@@ -207,7 +207,6 @@ pub fn build_settings() -> Settings {
     let mut settings = Settings::from_env();
     settings.host = "127.0.0.1".to_owned();
     settings.web_host = "127.0.0.1".to_owned();
-    settings.serve_ui = false;
     settings.parent_pid = None;
     settings.ready_file = None;
     let env_override = std::env::var_os("WROUTER_CAPABILITIES_FILE").is_some();

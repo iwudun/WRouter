@@ -1,6 +1,6 @@
 //! 验证项 5 的后端侧：同进程托管 `wr-server`。
 //!
-//! 与旧壳 `desktop/src-tauri/src/backend.rs` 同一套 `run_serve_with_shutdown`，差别只在
+//! 与正式桌面壳同一套 `run_serve_with_shutdown`，差别只在
 //! 隔离：数据目录、日志目录、端口全部指向 P0 专用位置，绝不碰真实数据与现网端口。
 //! `hold` 是在停机信号之后让服务继续跑的时长，用来模拟「有在途请求要排空」。
 
@@ -97,12 +97,10 @@ pub fn launch(
         std::env::set_var("WROUTER_WEB_PORT", web_port.to_string());
         std::env::set_var("WROUTER_PROXY_PORT", proxy_port.to_string());
         std::env::set_var("WROUTER_MANAGED_BY", "embedded");
-        std::env::set_var("WROUTER_SERVE_UI", "0");
     }
     let mut settings = Settings::from_env();
     settings.host = "127.0.0.1".to_owned();
     settings.web_host = "127.0.0.1".to_owned();
-    settings.serve_ui = false;
     settings.parent_pid = None;
     settings.ready_file = None;
     settings.gateway_port = gateway_port;

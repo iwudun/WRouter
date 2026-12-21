@@ -17,8 +17,9 @@
 
 ```text
 bash scripts/check-rust.sh
-cd frontend && npm run typecheck && npm test
+cd desktop && cargo fmt -- --check && cargo clippy -- -D warnings && cargo test
 node scripts/validate-capabilities.mjs
+npm run version:check
 ```
 
 ## 自检

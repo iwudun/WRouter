@@ -1,17 +1,19 @@
 ﻿<#
 .SYNOPSIS
-  WRouter Windows 安装包实测(20261102_01 P5-1 / P5-2 / P5-4)。
+  WRouter Windows 安装包实测（P10 收口版：CPUI 桌面壳 + 无内置前端静态托管）。
 
 .DESCRIPTION
-  对 Tauri NSIS 安装器做端到端静默验证:
+  对 NSIS 安装器做端到端静默验证:
 
     1. 静默安装到指定目录(NSIS `/S` + `/D=`)
-    2. 核查安装产物:主程序 / 前端资源 / 卸载器
+    2. 核查安装产物:主程序 / 卸载器 / 随包能力契约；确认无 frontend\ 目录、无 VC 运行库 DLL
     3. 核查快捷方式:开始菜单 + 桌面
     4. 核查注册表:HKCU 卸载项
-    5. 启动已安装的程序 → 等管理面就绪 → 取 session 令牌 →
-       调 getAppInfo / getConfig,断言版本号与既有配置可读
-    6. 采集进程树 RSS(Tauri 壳 + WebView2 子进程)用于体积/内存对比
+    5. 启动已安装的程序 → 等管理面 `/api/v1/health` 就绪 → 读 `<data>\auth_token` →
+       调 getAppInfo / getConfig，断言版本号与既有配置可读；
+       断言管理面 `/` 为 JSON 404(无 Web 控制台)、`/api/wr/session` 为 404、
+       能力契约含 `reliability`(来自随包文件而非内联 fallback)
+    6. 采集进程树 RSS(仅 wrouter-desktop.exe 自身)
     7. 关闭程序 → 静默卸载 → 核查程序文件 / 快捷方式 / 注册表已清干净,
        且用户数据目录(默认 %APPDATA%\WRouter\data)保留
 
@@ -19,7 +21,7 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/verify-installer.ps1 `
-    -InstallerPath build/dist/<stamp>/win/WRouter_0.2.3_x64-setup.exe
+    -InstallerPath build/dist/release-v0.3.0/WRouter_0.3.0_x64-setup.exe
 
 .NOTES
   版本号断言从**安装包文件名**推导(WRouter_<ver>_x64-setup.exe),不写死 ——
@@ -50,6 +52,31 @@ function Check([bool]$ok, [string]$name, [string]$detail = "") {
   if ($ok) { Pass $name $detail } else { Fail $name $detail }
 }
 
+# 取 HTTP 状态码与响应体(不因 4xx/5xx 抛终止错误)。
+function Get-Http([string]$url) {
+  $code = 0
+  $body = ""
+  try {
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Timeout = 5000
+    $resp = $req.GetResponse()
+    $code = [int]$resp.StatusCode
+    $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
+    $body = $reader.ReadToEnd()
+    $resp.Close()
+  } catch [System.Net.WebException] {
+    if ($_.Exception.Response) {
+      $resp = $_.Exception.Response
+      $code = [int]$resp.StatusCode
+      if ($resp.GetResponseStream()) {
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
+        $body = $reader.ReadToEnd()
+      }
+    }
+  } catch { }
+  return @{ Status = $code; Body = $body }
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $Installer = (Resolve-Path $InstallerPath).Path
 if (-not $InstallDir) {
@@ -62,14 +89,14 @@ Write-Host " installer : $Installer"
 Write-Host " target dir: $InstallDir"
 Write-Host "=============================================="
 
-# ---------------------------------------------------------------------------
-# 前置:端口占用检查
-# ---------------------------------------------------------------------------
 $portBusy = Get-NetTCPConnection -LocalPort 3462 -State Listen -ErrorAction SilentlyContinue
 if ($portBusy) {
   Write-Host "  WARN  3462 已被占用:$($portBusy.OwningProcess) —— 先停掉再跑本脚本。"
   exit 1
 }
+
+$dataDir = Join-Path $env:APPDATA "WRouter\data"
+$tokenFile = Join-Path $dataDir "auth_token"
 
 # ---------------------------------------------------------------------------
 # 1. 静默安装
@@ -84,17 +111,14 @@ if ($proc.ExitCode -ne 0) { exit 1 }
 
 $exe = Join-Path $InstallDir "wrouter-desktop.exe"
 $uninstaller = Join-Path $InstallDir "uninstall.exe"
+$capFile = Join-Path $InstallDir "wrouter-capabilities.json"
 Check (Test-Path $exe) "主程序已安装" $exe
 Check (Test-Path $uninstaller) "卸载器已安装" $uninstaller
-# bundleVCRuntime=true → VC 运行库随包(干净机器上没有 VC redist 也能启动)
-Check (Test-Path (Join-Path $InstallDir "msvcp140.dll")) "VC 运行库已随包(bundleVCRuntime)"
-# 前端 SPA:由 bundle.resources 带出。**Windows 上 Tauri v2 的 resource_dir
-# 就是安装目录本身**(不是 <安装目录>\resources)→ SPA 落在 <安装目录>\frontend\。
-# 后端通过 WROUTER_FRONTEND_DIR 指向它(D5:窗口加载 http://127.0.0.1:3462/)。
-$resourcesDir = $InstallDir
-$hasIndex = Test-Path (Join-Path $resourcesDir "frontend\index.html")
-Check $hasIndex "前端 SPA 资源已随包" (Join-Path $resourcesDir "frontend")
-Check (Test-Path (Join-Path $resourcesDir "wrouter-capabilities.json")) "能力契约已随包"
+Check (Test-Path $capFile) "随包能力契约已安装" $capFile
+Check (-not (Test-Path (Join-Path $InstallDir "frontend"))) "不含旧 frontend\ 静态前端目录"
+$vcDlls = @(Get-ChildItem $InstallDir -Filter "*.dll" -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -match "^(msvcp|vcruntime|concrt|vccorlib)140" })
+Check ($vcDlls.Count -eq 0) "不携带 VC 运行库 DLL" ("count=$($vcDlls.Count)")
 
 # ---------------------------------------------------------------------------
 # 2. 快捷方式
@@ -117,35 +141,45 @@ $uninstallKey = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\U
   Where-Object { $_.PSChildName -like "WRouter*" } |
   Select-Object -First 1
 Check ($null -ne $uninstallKey) "HKCU 卸载项存在" $(if ($uninstallKey) { $uninstallKey.PSChildName } else { "" })
+if ($uninstallKey) {
+  $props = Get-ItemProperty $uninstallKey.PSPath
+  $expectedVersion = $null
+  if ($InstallerPath -match 'WRouter_([0-9]+\.[0-9]+\.[0-9]+[^_]*)_x64-setup\.exe$') {
+    $expectedVersion = $Matches[1]
+  }
+  if ($expectedVersion) {
+    Check ($props.DisplayVersion -eq $expectedVersion) "卸载项 DisplayVersion=$expectedVersion" ("got=$($props.DisplayVersion)")
+  }
+  Check ($props.InstallLocation -eq ('"' + $InstallDir + '"')) "卸载项 InstallLocation 指向安装目录" ("got=$($props.InstallLocation)")
+  Check ($props.MainBinaryName -eq "wrouter-desktop.exe") "卸载项 MainBinaryName 正确" ("got=$($props.MainBinaryName)")
+}
 
 # ---------------------------------------------------------------------------
 # 4. 启动 → 管理面可用 → 数据目录可读
 # ---------------------------------------------------------------------------
 Write-Host ""
-Write-Host "=== 4. 启动与数据目录兼容 ==="
+Write-Host "=== 4. 启动与管理 API ==="
 $app = Start-Process -FilePath $exe -PassThru
 $ready = $false
-$token = ""
-for ($i = 0; $i -lt 60; $i++) {
+for ($i = 0; $i -lt 120; $i++) {
   Start-Sleep -Milliseconds 500
-  try {
-    $session = Invoke-RestMethod -Uri "http://127.0.0.1:3462/api/wr/session" -TimeoutSec 3
-    if ($session.token) { $token = $session.token; $ready = $true; break }
-  } catch {
-    # 还没起来
-  }
+  $h = Get-Http "http://127.0.0.1:3462/api/v1/health"
+  if ($h.Status -eq 200 -and $h.Body -match '"ok":true') { $ready = $true; break }
 }
-Check $ready "管理面就绪(/api/wr/session 拿到令牌)" $(if ($token) { "token 长度 $($token.Length)" } else { "" })
+Check $ready "管理面就绪(/api/v1/health)" "127.0.0.1:3462"
 
-if ($ready) {
+$token = ""
+if (Test-Path $tokenFile) { $token = (Get-Content $tokenFile -Raw).Trim() }
+Check (-not [string]::IsNullOrWhiteSpace($token)) "auth_token 已就位" $(if ($token) { "长度 $($token.Length)" } else { "" })
+
+if ($ready -and $token) {
   $headers = @{ "x-wrouter-web-auth" = $token }
   $info = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:3462/api/wr/rpc" `
     -Headers $headers -ContentType "application/json" `
     -Body '{"method":"getAppInfo","args":[]}' -TimeoutSec 10
   Check ($info.ok -eq $true) "getAppInfo RPC 可用"
   $version = $info.value.version
-  # 期望版本从**安装包文件名**推导(WRouter_<ver>_x64-setup.exe),不再写死 ——
-  # 写死会让每次升版都必须改脚本,漏改就变成一条假 FAIL(20261102_01 v0.2.3 实测)。
+  # 期望版本从安装包文件名推导(WRouter_<ver>_x64-setup.exe),不写死。
   $expectedVersion = $null
   if ($InstallerPath -match 'WRouter_([0-9]+\.[0-9]+\.[0-9]+[^_]*)_x64-setup\.exe$') {
     $expectedVersion = $Matches[1]
@@ -162,35 +196,26 @@ if ($ready) {
   Check ($cfg.ok -eq $true) "getConfig RPC 可用(既有配置可读)"
   Check ($null -ne $cfg.value) "配置内容非空" ("providers=$(@($cfg.value.providers).Count)")
 
-  # 管理面静态托管(P1):SPA 首页 + 静态资源 + 深链回落
-  $index = Invoke-WebRequest -Uri "http://127.0.0.1:3462/" -TimeoutSec 10 -UseBasicParsing
-  Check ($index.StatusCode -eq 200 -and $index.Content -match '<div id="root">') `
-    "SPA 首页可从管理面取到" ("status=$($index.StatusCode)")
-  $caps = Invoke-WebRequest -Uri "http://127.0.0.1:3462/api/v1/capabilities" -TimeoutSec 10 -UseBasicParsing
-  Check ($caps.StatusCode -eq 200 -and $caps.Content -match "wrouter.capabilities") `
-    "能力契约可从管理面取到" ("status=$($caps.StatusCode)")
+  # 管理面无内置前端：根路径与 session 均为 404；能力契约来自随包文件。
+  $root = Get-Http "http://127.0.0.1:3462/"
+  Check ($root.Status -eq 404 -and $root.Body -match "Not Found") "管理面 / 返回 JSON 404(无静态页面)" ("status=$($root.Status)")
+  $session = Get-Http "http://127.0.0.1:3462/api/wr/session"
+  Check ($session.Status -eq 404) "/api/wr/session 已移除(404)" ("status=$($session.Status)")
+  $caps = Get-Http "http://127.0.0.1:3462/api/v1/capabilities"
+  Check ($caps.Status -eq 200 -and $caps.Body -match '"reliability"') `
+    "能力契约来自随包文件(含 reliability)" ("status=$($caps.Status)")
 }
 
-# 数据目录:默认 %APPDATA%\WRouter\data(P5-4)
-$dataDir = Join-Path $env:APPDATA "WRouter\data"
 Check (Test-Path $dataDir) "数据目录位于 %APPDATA%\WRouter\data" $dataDir
 Check (Test-Path (Join-Path $dataDir "config.sqlite")) "config.sqlite 已就位"
-Check (Test-Path (Join-Path $dataDir "auth_token")) "auth_token 已就位"
-$tokenFile = Join-Path $dataDir "auth_token"
-if (Test-Path $tokenFile) {
-  $persisted = (Get-Content $tokenFile -Raw).Trim()
-  Check ($persisted -eq $token) "auth_token 与运行中的令牌一致(未被重新生成)"
-}
+Check (Test-Path $tokenFile) "auth_token 已就位"
 
 # ---------------------------------------------------------------------------
-# 5. 进程树 RSS(与 Electron 对比的实测数据)
+# 5. 进程树 RSS
 # ---------------------------------------------------------------------------
 Write-Host ""
 Write-Host "=== 5. 内存占用(RSS) ==="
 Start-Sleep -Seconds 3
-# 只统计**本应用自己的进程树**(wrouter-desktop.exe 及其后代)。
-# 直接按进程名扫 msedgewebview2.exe 会把机器上其它应用(别的 Tauri/Electron
-# 程序)的 WebView2 实例也算进来 —— 那是噪声,不是本应用的占用。
 $all = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
 $roots = @($all | Where-Object { $_.Name -eq "wrouter-desktop.exe" })
 $tree = New-Object System.Collections.Generic.HashSet[int]
@@ -208,12 +233,8 @@ while ($changed) {
 $treeProcs = @($all | Where-Object { $tree.Contains([int]$_.ProcessId) })
 $totalRss = 0
 foreach ($p in $treeProcs) { $totalRss += [double]$p.WorkingSetSize }
-$shellRss = 0
-foreach ($p in $treeProcs) { if ($p.Name -eq "wrouter-desktop.exe") { $shellRss += [double]$p.WorkingSetSize } }
-$wvCount = @($treeProcs | Where-Object { $_.Name -eq "msedgewebview2.exe" }).Count
-Write-Host ("  进程树: wrouter-desktop.exe x$($roots.Count), msedgewebview2.exe x$wvCount")
+Write-Host ("  进程树: wrouter-desktop.exe x$($roots.Count)")
 Write-Host ("  进程树 RSS 合计: {0:N1} MB" -f ($totalRss / 1MB))
-Write-Host ("  桌面壳自身 RSS:  {0:N1} MB" -f ($shellRss / 1MB))
 
 # ---------------------------------------------------------------------------
 # 6. 关闭 + 卸载
@@ -229,7 +250,8 @@ if (-not $SkipUninstall) {
     Check ($u.ExitCode -eq 0) "卸载器退出码 0" ("exit=$($u.ExitCode)")
     Start-Sleep -Seconds 2
   }
-  Check (-not (Test-Path $exe)) "安装目录已清除"
+  Check (-not (Test-Path $exe)) "安装目录主程序已清除"
+  Check (-not (Test-Path $capFile)) "随包能力契约已清除"
   Check (-not (Test-Path $startLnk)) "开始菜单快捷方式已清除"
   Check (-not (Test-Path $desktopLnk)) "桌面快捷方式已清除"
   $left = Get-ChildItem "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall" -ErrorAction SilentlyContinue |

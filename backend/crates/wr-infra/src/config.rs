@@ -720,9 +720,8 @@ pub struct AppConfig {
     /// 20261102_01 P4-3:开机自启开关(桌面壳读它同步 OS 登录项)。
     ///
     /// **此前该字段根本落不了盘**:`AppConfig::to_dict` 只写固定键集,
-    /// 前端 `saveConfig` 送来的 `launchAtLogin` 被静默丢弃 → `getConfig`
-    /// 永远读不回来 → Electron 壳的「开机自启」开关与 Tauri 壳的
-    /// `tauri-plugin-autostart` 同步都会拿到 `false`。
+    /// `saveConfig` 送来的 `launchAtLogin` 被静默丢弃 → `getConfig`
+    /// 永远读不回来 → 桌面壳的开机自启同步会一直拿到 `false`。
     pub launch_at_login: bool,
     /// 网关数据面地址。`HOST` / `PORT` 是兼容主字段，`gateway` 保留
     /// `host` / `port` / `enabled` / `generatedConfigFile` 等完整结构。

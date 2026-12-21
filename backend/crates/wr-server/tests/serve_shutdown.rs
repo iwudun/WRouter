@@ -5,11 +5,11 @@
 //! - 调用方注入的停机信号触发后,两个面都优雅退出、函数返回 Ok;
 //! - 退出后端口被释放(桌面壳可以在同进程里反复起停)。
 //!
-//! 这里刻意用「独立线程 + 独立 tokio runtime」起服务 —— 与 Tauri 桌面壳
-//! 的同进程方案(`desktop/src-tauri/src/backend.rs`)完全同构,因此本测试
+//! 这里刻意用「独立线程 + 独立 tokio runtime」起服务 —— 与 CPUI 桌面壳
+//! 的同进程方案(`desktop/src/backend/mod.rs`)完全同构,因此本测试
 //! 同时验证了桌面壳依赖的那条启动路径。
 //!
-//! HTTP 探测走裸 TCP(零第三方依赖,与 `static_ui.rs` 同风格)。
+//! HTTP 探测走裸 TCP(零第三方依赖)。
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -36,10 +36,9 @@ fn test_settings(tag: &str) -> (Settings, u16, u16) {
     settings.data_dir = data_dir.clone();
     settings.config_dir = data_dir.join("config");
     settings.auth_token = "test-shutdown-token".to_owned();
-    // ready 文件与父进程探活是 Electron 宿主链路专用的,同进程模式不用。
+    // ready 文件与父进程探活是外部宿主链路专用,同进程模式不用。
     settings.ready_file = None;
     settings.parent_pid = None;
-    settings.serve_ui = false;
     let web_port = settings.web_port;
     let gateway_port = settings.gateway_port;
     (settings, web_port, gateway_port)

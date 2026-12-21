@@ -3,8 +3,7 @@
 #
 # 宿主: build-backend.sh → build-rust.sh --target musl  → 静态单二进制 (musl)
 #       node scripts/generate-build-info.mjs            → 构建清单
-#       npm --prefix frontend run build                → 前端 SPA dist
-# 容器: rpmbuild -bb packaging/wrouter.spec            → RPM (纯后端 + SPA + systemd 单元)
+# 容器: rpmbuild -bb packaging/wrouter.spec            → RPM (纯后端 + systemd 单元)
 #
 # 与旧链路的关键差异 (P2):
 #   - 不再拉 Electron zip、不再挂 electron cache 卷、不再跑 electron-builder;
@@ -110,12 +109,6 @@ node "$PROJECT_ROOT/scripts/generate-build-info.mjs"
 echo "[build-linux] Building Rust backend on host (musl static)..."
 bash "$SCRIPT_DIR/build-backend.sh"
 
-# ---------------------------------------------------------------------------
-# 宿主: 构建前端 (vite → frontend/dist)。容器内无 node 构建链。
-# ---------------------------------------------------------------------------
-echo "[build-linux] Building frontend on host (vite)..."
-npm --prefix "$PROJECT_ROOT/frontend" run build
-
 # 版本号: 唯一来源 = 根 package.json (与后端 WR_VERSION 注入同源)
 VERSION="$(cd "$PROJECT_ROOT" && node -p "require('./package.json').version")"
 
@@ -150,7 +143,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     # ---- Step 1: 装配 stage (容器内 ext4) ----
     echo "[container] Step 1: Assembling stage on ext4 (/tmp/stage)..."
     rm -rf /tmp/stage /tmp/rpmbuild
-    mkdir -p /tmp/stage/frontend
+    mkdir -p /tmp/stage
 
     # 单二进制 (musl 静态)
     if [ ! -f /build/backend/dist/electron/wr-backend ]; then
@@ -168,14 +161,6 @@ MSYS_NO_PATHCONV=1 docker run --rm \
       printf "{\n  \"version\": \"%s\",\n  \"buildTool\": \"rpmbuild\"\n}\n" "${WROUTER_RPM_VERSION}" \
         > /tmp/stage/build-info.json
     fi
-
-    # 前端 SPA
-    if [ ! -f /build/frontend/dist/index.html ]; then
-      echo "[container] ERROR: /build/frontend/dist/index.html missing (host vite build failed?)"
-      exit 1
-    fi
-    cp -R /build/frontend/dist/. /tmp/stage/frontend/
-    chmod -R a+rX /tmp/stage/frontend
 
     # systemd 单元 / 能力契约 / 安装钩子
     cp /build/packaging/wrouter.service /tmp/stage/wrouter.service

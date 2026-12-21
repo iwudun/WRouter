@@ -1,6 +1,6 @@
 //! 文案与语言（D7 / §5.1）。
 //!
-//! 生成物 `keys.rs` / `zh.rs` / `en.rs` 由 `scripts/gen-i18n.mjs` 产出，
+//! `keys.rs` / `zh.rs` / `en.rs` 自 P10 起手工维护（前端删除、生成器随之移除），
 //! 双语文案对 `TextKey` 穷尽匹配：新增键不补译文即编译失败。
 
 pub mod en;
@@ -77,6 +77,5 @@ mod tests {
         assert_eq!(Lang::En.text(TextKey::NavProviders), "Model management");
         assert_eq!(Lang::Zh.text(TextKey::SettingsTitle), "设置");
         assert_eq!(Lang::En.text(TextKey::SettingsTitle), "Settings");
-        assert_eq!(Lang::Zh.text(TextKey::SidebarCollapse), "收起侧边栏");
     }
 }

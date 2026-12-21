@@ -441,7 +441,7 @@ pub fn is_provider_probe_candidate_ready(candidate: &GatewayProviderProbeCandida
     should_auto_probe_provider_base_url(&candidate.base_url)
 }
 
-/// `probeProviderCandidates` 的纯载荷构造器（`window.wr.probeProviderCandidates` 入参）。
+/// `probeProviderCandidates` 的纯载荷构造器（RPC 入参）。
 pub fn probe_candidates_payload(
     candidates: &[GatewayProviderProbeCandidate],
     api_key: &str,

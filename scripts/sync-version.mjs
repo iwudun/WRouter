@@ -3,12 +3,9 @@
  *
  * 版本唯一手改处: 根 package.json 的 "version". 本脚本把该值同步到所有
  * 派生位置:
- *   1. frontend/package.json                    — npm 元数据
- *   2. package-lock.json                        — 顶层 version + packages[""].version
- *   3. frontend/package-lock.json               — 顶层 version + packages[""]
- *   4. frontend/src/pages/home/shared/fallbacks.ts — 浏览器预览兜底的 version
+ *   1. package-lock.json — 顶层 version + packages[""].version
  *
- * 桌面壳（P1 起为 CPUI 原生壳，方案 20261219_02）没有需要同步的版本文件：
+ * 桌面壳（CPUI 原生壳，方案 20261219_02）没有需要同步的版本文件：
  * 版本经 WR_VERSION 环境变量在构建时注入（壳内嵌 wr-server，与后端同一来源），
  * exe 的 VERSIONINFO 资源由 desktop/build.rs 按 WR_VERSION 写入。
  *
@@ -19,8 +16,7 @@
  * WR_VERSION —— 漏注入不会报错,只会让版本号静默退化成 0.0.0-dev。
  *
  * 无需同步的位置: Cargo.toml 里的 workspace.package.version(不是对外版本来源)。
- * (R7: 原 backend/src/wrouter/__init__.py 目标随 Python 后端退役删除;
- *  20261102_01 P5-5: 原 electron/src/update-service.ts 随 Electron 壳退场删除。)
+ * (P10: 旧前端 frontend/ 已整体删除，原有前端包/锁文件/fallbacks.ts 同步项随之移除。)
  *
  * 用法:
  *   node scripts/sync-version.mjs           # 同步写入
@@ -92,32 +88,12 @@ const pkgJsonVersion = (name) => ({
 
 const targets = [
   {
-    file: "frontend/package.json",
-    read: (c) => [JSON.parse(c).version],
-    stamps: [topJsonVersion],
-  },
-  {
     file: "package-lock.json",
     read: (c) => {
       const lock = JSON.parse(c);
       return [lock.version, lock.packages?.[""]?.version];
     },
     stamps: [topJsonVersion, pkgJsonVersion(rootPkg.name)],
-  },
-  {
-    file: "frontend/package-lock.json",
-    read: (c) => {
-      const lock = JSON.parse(c);
-      // 2026-11-07 W4:frontend 不再依赖 wrouter-desktop,锁文件里的父目录
-      // packages[".."] 快照随依赖移除,只剩顶层 version 与 packages[""]。
-      return [lock.version, lock.packages?.[""]?.version];
-    },
-    stamps: [topJsonVersion, pkgJsonVersion("wrouter-ui")],
-  },
-  {
-    file: "frontend/src/pages/home/shared/fallbacks.ts",
-    read: (c) => [c.match(/^  version: "(.+?)"\r?$/m)?.[1]],
-    stamps: [{ label: "fallbackInfo version", pattern: "(  version: \")[^\"]*(\")" }],
   },
 ];
 

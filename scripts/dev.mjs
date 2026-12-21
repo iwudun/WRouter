@@ -1,7 +1,7 @@
 // WRouter dev 启动器（方案 20261219_02 P1 / D13）。
 //
 // P1 起 `npm run dev` 直接启动 CPUI 原生桌面壳（`cargo run -p wrouter-desktop`，
-// 后端同进程托管，不再有 vite / WebView2 / Tauri 链路）。
+// 后端同进程托管，不再有 vite / WebView2 链路）。
 //
 // 版本号：本脚本从根 package.json 读 version 并以 WR_VERSION 注入给 cargo
 // （`wr_server::VERSION` 是编译期 option_env!，漏注入会退化成 0.0.0-dev）。

@@ -18,14 +18,13 @@ pub mod connectivity_probe;
 pub mod credential_stats;
 pub mod service_control;
 pub mod speedtest;
-pub mod static_assets;
 pub mod status;
 pub mod usage;
 
 use std::sync::Arc;
 
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, Method, StatusCode, Uri};
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -50,11 +49,10 @@ pub struct AdminState {
 }
 
 /// 装配管理面路由表。
+///
+/// 管理面只提供 HTTP API(REST + RPC + SSE),不托管任何前端静态资源:
+/// 桌面端走 CPUI 原生窗口直连 RPC,Linux/Docker 无界面环境走 HTTP API。
 pub fn admin_router(state: AdminState) -> Router {
-    // 20261102_01 P1-2:静态托管与 session 端点**整体**由 `serve_ui` 开关控制
-    // ——缺省关闭时路由表与改造前逐条一致(回归验收项)。
-    let serve_ui = state.settings.serve_ui;
-
     // 免认证:health / capabilities
     let public = Router::new()
         .route("/api/v1/health", get(status::management_health))
@@ -99,18 +97,9 @@ pub fn admin_router(state: AdminState) -> Router {
         .route("/api/v1/usage", get(usage::rest_usage))
         .layer(from_fn_with_state(state.clone(), auth_middleware));
 
-    let mut router = public.merge(protected);
-    if serve_ui {
-        // 20261102_01 P1-2/P1-3:`/api/wr/session` 进免认证组(不进
-        // protected),浏览器 / Tauri 首屏据此取令牌。
-        router = router
-            .route("/api/wr/session", get(status::session_endpoint))
-            .fallback(ui_fallback);
-    } else {
-        router = router.fallback(not_found);
-    }
-
-    router
+    public
+        .merge(protected)
+        .fallback(not_found)
         .layer(from_fn(cors_middleware))
         .with_state(state)
 }
@@ -127,22 +116,6 @@ pub(super) fn not_found_response() -> Response {
 /// 404 路由处理器(axum 的 Handler 必须返回 Future,故用 async 包装)。
 async fn not_found() -> Response {
     not_found_response()
-}
-
-/// SPA fallback(20261102_01 P1-2):未命中路由的请求分流。
-///
-/// - `/api/*` 前缀 → 保持 JSON 404(R7 风险:API 404 不被 SPA 吞成 HTML);
-/// - 其余路径且方法为 GET/HEAD → 交静态托管(命中文件或回落 index.html);
-/// - 其余方法 → 保持 JSON 404。
-async fn ui_fallback(State(state): State<AdminState>, uri: Uri, method: Method) -> Response {
-    let path = uri.path();
-    if path == "/api" || path.starts_with("/api/") {
-        return not_found_response();
-    }
-    if method != Method::GET && method != Method::HEAD {
-        return not_found_response();
-    }
-    static_assets::serve_static(&state, path).await
 }
 
 /// 认证中间件(镜像 app.py `require_management_auth`)。

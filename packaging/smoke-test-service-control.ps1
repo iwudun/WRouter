@@ -4,8 +4,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/smoke-test-service-control.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/smoke-test-service-control.ps1 -ExePath <exe>
 #
-# 覆盖(P6 验收项,真机):
-#   1. 桌面壳起来,管理面 3462 就绪,拿到 session 令牌
+# 覆盖(P6 验收项,真机;P10 起为 CPUI 桌面壳):
+#   1. 桌面壳起来,管理面 3462 就绪,读取隔离数据目录的 auth_token
 #   2. `getRuntimeControl` → 桌面壳内嵌语义(managedBy=embedded / canPause=true /
 #      canExit=false / exitAction=exitApp)
 #   3. `setGatewayEnabled(false)` → **网关面 3460 释放监听**(客户端 connection
@@ -28,11 +28,11 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $ExePath) {
-  # 20261102_01 P5-1:桌面壳默认 target 是 x86_64-pc-windows-msvc
-  $ExePath = Join-Path $repoRoot "desktop\src-tauri\target\x86_64-pc-windows-msvc\debug\wrouter-desktop.exe"
+  # CPUI 桌面壳默认 target 是 x86_64-pc-windows-msvc
+  $ExePath = Join-Path $repoRoot "desktop\target\x86_64-pc-windows-msvc\debug\wrouter-desktop.exe"
 }
 if (-not (Test-Path $ExePath)) {
-  Write-Error "找不到桌面壳可执行文件: $ExePath`n先构建: cd desktop/src-tauri; cargo build --target x86_64-pc-windows-msvc"
+  Write-Error "找不到桌面壳可执行文件: $ExePath`n先构建: cd desktop; cargo build --target x86_64-pc-windows-msvc"
 }
 
 $results = New-Object System.Collections.ArrayList
@@ -122,9 +122,10 @@ try {
   Check "管理面端口监听" $ready ("127.0.0.1:" + $WebPort)
   if (-not $ready) { throw "管理面未就绪,后续断言无法执行" }
 
-  $session = Invoke-WebRequest -Uri ("http://127.0.0.1:" + $WebPort + "/api/wr/session") -UseBasicParsing -TimeoutSec 10
-  $script:token = ($session.Content | ConvertFrom-Json).token
-  Check "session 令牌" ((-not [string]::IsNullOrWhiteSpace($script:token))) ("token 长度=" + $script:token.Length)
+  $tokenFile = Join-Path $tempDir "auth_token"
+  $tokenReady = Wait-Until { Test-Path $tokenFile } 10
+  $script:token = if ($tokenReady) { (Get-Content $tokenFile -Raw).Trim() } else { "" }
+  Check "数据目录 auth_token" ((-not [string]::IsNullOrWhiteSpace($script:token))) ("token 长度=" + $script:token.Length)
 
   # ---- 2. getRuntimeControl:桌面壳内嵌语义 ----
   $control = Invoke-Rpc "getRuntimeControl"

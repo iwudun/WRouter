@@ -2,27 +2,22 @@
 //
 // Builds installers for the requested target(s).
 //
-// 20261102_01 P5-5:Windows 侧改由 **Tauri v2** 出包(原先 electron-builder),
-// Linux 侧仍是 rpmbuild(容器内)。两条链的共同点:
-//   - 都不再需要 Electron runtime / 缓存目录;
-//   - 都以「单次构建 → build/dist/release-v<版本>/」的方式归档产物。
+// 交付链（方案 20261219_02 P1/P10）:
+//   - Windows: CPUI 原生桌面壳（cargo build --release + makensis）；
+//   - Linux: 纯后端 RPM（宿主交叉编译 musl 静态二进制 + 容器内 rpmbuild）。
+// 两条链都以「单次构建 → build/dist/release-v<版本>/」的方式归档产物。
 //
 // Usage:
 //   node scripts/build.mjs --win                 # Windows NSIS .exe (unsigned)
-//   node scripts/build.mjs --win --sign          # Windows .exe with code signing
+//   node scripts/build.mjs --win --sign          # 保留开关（当前无签名流程）
 //   node scripts/build.mjs --rpm                 # Linux .rpm only (via Docker)
 //   node scripts/build.mjs --linux               # Linux .rpm (one container run)
 //   node scripts/build.mjs --win --linux         # everything
 //
-// Code signing is OFF by default for faster local builds. Pass --sign to
-// enable signtool (requires a valid code-signing certificate on the machine).
-//
 // Notes:
-//   - 20261102_01 P2-5: Linux 只产 RPM (决策 D1: 不产 AppImage)。Linux 交付
-//     改为纯后端 (单 musl 静态二进制 + 前端 SPA + systemd 单元), 不再走
-//     electron-builder —— 容器内直接 rpmbuild (镜像内无 nfpm)。
-//   - 20261102_01 P5-1: Windows 走 scripts/build-desktop.mjs(内部调 tauri CLI,
-//     目标固定 x86_64-pc-windows-msvc)。
+//   - Linux 只产 RPM（决策 D1: 不产 AppImage）；纯后端交付（musl 静态二进制 +
+//     systemd 单元 + 能力契约），容器内直接 rpmbuild。
+//   - Windows 走 scripts/build-desktop.mjs，目标固定 x86_64-pc-windows-msvc。
 //   - Linux builds require Docker with the wrouter-linux-builder:v2 image.
 
 import { spawnSync } from "node:child_process";
@@ -106,12 +101,10 @@ const argv = process.argv.slice(2);
 const wantWin = argv.includes("--win");
 const wantRpm = argv.includes("--rpm");
 const wantLinux = argv.includes("--linux");
-// 20261102_01 P5-5:代码签名。Tauri 的签名配置在 tauri.conf.json
-// (bundle.windows.certificateThumbprint / digestAlgorithm),命令行没有
-// `--sign` 对应物 —— 保留这个开关只为兼容旧的调用方式,命中时给出提示。
+// 安装包当前未签名（无签名流程）。保留 --sign 开关只为兼容旧调用方式，命中时提示。
 const SIGN = argv.includes("--sign");
 if (SIGN) {
-  console.log("[build] NOTE: Tauri 签名走 tauri.conf.json(bundle.windows.certificateThumbprint);--sign 已退化为提示。");
+  console.log("[build] NOTE: 当前安装包未签名（无签名流程），--sign 仅为兼容开关。");
 }
 const noTarget = !wantWin && !wantRpm && !wantLinux;
 const TARGET_WIN = wantWin || (noTarget && isWindows);
@@ -128,35 +121,30 @@ if (!TARGET_WIN && !TARGET_LINUX) {
 // ---------------------------------------------------------------------------
 function checkEnv() {
   log("pre-flight checks...");
-  // Windows 链（P1 起）：cargo + makensis；不再需要 desktop/ 的 npm 工程。
-  // Linux 链（P10 前）仍需要 frontend/node_modules 构建 Web 控制台。
+  // Windows 链：cargo + makensis；Linux 链：宿主 cargo-zigbuild + 容器 rpmbuild。
+  // 两条链都不再需要前端构建依赖，根工程也无运行时 npm 依赖。
   const checks = [
-    ["node_modules/", existsSync(join(projectRoot, "node_modules"))],
+    [
+      "contracts/wrouter-capabilities.json",
+      existsSync(join(projectRoot, "contracts", "wrouter-capabilities.json")),
+    ],
+    ["desktop/assets/logo.png", existsSync(join(projectRoot, "desktop", "assets", "logo.png"))],
   ];
-  if (TARGET_LINUX) {
-    checks.push([
-      "frontend/node_modules/",
-      existsSync(join(projectRoot, "frontend", "node_modules")),
-    ]);
-  }
   let ok = true;
   for (const [label, exists] of checks) {
     console.log(`  ${exists ? "OK" : "MISSING"}  ${label}`);
     if (!exists) ok = false;
   }
   if (!ok) {
-    fail("dependencies missing. Run `npm run setup` first.");
+    fail("required source files missing.");
   }
-  // 后端不再走 PyInstaller(backend/.venv 非必需)。Windows 侧后端**同进程**
-  // 跑在 CPUI 桌面壳内(不需要独立二进制);Linux 构建由 build-linux.sh 在
-  // 宿主侧调 build-backend.sh 产 musl 静态二进制。
 }
 
 // ---------------------------------------------------------------------------
-// Windows build (.exe NSIS —— 20261102_01 P5-5 起由 Tauri 产出)
+// Windows build (.exe NSIS —— CPUI 原生桌面壳 + makensis)
 // ---------------------------------------------------------------------------
 async function buildWindows(releaseDir) {
-  console.log("\n=== Windows Tauri NSIS build ===");
+  console.log("\n=== Windows CPUI NSIS build ===");
   checkEnv();
 
   // 产物统一归档到 build/dist/release-v<版本>/,不再按时间戳与平台分目录。
@@ -164,7 +152,7 @@ async function buildWindows(releaseDir) {
   mkdirSync(join(projectRoot, outDir), { recursive: true });
   log(`output directory: ${outDir}`);
 
-  // 1. icons (build/icons/ + desktop/src-tauri/icons/) + build-info
+  // 1. icons (build/icons/ + desktop/assets/icons/) + build-info
   log("generating icons + build-info...");
   run("npm", ["run", "build:icons"], { env: process.env });
   run("npm", ["run", "build:info"], { env: process.env });
@@ -227,7 +215,7 @@ async function buildLinux(releaseDir, targets) {
   log(`output directory: ${outDir}`);
 
   // build-linux.sh does the whole Linux build in one container run (host-side
-  // musl backend + vite frontend, container-side rpmbuild).
+  // musl backend, container-side rpmbuild).
   // 把目录名(纯字符串)传给 build-linux.sh,由它用自己的 PROJECT_ROOT 拼路径,
   // 避免 Docker 在 Git Bash 下做 Windows/Unix 路径转换。
   log(`starting container build (targets: ${targets.join(", ")})...`);

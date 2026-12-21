@@ -47,17 +47,9 @@ pub struct Settings {
     pub max_body_bytes: usize,
     /// capabilities 契约文件路径(默认 `<repo_root>/contracts/wrouter-capabilities.json`)。
     pub capabilities_file: PathBuf,
-    /// 前端 SPA dist 目录(默认 `<repo_root>/frontend/dist`;不存在时网关仍工作)。
-    pub frontend_dir: PathBuf,
-    /// 管理面是否同时托管前端 SPA(`WROUTER_SERVE_UI`,默认 false)。
+    /// 后端的托管方式(20261102_01 P6):决定服务控制语义。
     ///
-    /// 20261102_01 P1-5:置位后管理面额外提供静态资源路由与
-    /// `GET /api/wr/session`(浏览器 / Tauri 首屏取令牌);**缺省 false
-    /// 时行为与改造前完全一致**(回归验收项)。
-    pub serve_ui: bool,
-    /// 后端的托管方式(20261102_01 P6):决定页面「退出服务」的语义。
-    ///
-    /// - `embedded`:桌面壳同进程(Tauri 壳置 `WROUTER_MANAGED_BY=embedded`);
+    /// - `embedded`:桌面壳同进程(壳置 `WROUTER_MANAGED_BY=embedded`);
     /// - `systemd`:systemd 托管(`INVOCATION_ID` 探测);
     /// - `process`:其余(独立进程)。
     pub managed_by: ManagedBy,
@@ -103,19 +95,13 @@ impl Settings {
                 DEFAULT_MAX_BODY_BYTES as i64,
             )
             .max(0)) as usize,
-            // capabilities / frontend 路径:env 优先,否则基于 CARGO_MANIFEST_DIR 推算。
+            // capabilities 路径:env 优先,否则基于 CARGO_MANIFEST_DIR 推算。
             capabilities_file: resolve_path_env_or(
                 "WROUTER_CAPABILITIES_FILE",
                 repo_root()
                     .join("contracts")
                     .join("wrouter-capabilities.json"),
             ),
-            frontend_dir: resolve_path_env_or(
-                "WROUTER_FRONTEND_DIR",
-                repo_root().join("frontend").join("dist"),
-            ),
-            // 20261102_01 P1-5:管理面静态托管开关(默认关闭 → 行为不变)。
-            serve_ui: bool_env("WROUTER_SERVE_UI", false),
             // 20261102_01 P6:托管方式(embedded / process / systemd)。
             managed_by: ManagedBy::from_env(),
         }
@@ -156,19 +142,6 @@ fn int_env<T: std::str::FromStr>(name: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
-/// 布尔 env 解析(20261102_01 P1-5):`1/true/yes/on` 为真,
-/// `0/false/no/off` 为假(大小写不敏感);其余值静默回落缺省。
-fn bool_env(name: &str, default: bool) -> bool {
-    match std::env::var(name) {
-        Ok(raw) => match raw.trim().to_ascii_lowercase().as_str() {
-            "1" | "true" | "yes" | "on" => true,
-            "0" | "false" | "no" | "off" => false,
-            _ => default,
-        },
-        Err(_) => default,
-    }
-}
-
 /// 可选路径 env 优先;未设置时回落 `fallback`。
 fn resolve_path_env_or(name: &str, fallback: PathBuf) -> PathBuf {
     path_env(name).unwrap_or(fallback)
@@ -176,7 +149,7 @@ fn resolve_path_env_or(name: &str, fallback: PathBuf) -> PathBuf {
 
 /// 仓库根:编译期注入(CARGO_MANIFEST_DIR 是 cargo 编译期变量,运行时
 /// env 里不存在)—— wr-server → crates → backend → 仓库根,与 Python
-/// settings.py 的 parents[3] 同层;contracts/ 与 frontend/ 都挂在仓库根下。
+/// settings.py 的 parents[3] 同层;contracts/ 挂在仓库根下。
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()

@@ -42,8 +42,8 @@ cargo run -p wr-cli -- serve    # 启动管理面 3462 + 网关面 3460
 curl http://127.0.0.1:3460/health
 ```
 
-前端/桌面壳联调:仓库根 `npm run dev`(vite + Tauri 壳,后端同进程;旧文档描述的
-`backend/target/{debug,release}/wr` 并注入 `WROUTER_BACKEND_BIN`)。
+桌面壳联调:仓库根 `npm run dev`(CPUI 原生桌面壳,后端同进程;无界面环境直接运行
+`cargo run -p wr-cli -- serve`,管理走 HTTP API,见 `docs/reference/08-无界面管理.md`)。
 
 ## 工具链版本(R1.7 锁定,保证产物可复现)
 

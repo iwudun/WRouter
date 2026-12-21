@@ -35,8 +35,8 @@ jobs:
         with:
           workspaces: desktop
 
-      # P1 起 Windows 安装包由 cargo build --release + makensis 产出
-      # （方案 20261219_02 D12），不再走 Tauri CLI。
+      # Windows 安装包由 cargo build --release + makensis 产出
+      # （方案 20261219_02 D12）。
       - name: Install NSIS
         run: choco install nsis -y --no-progress
 
@@ -64,9 +64,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - uses: dtolnay/rust-toolchain@1.98.0
         with:
@@ -104,10 +102,7 @@ jobs:
         run: docker pull "$BUILDER_IMAGE"
 
       - name: Install dependencies
-        run: |
-          npm ci
-          npm --prefix frontend ci
-          mkdir -p node_modules
+        run: npm ci
 
       - name: Build RPM
         run: npm run build:rpm

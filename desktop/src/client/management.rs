@@ -190,7 +190,7 @@ mod tests {
         for method in ApiMethod::ALL {
             assert_eq!(ApiMethod::from_name(method.name()), Some(method));
         }
-        assert_eq!(ApiMethod::from_name("getUpdateStatus"), None);
+        assert_eq!(ApiMethod::from_name("openExternal"), None);
         assert_eq!(ApiMethod::from_name("getProviderAccountSnapshots"), None);
     }
 

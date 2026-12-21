@@ -1,6 +1,6 @@
 {
   "name": "wrouter-desktop",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "private": true,
   "description": "WRouter 多模型统一网关与桌面管理工具",
   "author": "WRouter",
@@ -10,10 +10,6 @@
     "setup": "node scripts/setup-dev.mjs",
     "dev": "node scripts/dev.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
-    "i18n:check": "node scripts/gen-i18n.mjs --check",
-    "icons:build": "node scripts/build-icon-assets.mjs",
-    "dev:fe": "npm --prefix frontend run dev",
-    "build:fe": "npm --prefix frontend run build",
     "build:icons": "node packaging/build-icons.mjs",
     "build:info": "node scripts/generate-build-info.mjs",
     "version:sync": "node scripts/sync-version.mjs",

@@ -6,8 +6,7 @@
 //
 // NSIS 定位顺序：
 //   1. 环境变量 MAKENSIS
-//   2. 本机复用的 %LOCALAPPDATA%\tauri\NSIS\makensis.exe（标准 3.13 发行）
-//   3. 标准安装目录（choco install nsis）与 PATH（where makensis）
+//   2. 标准安装目录（choco install nsis）与 PATH（where makensis）
 //
 // 用法:
 //   node scripts/build-desktop.mjs                # 打包到 build/dist/release-v<版本>
@@ -56,7 +55,6 @@ function findMakensis() {
   if (!isWindows) return null;
   const candidates = [];
   if (process.env.MAKENSIS) candidates.push(process.env.MAKENSIS);
-  candidates.push(join(process.env.LOCALAPPDATA || "", "tauri", "NSIS", "makensis.exe"));
   candidates.push(join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "NSIS", "makensis.exe"));
   candidates.push(join(process.env.ProgramFiles || "C:\\Program Files", "NSIS", "makensis.exe"));
   for (const candidate of candidates) {
@@ -119,8 +117,7 @@ async function main() {
   const makensis = findMakensis();
   if (!makensis) {
     fail(
-      "NSIS (makensis) not found. Install NSIS (`choco install nsis`), or set MAKENSIS to makensis.exe\n" +
-        "（本机可复用 %LOCALAPPDATA%\\tauri\\NSIS\\makensis.exe，标准 3.13 发行）",
+      "NSIS (makensis) not found. Install NSIS (`choco install nsis`), or set MAKENSIS to makensis.exe",
     );
   }
   log(`makensis: ${makensis}`);

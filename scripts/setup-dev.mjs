@@ -2,10 +2,9 @@
 //
 // Run after a fresh clone. Prepares everything so that
 // `npm run dev` works end-to-end:
-//   1. root node_modules/        -> npm 工程(20261102_01 P5-5 起根工程已无 Electron 依赖)
-//   2. frontend/node_modules/    -> React runtime deps（P10 前保留作对照与测试参照）
-//   3. (P1 起 desktop/ 不再是 npm 工程：CPUI 桌面壳由 cargo run -p wrouter-desktop 启动)
-//   4. backend binary            -> cargo build --release -p wr-cli
+//   1. root node_modules/        -> npm 工程(脚本依赖)
+//   2. (P1 起 desktop/ 不是 npm 工程：CPUI 桌面壳由 cargo run -p wrouter-desktop 启动)
+//   3. backend binary            -> cargo build --release -p wr-cli
 //                                   (Rust 是唯一后端形态)
 //
 // Idempotent: safe to re-run; npm installs are left in place unless you pass
@@ -15,7 +14,6 @@
 //   node scripts/setup-dev.mjs            # install if missing
 //   node scripts/setup-dev.mjs --rebuild  # wipe and reinstall everything
 //   node scripts/setup-dev.mjs --no-backend
-//   node scripts/setup-dev.mjs --no-frontend
 
 import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
@@ -26,7 +24,6 @@ const projectRoot = resolve(import.meta.dirname ?? ".", "..");
 const isWindows = platform() === "win32";
 const REBUILD = process.argv.includes("--rebuild");
 const SKIP_BACKEND = process.argv.includes("--no-backend");
-const SKIP_FRONTEND = process.argv.includes("--no-frontend");
 
 const steps = [];
 const log = (m) => console.log(`[setup] ${m}`);
@@ -66,34 +63,10 @@ step("root dependencies (npm workspace root)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Step 2: frontend node_modules
-// ---------------------------------------------------------------------------
-if (!SKIP_FRONTEND) {
-  step("frontend dependencies (React runtime)", () => {
-    const feDir = join(projectRoot, "frontend");
-    const target = join(feDir, "node_modules");
-    if (REBUILD && existsSync(target)) {
-      log(`rebuild: removing ${target}`);
-      rmSync(target, { recursive: true, force: true });
-    }
-    if (existsSync(target)) {
-      log("frontend/node_modules/ exists, running npm install to sync");
-    } else {
-      log("installing frontend dependencies");
-    }
-    run("npm", ["install"], { cwd: feDir });
-  });
-}
-
-// ---------------------------------------------------------------------------
-// (P1 起 desktop/ 不再是 npm 工程：CPUI 桌面壳直接 cargo run -p wrouter-desktop)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Step 3: backend binary (Rust)
+// Step 2: backend binary (Rust)
 // ---------------------------------------------------------------------------
 if (!SKIP_BACKEND) {
-  step("backend binary (cargo build wr; Tauri 壳同进程,此二进制供 wr CLI / Linux 打包用)", () => {
+  step("backend binary (cargo build wr; 供 wr CLI / Linux 打包用；桌面壳内嵌同源 wr-server)", () => {
     const beDir = join(projectRoot, "backend");
     const exe = isWindows ? "wr.exe" : "wr";
     const debugBin = join(beDir, "target", "debug", exe);
@@ -116,7 +89,7 @@ if (!SKIP_BACKEND) {
 // ---------------------------------------------------------------------------
 async function main() {
   log(`project: ${projectRoot}`);
-  log(`platform: ${platform()}, rebuild=${REBUILD}, skipBackend=${SKIP_BACKEND}, skipFrontend=${SKIP_FRONTEND}`);
+  log(`platform: ${platform()}, rebuild=${REBUILD}, skipBackend=${SKIP_BACKEND}`);
   console.log("");
 
   const failed = [];
@@ -138,9 +111,6 @@ async function main() {
   const checks = [
     ["root node_modules", existsSync(join(projectRoot, "node_modules"))],
   ];
-  if (!SKIP_FRONTEND) {
-    checks.push(["frontend/node_modules", existsSync(join(projectRoot, "frontend", "node_modules"))]);
-  }
   if (!SKIP_BACKEND) {
     const exe = isWindows ? "wr.exe" : "wr";
     const backendBin = existsSync(join(projectRoot, "backend", "target", "release", exe))

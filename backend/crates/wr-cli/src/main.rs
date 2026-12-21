@@ -1,8 +1,8 @@
 //! wr —— WRouter CLI 入口(方案 #14 R1.12 / R1.5)。
 //!
 //! 子命令面与 Python `cli.py` 对齐:
-//! - `wr serve [--host --port --data-dir --ready-file --parent-pid
-//!   --serve-ui --ui-dir]`(裸 `wr` 等价于 serve);
+//! - `wr serve [--host --port --data-dir --ready-file --parent-pid]`
+//!   (裸 `wr` 等价于 serve);
 //! - `wr --version` / `wr version`(R1.5,版本来自构建时 WR_VERSION,
 //!   源头是根 package.json);
 //! - `wr doctor`(占位:输出有效装配信息,诊断块随 R6 交付前补齐)。
@@ -35,14 +35,6 @@ enum Commands {
         ready_file: Option<PathBuf>,
         #[arg(long)]
         parent_pid: Option<u32>,
-        /// 开启管理面静态托管:浏览器 / Tauri 直接打开
-        /// http://<host>:<port>/ 即为完整管理面(20261102_01 P1-6)。
-        #[arg(long)]
-        serve_ui: bool,
-        /// 前端 dist 目录(覆盖 WROUTER_FRONTEND_DIR;
-        /// 仅在 --serve-ui 开启时生效)。
-        #[arg(long, value_name = "DIR")]
-        ui_dir: Option<PathBuf>,
     },
     /// 打印版本号
     Version,
@@ -71,16 +63,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             data_dir,
             ready_file,
             parent_pid,
-            serve_ui,
-            ui_dir,
         }) => cmd_serve(ServeArgs {
             host,
             port,
             data_dir,
             ready_file,
             parent_pid,
-            serve_ui,
-            ui_dir,
         }),
         Some(Commands::Version) => {
             println!("wr {}", wr_server::VERSION);
@@ -97,8 +85,6 @@ struct ServeArgs {
     data_dir: Option<PathBuf>,
     ready_file: Option<PathBuf>,
     parent_pid: Option<u32>,
-    serve_ui: bool,
-    ui_dir: Option<PathBuf>,
 }
 
 /// 镜像 Python cli.py:CLI 参数覆盖同语义环境变量,再由
@@ -120,14 +106,6 @@ fn cmd_serve(args: ServeArgs) -> anyhow::Result<()> {
         }
         if let Some(parent_pid) = args.parent_pid {
             std::env::set_var("WROUTER_PARENT_PID", parent_pid.to_string());
-        }
-        // 20261102_01 P1-6:静态托管开关与前端目录(仅在显式传参时写入,
-        // 不传则保留 env 原值,保持「CLI 覆盖 env」的既有语义)。
-        if args.serve_ui {
-            std::env::set_var("WROUTER_SERVE_UI", "1");
-        }
-        if let Some(ui_dir) = args.ui_dir {
-            std::env::set_var("WROUTER_FRONTEND_DIR", ui_dir);
         }
     }
 
@@ -179,8 +157,5 @@ fn cmd_doctor() -> anyhow::Result<()> {
     );
     println!("body_retention_days = {}", settings.body_retention_days);
     println!("log_retention_days  = {}", settings.log_retention_days);
-    // 20261102_01 P1-6:静态托管装配状态(是否托管前端 + 前端目录)。
-    println!("serve_ui       = {}", settings.serve_ui);
-    println!("frontend_dir   = {}", settings.frontend_dir.display());
     Ok(())
 }

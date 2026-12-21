@@ -1,10 +1,10 @@
 /**
  * WRouter 应用图标生成器.
  *
- * 从 frontend/src/assets/logo.png 生成三种安装包图标:
+ * 从 desktop/assets/logo.png 生成三种安装包图标:
  *   build/icons/icon.ico   — Windows NSIS 图标 (多尺寸 ICO)
- *   build/icons/icon.png   — Linux RPM 图标 (512×512 PNG)
- *   build/icons/icon.icns  — macOS 预留 (512×512 ICNS)
+ *   build/icons/icon.png   — 图标归档（512×512 PNG）
+ *   build/icons/icon.icns  — 预留（512×512 ICNS）
  *
  * 同时产出 CPUI 桌面壳的图标集（方案 20261219_02 P1，`desktop/build.rs`
  * 嵌入 exe 图标、窗口图标用 128x128.png）:
@@ -18,22 +18,21 @@
  * 幂等: 目标文件已存在且源文件未变则跳过.
  */
 
-import { existsSync, statSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from "node:fs";
 import { spawnSync, execSync } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
-const srcPng = resolve(projectRoot, "frontend", "src", "assets", "logo.png");
+const srcPng = resolve(projectRoot, "desktop", "assets", "logo.png");
 const outDir = resolve(projectRoot, "build", "icons");
 const outIco = resolve(outDir, "icon.ico");
 const outPng = resolve(outDir, "icon.png");
 const outIcns = resolve(outDir, "icon.icns");
-// CPUI 桌面壳的图标集（固定命名；P1 起由 desktop/assets/icons/ 承载）。
+// CPUI 桌面壳的图标集（固定命名；由 desktop/assets/icons/ 承载）。
 const shellIconDir = resolve(projectRoot, "desktop", "assets", "icons");
-const tauriIconDir = shellIconDir; // 兼容旧变量名（下方函数共用同一目标目录）
-const tauriPngIcons = [
+const shellPngIcons = [
   { file: "32x32.png", size: 32 },
   { file: "128x128.png", size: 128 },
   { file: "128x128@2x.png", size: 256 },
@@ -45,11 +44,6 @@ const tauriPngIcons = [
 
 function log(msg) {
   console.error(`[build-icons] ${msg}`);
-}
-
-function isUpToDate(target, source) {
-  if (!existsSync(target)) return false;
-  return statSync(target).mtimeMs >= statSync(source).mtimeMs;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +242,7 @@ function fallbackMinimal() {
 }
 
 // ---------------------------------------------------------------------------
-// Tauri 图标集(20261102_01 P3-1)
+// 桌面壳图标集
 // ---------------------------------------------------------------------------
 
 /** 探测 ImageMagick 可执行文件(有则返回路径)。 */
@@ -287,24 +281,24 @@ async function resizePng(size, dest) {
   return r.status === 0;
 }
 
-/** 产出 Tauri 桌面壳的图标集(固定命名 + 与主产出同源的 ico/icns)。 */
-async function writeTauriIcons() {
-  mkdirSync(tauriIconDir, { recursive: true });
-  for (const { file, size } of tauriPngIcons) {
-    const dest = resolve(tauriIconDir, file);
+/** 产出桌面壳的图标集(固定命名 + 与主产出同源的 ico/icns)。 */
+async function writeShellIcons() {
+  mkdirSync(shellIconDir, { recursive: true });
+  for (const { file, size } of shellPngIcons) {
+    const dest = resolve(shellIconDir, file);
     if (await resizePng(size, dest)) {
-      log(`tauri icon ${file} (${size}x${size})`);
+      log(`shell icon ${file} (${size}x${size})`);
     } else {
       // 兜底:复制原图(不缩放)—— 打包图标会偏大,但不阻塞构建。
       copyFileSync(srcPng, dest);
-      log(`tauri icon ${file}: fallback (no resize)`);
+      log(`shell icon ${file}: fallback (no resize)`);
     }
   }
   if (existsSync(outIco)) {
-    copyFileSync(outIco, resolve(tauriIconDir, "icon.ico"));
+    copyFileSync(outIco, resolve(shellIconDir, "icon.ico"));
   }
   if (existsSync(outIcns)) {
-    copyFileSync(outIcns, resolve(tauriIconDir, "icon.icns"));
+    copyFileSync(outIcns, resolve(shellIconDir, "icon.icns"));
   }
 }
 
@@ -320,24 +314,26 @@ async function main() {
     process.exit(1);
   }
 
-  // 幂等检查: 所有目标(含 Tauri 图标集)已生成且最新
+  // 幂等检查: 所有目标(含桌面壳图标集)已生成即跳过 —— 不依赖 mtime
+  // (fresh clone 的文件时间不可靠), 也不强制依赖 ImageMagick/sharp/Pillow
+  // (图标产物已随仓提交; 缺任一目标时才重新生成)。
   const targets = [
     outIco,
     outPng,
     outIcns,
-    ...tauriPngIcons.map(({ file }) => resolve(tauriIconDir, file)),
-    resolve(tauriIconDir, "icon.ico"),
-    resolve(tauriIconDir, "icon.icns"),
+    ...shellPngIcons.map(({ file }) => resolve(shellIconDir, file)),
+    resolve(shellIconDir, "icon.ico"),
+    resolve(shellIconDir, "icon.icns"),
   ];
-  if (targets.every((t) => isUpToDate(t, srcPng))) {
-    log("all icons are up to date, skipping");
+  if (targets.every((t) => existsSync(t))) {
+    log("all icons present, skipping");
     return;
   }
 
   // 尝试 ImageMagick
   if (tryImageMagick()) {
     log("icons generated via ImageMagick");
-    await writeTauriIcons();
+    await writeShellIcons();
     return;
   }
 
@@ -345,7 +341,7 @@ async function main() {
   try {
     if (await trySharp()) {
       log("icons generated via sharp");
-      await writeTauriIcons();
+      await writeShellIcons();
       return;
     }
   } catch (e) {
@@ -355,14 +351,14 @@ async function main() {
   // 尝试 python+Pillow (多尺寸 ICO/ICNS, 无 IM/sharp 时的规范方案)
   if (tryPillow()) {
     log("icons generated via python+Pillow");
-    await writeTauriIcons();
+    await writeShellIcons();
     return;
   }
 
   // 纯 Node fallback
   fallbackMinimal();
   log("icons generated via fallback (minimal, no resize)");
-  await writeTauriIcons();
+  await writeShellIcons();
 }
 
 main().catch((e) => {

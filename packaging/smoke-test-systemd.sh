@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# R6.4 / 20261102_01 P2-7: wrouter.service systemd 冒烟 (Rocky 8 容器, systemd as PID1)。
+# R6.4 / 20261102_01 P2-7: wrouter.service systemd 冒烟 (Rocky 8 容器, systemd as PID1).
 #
 # 验证: 单元安装 → 用户服务启停 → 开机自启(is-enabled) →
 #       进程被杀后 Restart=on-failure 自动拉起 → journalctl --user 有日志 →
-#       管理面返回 SPA 且 /api/wr/session 可达 (浏览器可达性)。
-# 前置: RPM 产物 (P2 起为纯后端包: 单 musl 静态二进制 + SPA + systemd 用户单元)。
+#       管理面 HTTP API 可达(无界面交付: 不再提供 SPA 与 /api/wr/session)。
+# 前置: RPM 产物 (P10 起为无界面纯后端包: 单 musl 静态二进制 + systemd 用户单元 + 能力契约)。
 #
 # 用法:
 #   packaging/smoke-test-systemd.sh /path/to/wrouter-*.rpm [image]
@@ -62,8 +62,12 @@ docker exec "$CID" bash -c '
   if [ -f "$SERVICE_FILE" ]; then ok "unit installed: $SERVICE_FILE"; else bad "unit not installed"; fi
   grep -q "/usr/bin/wr-backend serve" "$SERVICE_FILE" \
     && ok "ExecStart points at /usr/bin/wr-backend" || bad "ExecStart does not point at /usr/bin/wr-backend"
-  grep -q "WROUTER_FRONTEND_DIR=/usr/share/wrouter/frontend" "$SERVICE_FILE" \
-    && ok "unit sets WROUTER_FRONTEND_DIR" || bad "unit missing WROUTER_FRONTEND_DIR"
+  grep -q "WROUTER_FRONTEND_DIR\|WROUTER_SERVE_UI\|--serve-ui" "$SERVICE_FILE" \
+    && bad "unit still references removed web console settings" || ok "unit has no web console settings"
+  grep -q "WROUTER_CAPABILITIES_FILE=/usr/share/wrouter/contracts/wrouter-capabilities.json" "$SERVICE_FILE" \
+    && ok "unit sets WROUTER_CAPABILITIES_FILE" || bad "unit missing WROUTER_CAPABILITIES_FILE"
+  [ -e /usr/share/wrouter/frontend ] \
+    && bad "frontend SPA directory still shipped" || ok "no bundled frontend SPA directory"
 
   step "2. Create user + enable linger (starts systemd --user manager)"
   useradd -m wrtest 2>/dev/null || true
@@ -114,23 +118,42 @@ docker exec "$CID" bash -c '
     bad "gateway health check failed"
   fi
 
-  # 20261102_01 P2:管理面托管前端 SPA → 浏览器直接可达 (纯后端交付的核心验收)。
-  if curl -fsS http://127.0.0.1:3462/ 2>/dev/null | grep -qi "<div id=\"root\">"; then
-    ok "management serves SPA index.html at / (browser reachable)"
+  # 无界面交付：根路径是 JSON 404，不再托管 SPA；session 端点随静态托管移除。
+  if curl -s http://127.0.0.1:3462/ 2>/dev/null | grep -q "Not Found"; then
+    ok "GET / returns JSON 404 (no bundled web console)"
   else
-    bad "management did not serve SPA index.html at /"
+    bad "GET / did not return JSON 404"
   fi
-  # SPA 深链回落
-  if curl -fsS http://127.0.0.1:3462/settings/network 2>/dev/null | grep -qi "<div id=\"root\">"; then
-    ok "SPA fallback works on deep link"
+  if curl -s http://127.0.0.1:3462/api/wr/session 2>/dev/null | grep -q "Not Found"; then
+    ok "/api/wr/session removed (404)"
   else
-    bad "SPA fallback broken on deep link"
+    bad "/api/wr/session still reachable"
   fi
-  # session 端点 (浏览器取令牌)
-  if curl -fsS http://127.0.0.1:3462/api/wr/session 2>/dev/null | grep -q "token"; then
-    ok "/api/wr/session returns token (browser auth bootstrap)"
+  # 能力契约来自随包文件（reliability 只在契约文件里，内联 fallback 没有）
+  if curl -fsS http://127.0.0.1:3462/api/v1/capabilities 2>/dev/null | grep -q "\"reliability\""; then
+    ok "capabilities served from packaged contract"
   else
-    bad "/api/wr/session did not return token"
+    bad "capabilities missing packaged-contract marker"
+  fi
+  # 管理 API 鉴权：无令牌 401；带令牌可调 RPC
+  UNAUTH=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3462/api/v1/status 2>/dev/null || true)
+  if [ "$UNAUTH" = "401" ]; then
+    ok "management API rejects missing token (401)"
+  else
+    bad "missing token status=${UNAUTH}"
+  fi
+  TOKEN=$(su wrtest -c "cat ~/.wrouter/auth_token" 2>/dev/null | tr -d "\r\n")
+  if [ -n "$TOKEN" ]; then
+    RPC=$(curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
+      -H "x-wrouter-web-auth: $TOKEN" -H "content-type: application/json" \
+      -d "{\"method\":\"getAppInfo\",\"args\":[]}" 2>/dev/null || true)
+    if echo "$RPC" | grep -q "\"ok\":true"; then
+      ok "authenticated RPC getAppInfo ok"
+    else
+      bad "authenticated RPC failed (got: ${RPC:0:160})"
+    fi
+  else
+    bad "auth_token missing under ~/.wrouter"
   fi
   # 数据目录: systemd 用户单元用 %h/.wrouter, 与手跑后端一致 (TD-ARCH-002)
   if su wrtest -c "test -d ~/.wrouter"; then

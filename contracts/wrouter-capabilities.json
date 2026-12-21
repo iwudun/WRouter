@@ -30,7 +30,6 @@
     "getRequestLogDetail",
     "getRequestLogTrace",
     "getRuntimeControl",
-    "getUpdateStatus",
     "getUsageStats",
     "probeProviderCandidates",
     "saveApiKeys",
@@ -40,64 +39,6 @@
     "testApiEndpoints",
     "testProxyPreset"
   ],
-  "desktopMethods": [
-    "exportData",
-    "getUpdateStatus",
-    "openExternal",
-    "setAppLanguage",
-    "toggleDevTools",
-    "updateCheck",
-    "updateDownload",
-    "updateInstall"
-  ],
-  "desktopMethodsByRuntime": {
-    "tauri": [
-      "exportData",
-      "getUpdateStatus",
-      "openExternal",
-      "setAppLanguage",
-      "toggleDevTools",
-      "updateCheck",
-      "updateDownload",
-      "updateInstall"
-    ]
-  },
-  "deferredMethods": [],
-  "methodStage": {
-    "getApiKeyQuotaUsage": {
-      "kind": "ready"
-    },
-    "getProviderAccountSnapshots": {
-      "kind": "ready"
-    },
-    "getProviderCredentialStats": {
-      "kind": "ready"
-    },
-    "clearCredentialCooldown": {
-      "kind": "ready"
-    },
-    "probeProviderCandidates": {
-      "kind": "ready"
-    },
-    "testApiEndpoints": {
-      "kind": "ready"
-    },
-    "testProxyPreset": {
-      "kind": "ready"
-    },
-    "fetchProviderModels": {
-      "kind": "ready"
-    },
-    "updateCheck": {
-      "kind": "desktop-only"
-    },
-    "updateDownload": {
-      "kind": "desktop-only"
-    },
-    "updateInstall": {
-      "kind": "desktop-only"
-    }
-  },
   "restEndpoints": [
     "GET /api/v1/health",
     "GET /api/v1/capabilities",
@@ -116,7 +57,6 @@
     "GET /api/v1/request-logs",
     "GET /api/v1/usage",
     "POST /api/wr/rpc",
-    "GET /api/wr/session",
     "POST /v1beta/models/{model}:generateContent",
     "POST /v1beta/models/{model}:streamGenerateContent",
     "POST /v1/decisions",

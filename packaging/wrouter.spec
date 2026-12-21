@@ -3,18 +3,18 @@
 # 路线:rpmbuild + 手写 spec(构建镜像 wrouter-linux-builder:v2 内无 nfpm,
 # 且不经过 fpm 的 portable ruby → 历史 "rpmbuild EVP_md2" 坑不复现)。
 #
-# 交付物:单静态二进制(musl)+ 前端 SPA + systemd 用户单元。
-# 无 Electron / WebKitGTK / GPU / 沙箱 / FUSE —— Linux 侧彻底砍掉桌面壳。
+# 交付物:单静态二进制(musl)+ systemd 用户单元（无界面 / 纯后端）。
+# 无 Electron / WebKitGTK / GPU / 沙箱 / FUSE —— Linux 侧彻底砍掉桌面壳与 Web 控制台；
+# 管理面只提供 HTTP API（令牌在 ~/.wrouter/auth_token）。
 #
 # 构建(容器内,ext4;避开 NTFS 挂载卷 rename 坑):
 #   rpmbuild -bb --define "_topdir /tmp/rpmbuild" \
-#             --define "_wr_version 0.2.1" \
+#             --define "_wr_version 0.3.0" \
 #             --define "_wr_stage /tmp/stage" \
 #             packaging/wrouter.spec
 #
 # _wr_stage 由 packaging/build-linux.sh 装配(宿主构建产物 → 容器内 ext4 暂存):
 #   wr-backend              静态单二进制
-#   frontend/               前端 dist(index.html + assets/)
 #   wrouter.service         systemd 用户单元
 #   wrouter-capabilities.json  管理面能力契约
 #   build-info.json         构建清单
@@ -26,9 +26,9 @@
 Name:           wrouter
 Version:        %{_wr_version}
 Release:        1%{?dist}
-Summary:        WRouter - local AI gateway (static single binary + web console)
-License:        Proprietary
-URL:            https://github.com/wrouter/wrouter
+Summary:        WRouter - local AI gateway (headless backend, HTTP API)
+License:        MIT
+URL:            https://github.com/iwudun/WRouter
 BuildArch:      x86_64
 
 # 只声明真依赖:后端是 musl 静态二进制(无 glibc 依赖)→ 老系统
@@ -42,9 +42,11 @@ Requires:       /bin/sh
 %description
 WRouter 本地 AI 网关。
 
-Linux 侧交付形态为单个 musl 静态二进制(wr-backend)+ 内置前端 SPA +
-systemd 用户服务,不依赖 Electron / WebKitGTK / GPU / 沙箱 / FUSE。
-管理面通过浏览器访问 http://127.0.0.1:3462/ ,网关面监听 http://127.0.0.1:3460/ 。
+Linux 侧交付形态为单个 musl 静态二进制(wr-backend)+ systemd 用户服务,
+无桌面界面、不内置 Web 控制台,不依赖 Electron / WebKitGTK / GPU / 沙箱 / FUSE。
+管理面通过 HTTP API 访问 http://127.0.0.1:3462/ (请求头 x-wrouter-web-auth,
+令牌在 ~/.wrouter/auth_token),网关面监听 http://127.0.0.1:3460/ 。
+Windows 桌面端另提供 CPUI 原生管理界面。
 数据目录为 ~/.wrouter/ ,与手跑后端、桌面端共用同一约定。
 
 %prep
@@ -54,16 +56,12 @@ systemd 用户服务,不依赖 Electron / WebKitGTK / GPU / 沙箱 / FUSE。
 %install
 rm -rf %{buildroot}
 mkdir -p %{buildroot}%{_bindir}
-mkdir -p %{buildroot}%{_datadir}/wrouter/frontend
 mkdir -p %{buildroot}%{_datadir}/wrouter/contracts
 mkdir -p %{buildroot}%{_prefix}/lib/systemd/user
 mkdir -p %{buildroot}%{_libexecdir}/wrouter
 
 # 单二进制(musl 静态,已 strip)
 install -m 0755 %{_wr_stage}/wr-backend %{buildroot}%{_bindir}/wr-backend
-
-# 前端 SPA(静态托管;后端零依赖手写静态资源服务)
-cp -a %{_wr_stage}/frontend/. %{buildroot}%{_datadir}/wrouter/frontend/
 
 # 管理面能力契约(缺失时后端降级到内联默认值,不影响启动)
 install -m 0644 %{_wr_stage}/wrouter-capabilities.json \
@@ -88,8 +86,6 @@ install -m 0755 %{_wr_stage}/after-remove.sh \
 %dir %{_datadir}/wrouter/contracts
 %{_datadir}/wrouter/contracts/wrouter-capabilities.json
 %{_datadir}/wrouter/build-info.json
-# 目录项 → RPM 递归收录其下全部文件(index.html + assets/*)
-%{_datadir}/wrouter/frontend
 %{_bindir}/wr-backend
 %{_prefix}/lib/systemd/user/wrouter.service
 %{_libexecdir}/wrouter/after-install.sh
@@ -108,6 +104,10 @@ fi
 :
 
 %changelog
+* Mon Dec 21 2026 WRouter Team - %{_wr_version}-1
+- 0.3.0: 移除内置 Web 控制台(前端 SPA / --serve-ui / WROUTER_FRONTEND_DIR),
+  Linux 交付为纯后端 + HTTP API(systemd 用户服务)。
+
 * Tue Nov 03 2026 WRouter Team - %{_wr_version}-1
 - 20261102_01 P2: Linux 交付改造为纯后端(单 musl 静态二进制 + 前端 SPA +
   systemd 用户单元),移除 Electron / WebKitGTK / GPU / 沙箱 / FUSE 依赖。

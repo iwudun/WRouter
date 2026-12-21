@@ -52,6 +52,13 @@
 | [L-036](#l-036) | 网关不应压缩上游 Prompt；缓存亲和优于请求改写 | 1 | — |
 | [L-037](#l-037) | 并行测试的临时端口分配不能只 bind 后立即释放 | 1 | — |
 | [L-038](#l-038) | CPUI `overflow_hidden` 沿布局方向不撑开，不给尺寸会塌成 0 高 | 1 | — |
+| [L-039](#l-039) | CPUI 表单字段与弹窗的无障碍名不在 `Role::Label` 上 | 1 | — |
+| [L-040](#l-040) | CPUI 纯图标按钮只有 `tooltip` 不进无障碍名，必须显式 `aria_label` | 1 | — |
+| [L-041](#l-041) | CPUI `ui.select` 无障碍 value 是显示文案；本地缓冲不要每帧清 | 1 | — |
+| [L-042](#l-042) | 行内编辑别用失焦触发改布局提交；密码框角色；带文案按钮别写 `aria_label` | 1 | — |
+| [L-043](#l-043) | CPUI 宽内容按 min-content 撑开；overlay 挡浮层；Dialog 宽度固定 | 1 | — |
+| [L-044](#l-044) | 快照夹具中按原文展示的时间字段必须用固定 UTC 串 | 1 | — |
+| [L-045](#l-045) | 删除旧界面/构建链前先清隐藏耦合的脚本与产物 | 1 | — |
 
 ---
 
@@ -362,7 +369,7 @@
 **Windows 上 `child.kill()` 杀不掉 npx 底下的真实进程**
 
 - **规则**：Windows + `shell: true` 启动的子进程，`child.kill()` 只结束 `cmd.exe` 包装层；`npx -> node -> vite` 这条链上的真实进程会变成孤儿。清理必须用 `taskkill /PID <pid> /T /F` 杀整棵树，并放在同步的 `process.once("exit")` 钩子里；不要依赖异步 `setTimeout` 清理，父进程会先退出。
-- **why**：2026-11-08 排查 `npm run dev` 起不来：5281/5282 上残留着前几次 dev 的 vite，父进程是仍活着的 `cmd.exe`/`npx`，正是旧代码在 Tauri 退出时 `fe.kill()` 只杀包装层留下的。随后单靠扩大端口候选只会让每次中断多留一个孤儿，最终耗尽 5280–5285。
+- **why**：2026-11-08 排查 `npm run dev` 起不来：5281/5282 上残留着前几次 dev 的 vite，父进程是仍活着的 `cmd.exe`/`npx`，正是旧代码在旧桌面壳退出时 `fe.kill()` 只杀包装层留下的。随后单靠扩大端口候选只会让每次中断多留一个孤儿，最终耗尽 5280–5285。（P1/P10 起已无 vite dev server，此条作为进程树清理的历史教训保留。）
 - **证据**：seen 1（2026-11-08，`scripts/dev.mjs` 退出清理；实测 taskkill /T 后 5280 无监听、无残留 node）。
 - **应用**：任何 Windows 上通过 `shell:true`/`npx`/`cargo run` 启动的开发编排脚本；退出路径必须覆盖正常退出、SIGINT/SIGTERM/SIGHUP/SIGBREAK 与异常退出。
 
@@ -464,3 +471,21 @@
 - **why**：P8 使用统计页在 1280 宽度下双列卡片被撑到 1268 宽、活跃度格按 24px 上限撑出窗口（「客户端」维度页签与热力图格子坐标 x>1490 点不到）；调用日志页表头 overlay 挡住工具栏密钥下拉的选项点击（选完仍显示「全部密钥」）；当明细弹窗 `w(520)` 右列被裁；尝试表容器 `overflow_hidden()` 复现 L-038。
 - **证据**：seen 1（2026-12-21，`desktop/src/widgets/wide_table.rs`、`desktop/src/ui/layout.rs` 的 `inner_width`、`desktop/src/features/usage_stats/{view,activity}.rs`、`desktop/tests/{call_logs,usage_stats}.rs`）。
 - **应用**：CPUI 新页面含宽表 / 固定高度卡片 / 固定表头 / 自绘区间；cpui-test 报「元素在窗口外」或下拉选项点不中时先查这两点。
+
+### L-044
+
+**快照夹具中按原文展示的时间字段必须用固定 UTC 串**
+
+- **规则**：界面按原文直接展示（不经本地时区格式化）的时间字段，像素快照夹具必须写固定 UTC 字符串（如 `"2026-08-15T15:42:00Z"`），不能用本地时间构造；经界面本地化格式化的字段才用 `wr_viewmodel::datetime::local_datetime_iso`。
+- **why**：尝试卡的 `startedAt` 按原文展示，P9 夹具用 `local_datetime_iso` 在本地（Asia/Shanghai）输出 `+08:00`、CI（UTC）输出 `+00:00`，两张尝试卡快照在 CI 逐像素对比失败（72 pixels differ）。
+- **证据**：seen 1（2026-12-21，P9 CI run 50750993337 失败，`fa0cb5b` 改固定 UTC 串并重录 `p9-detail-attempts{,-expanded}-zh.png` 后通过）。
+- **应用**：所有含时间展示的 cpui-test 快照；写夹具时先确认该字段是「原文展示」还是「本地格式化」。
+
+### L-045
+
+**删除旧界面/构建链前先清隐藏耦合的脚本与产物**
+
+- **规则**：删除一个被弃用的子系统或界面层（如 `frontend/`、旧桌面壳）前，先全仓 grep 脚本、CI、根 `package.json`、版本同步器、i18n 生成器、图标管线、构建预检与测试夹具对它的引用，逐项决定删除或把源资源迁到新位置；同时清理被旧 `.gitignore` 藏住的未跟踪残留目录。
+- **why**：P10 删除 `frontend/` 时暴露出多处隐式依赖：`gen-i18n.mjs` 读前端词表/源码、`build-icon-assets.mjs` 读 `frontend/node_modules/lucide-react`、`packaging/build-icons.mjs` 的 logo 源在 `frontend/src/assets/logo.png`、`scripts/build.mjs` 预检要求 `frontend/node_modules`、`sync-version.mjs` 同步前端包与 `fallbacks.ts`、`validate-capabilities.mjs` 解析前端桥、`setup-dev.mjs` 安装前端依赖；另外旧壳目录与 `desktop/node_modules/` 作为未跟踪残留仍在磁盘上。直接删目录会让 i18n:check、build:icons、build:rpm、契约校验全挂。
+- **证据**：seen 1（2026-12-21，P10 收口：删除 `frontend/` 与旧桌面壳残留，同步改写 10+ 脚本/工作流与文档、清理旧壳与 `desktop/node_modules` 未跟踪目录）。
+- **应用**：任何「前端退场 / 壳替换 / 子系统删除」的收口阶段；先列引用清单再删，删完跑全量质量门与残留 grep。

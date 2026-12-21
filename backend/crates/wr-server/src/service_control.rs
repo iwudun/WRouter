@@ -20,7 +20,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 ///
 /// | 变体 | 场景 | 「退出」含义 | 能否从页面触发 |
 /// |---|---|---|---|
-/// | [`ManagedBy::Embedded`] | Tauri 桌面壳内同进程(P3-2) | 退出应用(后端随之退出) | **否** —— 页面停后端会让窗口变废,应由用户关窗口 |
+/// | [`ManagedBy::Embedded`] | CPUI 桌面壳内同进程(P3-2) | 退出应用(后端随之退出) | **否** —— 停后端会让窗口变废,应由用户关窗口 |
 /// | [`ManagedBy::Process`] | 独立后端进程(手跑 `wr serve`) | 停止后端进程 | 是 |
 /// | [`ManagedBy::Systemd`] | systemd 单元托管(RPM 交付形态) | 停止 systemd 用户服务 | 是 |
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl ManagedBy {
     /// 解析 `WROUTER_MANAGED_BY`;非法值返回 `None`(调用方回落探测)。
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "embedded" | "tauri" | "desktop" => Some(ManagedBy::Embedded),
+            "embedded" | "desktop" => Some(ManagedBy::Embedded),
             "process" | "standalone" => Some(ManagedBy::Process),
             "systemd" | "service" => Some(ManagedBy::Systemd),
             _ => None,

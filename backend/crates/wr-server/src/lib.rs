@@ -29,7 +29,6 @@ pub mod logging;
 pub mod service_control;
 pub mod settings;
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Router;
@@ -103,9 +102,8 @@ pub fn management_router_with_control(
 
 /// capabilities 文件缺失/损坏时的内联降级(镜像 app.py:39-49)。
 ///
-/// 20261102_01 P1-8:`restEndpoints` 与
-/// `contracts/wrouter-capabilities.json` 保持同步(含
-/// `GET /api/wr/session`)—— 契约文件缺失时管理面仍能自报完整端点表。
+/// `restEndpoints` 与 `contracts/wrouter-capabilities.json` 保持同步 ——
+/// 契约文件缺失时管理面仍能自报完整端点表。
 fn capabilities_fallback(settings: &settings::Settings) -> Value {
     json!({
         "schema": "wrouter.capabilities",
@@ -121,7 +119,7 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
             "getApiKeyLastUsed", "getApiKeyQuotaUsage", "getAppInfo", "getCallLogs",
             "getConfig", "getGatewayStatus", "getProviderAccountSnapshots",
             "getProviderCredentialStats", "getRequestLogDetail", "getRequestLogTrace",
-            "getRuntimeControl", "getUpdateStatus", "getUsageStats", "probeProviderCandidates",
+            "getRuntimeControl", "getUsageStats", "probeProviderCandidates",
             "saveApiKeys", "saveConfig", "setGatewayEnabled", "stopService",
             "testApiEndpoints", "testProxyPreset",
         ],
@@ -143,7 +141,6 @@ fn capabilities_fallback(settings: &settings::Settings) -> Value {
             "GET /api/v1/request-logs",
             "GET /api/v1/usage",
             "POST /api/wr/rpc",
-            "GET /api/wr/session",
             "POST /v1beta/models/{model}:generateContent",
             "POST /v1beta/models/{model}:streamGenerateContent",
             "POST /v1/decisions",
@@ -334,12 +331,12 @@ pub async fn run_serve(settings: settings::Settings) -> anyhow::Result<()> {
 
 /// 启动管理面 + 网关面双服务,停机信号由调用方注入。
 ///
-/// 20261102_01 P3-2:Tauri 桌面壳把后端**同进程**跑起来(不再 spawn
+/// 20261102_01 P3-2:CPUI 桌面壳把后端**同进程**跑起来(不再 spawn
 /// `wr-backend` 子进程),窗口关闭时需要主动停机 —— 注入式停机信号
 /// 让「桌面壳生命周期」与「服务生命周期」解耦:
 ///
 /// - CLI(`wr serve`):传 [`shutdown_signal()`],语义与改造前完全一致;
-/// - Tauri:传一个由窗口关闭事件驱动的 future。
+/// - 桌面壳:传一个由窗口关闭事件驱动的 future。
 ///
 /// 实现注记:原实现给管理面/网关面各挂了一个**独立的**
 /// `shutdown_signal()`(两个 ctrl_c 监听)。抽成单一 future 后必须
@@ -481,16 +478,12 @@ where
     };
     let mgmt_server = axum::serve(
         mgmt_listener,
-        // 20261102_01 P1-4:管理面改用带连接信息的 make service,让
-        // `/api/wr/session` 能取到 peer addr 做 loopback 判定(D4);
-        // **网关面不取 peer,保持原样**(无需连接信息)。
         management_router_with_control(
             shared.clone(),
             gateway_deps.clone(),
             store.clone(),
             control.clone(),
-        )
-        .into_make_service_with_connect_info::<SocketAddr>(),
+        ),
     )
     .with_graceful_shutdown(mgmt_stop)
     .into_future();

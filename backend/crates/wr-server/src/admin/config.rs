@@ -59,7 +59,6 @@ fn is_known(m: &str) -> bool {
             | "getRequestLogTrace"
             | "getCallLogs"
             | "exportData"
-            | "getUpdateStatus"
             | "getProviderCredentialStats"
             | "clearCredentialCooldown"
             | "testProxyPreset"
@@ -148,7 +147,6 @@ async fn dispatch(state: &AdminState, method: &str, args: &[Value]) -> Result<Va
         "saveApiKeys" => save_api_keys(state, args).await,
         "getGatewayStatus" => Ok(status::svc_gateway_status(state).await),
         "getAppInfo" => Ok(status::svc_app_info(state)),
-        "getUpdateStatus" => Ok(status::svc_update_status()),
         "exportData" => Ok(export_value(state)),
         // 20261102_01 P6:服务控制三件套(暂停 / 恢复 / 退出服务)。
         "getRuntimeControl" => Ok(super::service_control::svc_runtime_control(state)),

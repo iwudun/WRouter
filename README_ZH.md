@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#系统要求)
-[![Version](https://img.shields.io/badge/version-0.2.5-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.0-blue)](https://github.com/iwudun/WRouter/releases)
 
 [English](README.md) | **简体中文**
 
@@ -20,10 +20,10 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 
 - **一个端点，三种协议家族** —— `/v1/chat/completions`、`/v1/messages`、`/v1/responses`、`/v1/embeddings`、`/v1beta/models/{action}`，以及 `/v1/interactions`、`/v1beta/interactions` 的 Google Interactions。
 - **看得见的路由** —— 模型分组、优先级与粘性选择、自动故障切换，每次决策都写进调用日志。
-- **供应商管理** —— 界面里增删、探测、切换；API Key 存在 SQLite，接口只返回脱敏值。
+- **供应商管理** —— 在桌面端（或管理 HTTP API）里增删、探测、切换；API Key 存在 SQLite，接口只返回脱敏值。
 - **算得清的用量** —— Token 总量、解码/输出速度、逐模型健康度、相对基线的成本节省。
-- **本地优先** —— 无账号、无遥测、无云端；网关只监听回环地址。
-- **两种形态** —— Windows 桌面壳（Tauri v2，安装包约 15MB），或 Linux 纯后端（musl 静态二进制 + systemd 用户单元）。
+- **本地优先** —— 无账号、无遥测、无云端；网关默认只监听回环（可在设置里显式开启局域网访问；管理面绑定独立且有 token 鉴权）。
+- **两种形态** —— Windows 原生桌面应用（CPUI，无 WebView2），或 Linux 纯后端（musl 静态二进制 + systemd 用户单元，经 HTTP API 管理）。
 
 ## 截图
 
@@ -37,8 +37,8 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 
 | 平台 | 形态 | 说明 |
 | --- | --- | --- |
-| Windows 10+ | 桌面壳（Tauri v2） | NSIS 安装包，需要 WebView2（Win 11 自带，Win 10 自动安装） |
-| Linux x86_64 | 纯后端 | RPM，glibc 2.28+ 基线，systemd 用户单元，无 GUI 依赖 |
+| Windows 10+ | 原生桌面应用（CPUI） | NSIS 安装包，不依赖 WebView2 / 不携带运行库 DLL |
+| Linux x86_64 | 纯后端 | RPM，glibc 2.28+ 基线，systemd 用户单元，无 GUI 依赖；经 HTTP API 管理 |
 | macOS | **不支持** | 桌面壳只做 Windows，也没有 macOS 构建与测试 |
 
 ### Windows
@@ -50,15 +50,15 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 ### Linux
 
 ```bash
-sudo rpm -i WRouter-<版本>.x86_64.rpm
+sudo rpm -i wrouter-<版本>-1.el8.x86_64.rpm
 systemctl --user enable --now wrouter
 ```
 
-然后用浏览器打开 `http://127.0.0.1:3462/`。数据在 `~/.wrouter/`。
+本版本在 Linux（以及 Docker）上**不再提供网页控制台**。管理通过 `http://127.0.0.1:3462` 的 HTTP API 进行，令牌在 `~/.wrouter/auth_token` —— 端点清单、25 个 RPC 参数形状与 curl 示例见 [08 无界面管理](docs/reference/08-无界面管理.md)。数据在 `~/.wrouter/`。
 
 ## 快速开始
 
-1. **打开管理界面** —— `http://127.0.0.1:3462/`（Windows 由桌面壳拉起）。
+1. **打开应用（Windows）** —— 启动桌面应用；管理接口监听在 `http://127.0.0.1:3462`（Linux 走 HTTP API，见上）。
 2. **添加供应商** —— 供应商 → 新建：填写 base URL、API Key、模型列表；保存前可先点「探测」确认连通性。
 3. **把客户端指向网关。**
 
@@ -72,7 +72,7 @@ systemctl --user enable --now wrouter
 
 4. **看效果** —— 使用统计看 Token 与成本节省，调用日志看每个请求走了哪条路由。
 
-端口：网关 `3460`，管理面 `3462`；可用 `WROUTER_GATEWAY_PORT` / `WROUTER_WEB_PORT` 覆盖。
+端口：网关 `3460`，管理面 `3462`；可用 `WROUTER_GATEWAY_PORT` / `WROUTER_WEB_PORT` 覆盖（网关绑定地址 `WROUTER_HOST`，管理面绑定地址 `WROUTER_WEB_HOST`）。
 
 ## 功能
 
@@ -88,48 +88,48 @@ systemctl --user enable --now wrouter
 ### 可观测性
 
 - **调用日志** —— 协议、供应商、模型、状态、延迟、Token 账目、切换链路。
-- **用量与成本** —— 按日分桶，解码/输出速度分列，相对可配置基线的节省、活跃度热力图。
+- **用量与成本** —— 按本地日历日分桶，解码/输出速度分列，相对可配置基线的节省、活跃度热力图。
 - **逐模型健康度** —— 每个供应商/模型的成功率与延迟，渠道退化能在你察觉之前暴露出来。
 
 ### 安全与数据
 
-- **只监听回环** —— 网关绑定 `127.0.0.1`。
+- **默认只监听回环** —— 网关绑定 `127.0.0.1`；局域网暴露是显式开关。管理面独立绑定 `127.0.0.1`（`WROUTER_WEB_HOST` 可调，Docker 镜像设为 `0.0.0.0` 供端口映射）。
 - **密钥不出本机** —— SQLite `secrets` 表，接口一律返回脱敏值；写入三态：空串/缺失/`***` 不动密钥，显式 `null` 才清空。
-- **管理面鉴权** —— 请求头 `x-wrouter-web-auth`，token 在 `<数据目录>/auth_token`；`/api/v1/health` 与 `/api/v1/capabilities` 免认证。
+- **管理面鉴权** —— 请求头 `x-wrouter-web-auth`，token 在 `<数据目录>/auth_token`；`/api/v1/health` 与 `/api/v1/capabilities` 免认证。RPC 失败统一返回 JSON 错误信封。
 - **升级前先备份** —— 只支持最新数据格式：旧配置键不再读取，SQLite 行不做迁移。
 
 ## 从源码构建
 
-需要 Node.js ≥ 20（推荐 22）与 Rust 1.98（`backend/rust-toolchain.toml` 锁定）。Windows 还需要 VS Build Tools 2022 + `x86_64-pc-windows-msvc`，以及 WinLibs MinGW（GNU 宿主的后端 workspace 链接用）；Docker 只在打 Linux 包时需要。
+需要 Node.js ≥ 20（推荐 22）与 Rust 1.98（`backend/rust-toolchain.toml` 锁定）。Windows 还需要 VS Build Tools 2022 + `x86_64-pc-windows-msvc`、NSIS 3.x（安装包）以及 WinLibs MinGW（GNU 宿主的后端 workspace 链接用）；Docker 只在打 Linux 包时需要。
 
 ```bash
-npm run setup     # 安装依赖并构建后端二进制（幂等）
-npm run dev       # Vite dev server + Tauri 桌面壳
-npm run build:win # Windows 安装包（NSIS）
-npm run build:rpm # Linux RPM，在 Docker 内构建
+npm run setup       # 安装依赖并构建后端二进制（幂等）
+npm run dev         # CPUI 原生桌面壳（cargo run -p wrouter-desktop）
+npm run build:win   # Windows 安装包（cargo + makensis）
+npm run build:rpm   # Linux RPM，在 Docker 内构建
 ```
 
 质量门：
 
 ```bash
-bash scripts/check-rust.sh              # 纯度 + fmt + clippy + 测试
-cd frontend && npm run typecheck && npm test
-node scripts/validate-capabilities.mjs  # 管理面 RPC 契约
-npm run version:check                   # 版本号一致性
+bash scripts/check-rust.sh                          # 纯度 + fmt + clippy + 后端测试
+cd desktop && cargo fmt -- --check && cargo clippy -- -D warnings && cargo test
+node scripts/validate-capabilities.mjs              # 契约 ↔ 后端 ↔ 桌面客户端三点校验
+npm run version:check                               # 版本号一致性
 ```
 
-`cargo fmt --check`、`cargo clippy -D warnings`、`typecheck:unused` 在 `master` 上本来就有既有告警：按「本次是否新增」判定，不要全仓格式化。细见 [docs/reference/05](docs/reference/05-开发指南.md)。
+`cargo fmt --check`、`cargo clippy -D warnings` 在 `master` 上本来就有既有告警：按「本次是否新增」判定，不要全仓格式化。细见 [docs/reference/05](docs/reference/05-开发指南.md)。
 
 ## 文档
 
-- [01 项目概览](docs/reference/01-项目概览.md) · [02 架构设计](docs/reference/02-架构设计.md) · [03 网关协议与路由](docs/reference/03-网关协议与路由.md) · [04 功能与兼容性](docs/reference/04-功能与兼容性.md) · [05 开发指南](docs/reference/05-开发指南.md) · [06 构建与发布](docs/reference/06-构建与发布.md) · [07 FAQ 与已知限制](docs/reference/07-FAQ与已知限制.md)
+- [01 项目概览](docs/reference/01-项目概览.md) · [02 架构设计](docs/reference/02-架构设计.md) · [03 网关协议与路由](docs/reference/03-网关协议与路由.md) · [04 功能与兼容性](docs/reference/04-功能与兼容性.md) · [05 开发指南](docs/reference/05-开发指南.md) · [06 构建与发布](docs/reference/06-构建与发布.md) · [07 FAQ 与已知限制](docs/reference/07-FAQ与已知限制.md) · [08 无界面管理](docs/reference/08-无界面管理.md)
 - `docs/design/` —— 模块技术设计
 - `docs/LESSONS.md` —— 踩过的坑与结论
 
 ## 常见问题
 
 **会上传数据吗？**
-不会。网关只监听回环，写本地 SQLite，没有遥测，也没有账号系统。
+不会。网关默认只监听回环，写本地 SQLite，没有遥测，也没有账号系统。
 
 **怎么升级？**
 从 [Releases](https://github.com/iwudun/WRouter/releases) 下载新安装包重装即可，不接自动更新通道。数据在 `%APPDATA%\WRouter\data`（Windows）或 `~/.wrouter/`（Linux），升级后保留且不做迁移 —— 但仍建议先备份，因为只支持最新数据格式。

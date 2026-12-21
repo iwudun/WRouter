@@ -39,7 +39,6 @@ fn spawn_wait_ready_stop_and_drain_exits_cleanly() {
     settings.gateway_port = ports[0];
     settings.web_port = ports[1];
     settings.proxy_port = ports[2];
-    settings.serve_ui = false;
     settings.parent_pid = None;
     settings.ready_file = None;
     settings.auth_token = "lifecycle-token".to_owned();

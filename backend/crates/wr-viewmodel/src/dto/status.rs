@@ -94,8 +94,6 @@ pub struct AppInfo {
     pub data_dir: String,
     #[serde(default)]
     pub config_dir: String,
-    #[serde(default)]
-    pub frontend_dir: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -272,8 +270,7 @@ mod tests {
             "python": "rust (0.2.6)",
             "ports": {"gateway": 3460, "web": 3462, "proxy": 3463},
             "dataDir": "C:/data",
-            "configDir": "C:/config",
-            "frontendDir": "C:/frontend"
+            "configDir": "C:/config"
         });
         let info: AppInfo = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(info.name, "WRouter");

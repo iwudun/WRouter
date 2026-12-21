@@ -7,7 +7,7 @@
 - 来源：https://github.com/musistudio/claude-code-router
 - 版权：Copyright (c) 2025 musistudio
 - 许可：MIT（全文见文末）
-- 说明：`frontend/` 早期 fork 自 `@claude-code-router/ui`，现已按本项目设计重写；保留此声明以尊重原始工作。
+- 说明：早期版本中的 `frontend/` 界面曾 fork 自 `@claude-code-router/ui`（该目录已于 0.3.0 随 Web 控制台退场移除）；保留此声明以尊重原始工作。
 
 ## 2. 设计参考（未复制源码）
 

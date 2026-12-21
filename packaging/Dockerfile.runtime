@@ -2,13 +2,17 @@
 #
 # 多阶段构建: Stage 1 用 cargo-zigbuild 产 musl 静态单二进制;
 # Stage 2 alpine 基底仅携带二进制 + CA 证书(上游 HTTPS 需要)。
-# 端口分配 C1 不变: 3460 Gateway / 3461 迁移期兼容 / 3462 管理 / 3463 代理。
+# 端口分配 C1 不变: 3460 Gateway / 3462 管理 / 3463 代理(3461 迁移兼容口已移除)。
+# 无界面环境: 管理面只提供 HTTP API(容器内 WROUTER_WEB_HOST=0.0.0.0 供宿主机映射访问),
+# 请求需带 x-wrouter-web-auth 头,令牌在数据目录 /data/auth_token。
 #
 # 构建与运行:
 #   docker build -f packaging/Dockerfile.runtime -t wrouter-gateway:latest .
 #   docker run --rm -p 3460:3460 -p 3462:3462 -v wrouter-data:/data wrouter-gateway:latest
 #   curl http://127.0.0.1:3460/health            # 网关面
-#   curl http://127.0.0.1:3462/api/v1/health     # 管理面
+#   curl http://127.0.0.1:3462/api/v1/health     # 管理面(免认证)
+#   curl -H "x-wrouter-web-auth: $(docker exec <id> cat /data/auth_token)" \
+#        http://127.0.0.1:3462/api/v1/status     # 管理面(需令牌)
 
 FROM ghcr.io/rust-cross/cargo-zigbuild:0.23.3 AS builder
 # rustc 版本由 backend/rust-toolchain.toml 锁定(1.98.0),rustup 自动安装。
@@ -34,10 +38,10 @@ COPY --from=builder /wr /usr/local/bin/wr-backend
 USER wrouter
 ENV WROUTER_DATA_DIR=/data \
     WROUTER_HOST=0.0.0.0 \
+    WROUTER_WEB_HOST=0.0.0.0 \
     WROUTER_GATEWAY_PORT=3460 \
-    WROUTER_CORE_PORT=3461 \
     WROUTER_WEB_PORT=3462 \
     WROUTER_PROXY_PORT=3463
-EXPOSE 3460 3461 3462 3463
+EXPOSE 3460 3462 3463
 VOLUME ["/data"]
 ENTRYPOINT ["/usr/local/bin/wr-backend", "serve"]
