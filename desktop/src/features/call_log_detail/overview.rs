@@ -19,6 +19,349 @@ const STAT_WIDTH: f32 = 176.0;
 const STAT_HEIGHT: f32 = 40.0;
 
 /// 概览卡。
+fn overview_title_row(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
+    let theme = ui.theme();
+    // 标题行：图标 + 标题 + 转换链徽标 + 状态徽标。
+    ui.row()
+        .w_fill()
+        .min_w(0.0)
+        .items_center()
+        .gap(8.0)
+        .children(|ui| {
+            ui.container(
+                Style::row()
+                    .w(26.0)
+                    .h(26.0)
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme.radius)
+                    .bg(theme.accent.alpha(0.12)),
+            )
+            .children(|ui| {
+                icons::draw(ui, "Gauge", 14.0, theme.accent);
+            });
+            ui.text(t(lang, TextKey::RequestOverview).to_owned())
+                .text_size(13.0)
+                .font_semibold();
+            ui.spacer();
+            if let Some(chain) = item
+                .conversion_chain
+                .as_deref()
+                .filter(|chain| !chain.is_empty())
+            {
+                let badge = ui.badge(chain.to_owned());
+                let _ = badge;
+            }
+            let status = status_label_key(effective_status(item));
+            let badge = ui.badge(t(lang, status).to_owned());
+            if item.ok {
+                badge.success();
+            } else {
+                badge.danger();
+            }
+        });
+}
+
+fn overview_routing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
+    // 路由组。
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::RequestedModel),
+        &item.model_label,
+        None,
+        None,
+        true,
+        None,
+    );
+    let provider = match (item.provider_name.as_deref(), item.provider.as_deref()) {
+        (Some(name), _) if !name.is_empty() => name.to_owned(),
+        (_, Some(id)) if !id.is_empty() => id.to_owned(),
+        _ => t(lang, TextKey::NotRouted).to_owned(),
+    };
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::Provider),
+        &provider,
+        None,
+        None,
+        true,
+        None,
+    );
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::Key),
+        item.api_key_name
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("-"),
+        None,
+        None,
+        false,
+        None,
+    );
+    let endpoint = if !item.endpoint_path.is_empty() {
+        item.endpoint_path.as_str()
+    } else if !item.path.is_empty() {
+        item.path.as_str()
+    } else {
+        "-"
+    };
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::RequestEndpoint),
+        endpoint,
+        None,
+        None,
+        true,
+        None,
+    );
+}
+
+fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_ms: i64) {
+    // 性能组。
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::RequestDuration),
+        &format_duration(display_duration_ms(item, now_ms)),
+        None,
+        None,
+        false,
+        None,
+    );
+    if let Some(sent) = item.sent_ms.flatten() {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::SentOffset),
+            &format_duration(sent),
+            None,
+            None,
+            false,
+            Some(
+                t(
+                    lang,
+                    TextKey::TimeFromRequestStartToTheUpstreamRequestGoingOutFirstTokenLatenc,
+                )
+                .to_owned(),
+            ),
+        );
+    }
+    if let Some(queued) = item.queued_ms.flatten() {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::QueueWait),
+            &format_duration(queued),
+            None,
+            None,
+            false,
+            None,
+        );
+    }
+    if let Some(retried) = item.retried_ms.flatten() {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::RetryTotal),
+            &format_duration(retried),
+            None,
+            None,
+            false,
+            None,
+        );
+    }
+    if let Some(flow) = item.flow_ms.flatten() {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::ContentSpan),
+            &format_duration(flow),
+            None,
+            None,
+            false,
+            Some(
+                t(
+                    lang,
+                    TextKey::MeasuredSpanOfTheContentS10To90NearZeroMeansTheVendorDumpedItInO,
+                )
+                .to_owned(),
+            ),
+        );
+    }
+    if let Some(answer) = item.first_answer_byte_ms.flatten() {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::AnswerTTFT),
+            &format_duration(answer),
+            None,
+            None,
+            false,
+            Some(t(lang, TextKey::TimeToTheFirstAnswerTokenExcludesThinking).to_owned()),
+        );
+    }
+    if let Some(reasoning) = item.reasoning_decode_ms.flatten() {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::ThinkingTime),
+            &format_duration(reasoning),
+            None,
+            None,
+            false,
+            Some(
+                t(
+                    lang,
+                    TextKey::MeasuredSpanOfThinkingContent1090DiagnosticsOnlyNotPartOfThrough,
+                )
+                .to_owned(),
+            ),
+        );
+    }
+    if let Some(tail) = item.stream_tail_ms.flatten().filter(|value| *value > 0.0) {
+        stat(
+            ui,
+            lang,
+            t(lang, TextKey::TailDrain),
+            &format_duration(tail),
+            None,
+            None,
+            false,
+            Some(
+                t(
+                    lang,
+                    TextKey::GapBetweenAnswerCompletionAndTheProtocolTerminalFrameNotPartOfRe,
+                )
+                .to_owned(),
+            ),
+        );
+    }
+}
+
+fn overview_speed_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
+    let decode_text = decode_tps(item)
+        .map(|value| format!("{} tok/s", value.round() as i64))
+        .unwrap_or_else(|| "-".to_owned());
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::DecodeSpeed),
+        &decode_text,
+        None,
+        None,
+        false,
+        Some(
+            t(
+                lang,
+                TextKey::VisibleTokensMeasuredDecodeWindowHiddenReasoningRowsSubtractReas,
+            )
+            .to_owned(),
+        ),
+    );
+    let output_text = output_tps(item)
+        .map(|value| format!("{} tok/s", value.round() as i64))
+        .unwrap_or_else(|| "-".to_owned());
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::OutputSpeed),
+        &output_text,
+        None,
+        None,
+        false,
+        Some(
+            t(
+                lang,
+                TextKey::AllReportedOutputTokensTotalRequestTimeIncludingFirstTokenThinki,
+            )
+            .to_owned(),
+        ),
+    );
+}
+
+fn overview_token_stats(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    item: &CallLogEntry,
+    ctx: &CallLogDetailContext<'_>,
+) {
+    let exact = |value: i64| format_exact_number(value as f64, ctx.number_locale);
+    // Token 组。
+    let input_sub = (item.cache_read_tokens > 0).then(|| {
+        format!(
+            "{} {}",
+            t(lang, TextKey::CacheReadShort),
+            exact(item.cache_read_tokens)
+        )
+    });
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::Input),
+        &exact(item.input_tokens),
+        input_sub.as_deref(),
+        None,
+        false,
+        None,
+    );
+    let output_sub = (item.reasoning_tokens > 0).then(|| {
+        format!(
+            "{} {}",
+            t(lang, TextKey::Thinking),
+            exact(item.reasoning_tokens)
+        )
+    });
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::Output),
+        &exact(item.output_tokens),
+        output_sub.as_deref(),
+        None,
+        false,
+        None,
+    );
+    let cache_badge = entry_cache_hit_rate(item).map(|rate| format!("{:.1}%", rate.ratio * 100.0));
+    let cache_sub = (item.cache_write_tokens > 0).then(|| {
+        format!(
+            "{} {}",
+            t(lang, TextKey::CacheWriteShort),
+            exact(item.cache_write_tokens)
+        )
+    });
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::CacheRead),
+        &exact(item.cache_read_tokens),
+        cache_sub.as_deref(),
+        cache_badge.as_deref(),
+        false,
+        None,
+    );
+    let total_sub = if item.cost_unpriced == Some(true) {
+        Some(t(lang, TextKey::Unpriced).to_owned())
+    } else {
+        item.cost_usd
+            .map(|usd| format_cost(Some(usd), ctx.currency, ctx.usd_cny_rate, ctx.number_locale))
+    };
+    stat(
+        ui,
+        lang,
+        t(lang, TextKey::Total),
+        &exact(item.total_tokens),
+        total_sub.as_deref(),
+        None,
+        false,
+        None,
+    );
+}
+
 pub(crate) fn card(
     ui: &mut Ui<'_>,
     item: &CallLogEntry,
@@ -26,53 +369,13 @@ pub(crate) fn card(
     now_ms: i64,
 ) {
     let lang = ctx.lang;
-    let theme = ui.theme();
     surface::card(ui)
         .w_fill()
         .min_w(0.0)
         .gap(8.0)
         .p(12.0)
         .children(|ui| {
-            // 标题行：图标 + 标题 + 转换链徽标 + 状态徽标。
-            ui.row()
-                .w_fill()
-                .min_w(0.0)
-                .items_center()
-                .gap(8.0)
-                .children(|ui| {
-                    ui.container(
-                        Style::row()
-                            .w(26.0)
-                            .h(26.0)
-                            .items_center()
-                            .justify_center()
-                            .rounded(theme.radius)
-                            .bg(theme.accent.alpha(0.12)),
-                    )
-                    .children(|ui| {
-                        icons::draw(ui, "Gauge", 14.0, theme.accent);
-                    });
-                    ui.text(t(lang, TextKey::RequestOverview).to_owned())
-                        .text_size(13.0)
-                        .font_semibold();
-                    ui.spacer();
-                    if let Some(chain) = item
-                        .conversion_chain
-                        .as_deref()
-                        .filter(|chain| !chain.is_empty())
-                    {
-                        let badge = ui.badge(chain.to_owned());
-                        let _ = badge;
-                    }
-                    let status = status_label_key(effective_status(item));
-                    let badge = ui.badge(t(lang, status).to_owned());
-                    if item.ok {
-                        badge.success();
-                    } else {
-                        badge.danger();
-                    }
-                });
-            // 统计格（自动换行）。
+            overview_title_row(ui, lang, item);
             ui.row()
                 .w_fill()
                 .min_w(0.0)
@@ -80,258 +383,10 @@ pub(crate) fn card(
                 .items_start()
                 .gap(10.0)
                 .children(|ui| {
-                    let exact = |value: i64| format_exact_number(value as f64, ctx.number_locale);
-                    // 路由组。
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::RequestedModel),
-                        &item.model_label,
-                        None,
-                        None,
-                        true,
-                        None,
-                    );
-                    let provider = match (item.provider_name.as_deref(), item.provider.as_deref()) {
-                        (Some(name), _) if !name.is_empty() => name.to_owned(),
-                        (_, Some(id)) if !id.is_empty() => id.to_owned(),
-                        _ => t(lang, TextKey::NotRouted).to_owned(),
-                    };
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::Provider),
-                        &provider,
-                        None,
-                        None,
-                        true,
-                        None,
-                    );
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::Key),
-                        item.api_key_name
-                            .as_deref()
-                            .filter(|value| !value.is_empty())
-                            .unwrap_or("-"),
-                        None,
-                        None,
-                        false,
-                        None,
-                    );
-                    let endpoint = if !item.endpoint_path.is_empty() {
-                        item.endpoint_path.as_str()
-                    } else if !item.path.is_empty() {
-                        item.path.as_str()
-                    } else {
-                        "-"
-                    };
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::RequestEndpoint),
-                        endpoint,
-                        None,
-                        None,
-                        true,
-                        None,
-                    );
-
-                    // 性能组。
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::RequestDuration),
-                        &format_duration(display_duration_ms(item, now_ms)),
-                        None,
-                        None,
-                        false,
-                        None,
-                    );
-                    if let Some(sent) = item.sent_ms.flatten() {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::SentOffset),
-                            &format_duration(sent),
-                            None,
-                            None,
-                            false,
-                            Some(t(lang, TextKey::TimeFromRequestStartToTheUpstreamRequestGoingOutFirstTokenLatenc).to_owned()),
-                        );
-                    }
-                    if let Some(queued) = item.queued_ms.flatten() {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::QueueWait),
-                            &format_duration(queued),
-                            None,
-                            None,
-                            false,
-                            None,
-                        );
-                    }
-                    if let Some(retried) = item.retried_ms.flatten() {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::RetryTotal),
-                            &format_duration(retried),
-                            None,
-                            None,
-                            false,
-                            None,
-                        );
-                    }
-                    if let Some(flow) = item.flow_ms.flatten() {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::ContentSpan),
-                            &format_duration(flow),
-                            None,
-                            None,
-                            false,
-                            Some(t(lang, TextKey::MeasuredSpanOfTheContentS10To90NearZeroMeansTheVendorDumpedItInO).to_owned()),
-                        );
-                    }
-                    if let Some(answer) = item.first_answer_byte_ms.flatten() {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::AnswerTTFT),
-                            &format_duration(answer),
-                            None,
-                            None,
-                            false,
-                            Some(t(lang, TextKey::TimeToTheFirstAnswerTokenExcludesThinking).to_owned()),
-                        );
-                    }
-                    if let Some(reasoning) = item.reasoning_decode_ms.flatten() {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::ThinkingTime),
-                            &format_duration(reasoning),
-                            None,
-                            None,
-                            false,
-                            Some(t(lang, TextKey::MeasuredSpanOfThinkingContent1090DiagnosticsOnlyNotPartOfThrough).to_owned()),
-                        );
-                    }
-                    if let Some(tail) = item.stream_tail_ms.flatten().filter(|value| *value > 0.0) {
-                        stat(
-                            ui,
-                            lang,
-                            t(lang, TextKey::TailDrain),
-                            &format_duration(tail),
-                            None,
-                            None,
-                            false,
-                            Some(t(lang, TextKey::GapBetweenAnswerCompletionAndTheProtocolTerminalFrameNotPartOfRe).to_owned()),
-                        );
-                    }
-                    let decode_text = decode_tps(item)
-                        .map(|value| format!("{} tok/s", value.round() as i64))
-                        .unwrap_or_else(|| "-".to_owned());
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::DecodeSpeed),
-                        &decode_text,
-                        None,
-                        None,
-                        false,
-                        Some(t(lang, TextKey::VisibleTokensMeasuredDecodeWindowHiddenReasoningRowsSubtractReas).to_owned()),
-                    );
-                    let output_text = output_tps(item)
-                        .map(|value| format!("{} tok/s", value.round() as i64))
-                        .unwrap_or_else(|| "-".to_owned());
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::OutputSpeed),
-                        &output_text,
-                        None,
-                        None,
-                        false,
-                        Some(t(lang, TextKey::AllReportedOutputTokensTotalRequestTimeIncludingFirstTokenThinki).to_owned()),
-                    );
-
-                    // Token 组。
-                    let input_sub = (item.cache_read_tokens > 0).then(|| {
-                        format!(
-                            "{} {}",
-                            t(lang, TextKey::CacheReadShort),
-                            exact(item.cache_read_tokens)
-                        )
-                    });
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::Input),
-                        &exact(item.input_tokens),
-                        input_sub.as_deref(),
-                        None,
-                        false,
-                        None,
-                    );
-                    let output_sub = (item.reasoning_tokens > 0).then(|| {
-                        format!("{} {}", t(lang, TextKey::Thinking), exact(item.reasoning_tokens))
-                    });
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::Output),
-                        &exact(item.output_tokens),
-                        output_sub.as_deref(),
-                        None,
-                        false,
-                        None,
-                    );
-                    let cache_badge = entry_cache_hit_rate(item)
-                        .map(|rate| format!("{:.1}%", rate.ratio * 100.0));
-                    let cache_sub = (item.cache_write_tokens > 0).then(|| {
-                        format!(
-                            "{} {}",
-                            t(lang, TextKey::CacheWriteShort),
-                            exact(item.cache_write_tokens)
-                        )
-                    });
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::CacheRead),
-                        &exact(item.cache_read_tokens),
-                        cache_sub.as_deref(),
-                        cache_badge.as_deref(),
-                        false,
-                        None,
-                    );
-                    let total_sub = if item.cost_unpriced == Some(true) {
-                        Some(t(lang, TextKey::Unpriced).to_owned())
-                    } else {
-                        item.cost_usd.map(|usd| {
-                            format_cost(
-                                Some(usd),
-                                ctx.currency,
-                                ctx.usd_cny_rate,
-                                ctx.number_locale,
-                            )
-                        })
-                    };
-                    stat(
-                        ui,
-                        lang,
-                        t(lang, TextKey::Total),
-                        &exact(item.total_tokens),
-                        total_sub.as_deref(),
-                        None,
-                        false,
-                        None,
-                    );
+                    overview_routing_stats(ui, lang, item);
+                    overview_timing_stats(ui, lang, item, now_ms);
+                    overview_speed_stats(ui, lang, item);
+                    overview_token_stats(ui, lang, item, ctx);
                 });
         });
 }

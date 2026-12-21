@@ -17,7 +17,7 @@ use crate::features::settings::{SettingsContext, SettingsOutcome};
 use crate::ui::ClipboardFn;
 use crate::ui::components::{field, surface};
 use crate::ui::feedback;
-use crate::ui::i18n::{TextKey, t};
+use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
 const EXIT_CONFIRM_DIALOG_KEY: &str = "settings-exit-confirm";
@@ -295,6 +295,217 @@ fn exit_confirm_dialog(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn listen_lan_toggle(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    lan_enabled: bool,
+    toggle_disabled: bool,
+    parsed_port: Option<u16>,
+    outcome: &mut SettingsOutcome,
+) {
+    let theme = ui.theme();
+    // ---- 允许局域网访问（状态依据生效绑定，不取草稿）----
+    ui.container(
+        Style::row()
+            .w_fill()
+            .min_w(0.0)
+            .items_center()
+            .gap(10.0)
+            .px(12.0)
+            .py(10.0)
+            .rounded(theme.radius)
+            .border(1.0, theme.border)
+            .bg(theme.muted.alpha(0.25)),
+    )
+    .children(|ui| {
+        ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
+            ui.row().items_center().gap(4.0).children(|ui| {
+                ui.text(t(lang, TextKey::AllowLANAccess))
+                    .text_size(12.5)
+                    .font_medium();
+                field::field_label_hint(
+                    ui,
+                    t(
+                        lang,
+                        TextKey::WhenEnabledTheGatewayListensOnAllInterfaces0000AndOtherComputers,
+                    ),
+                );
+            });
+            if lan_enabled {
+                ui.text(t(
+                    lang,
+                    TextKey::LANAccessUsesPlainHTTPEnableItOnlyOnTrustedNetworks,
+                ))
+                .text_size(11.0)
+                .line_height(16.0)
+                .text_color(theme.muted_foreground);
+            }
+        });
+        let mut toggle = lan_enabled;
+        let changed = ui
+            .switch(&mut toggle, "")
+            .aria_label(t(lang, TextKey::AllowLANAccess).to_owned())
+            .disabled(toggle_disabled)
+            .changed();
+        if changed && !toggle_disabled {
+            let next_host = if toggle { "0.0.0.0" } else { "127.0.0.1" };
+            if let Some(port) = parsed_port {
+                outcome.actions.push(SettingsAction::ApplyGatewayAddress {
+                    host: next_host.to_owned(),
+                    port,
+                });
+            }
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn listen_address_fields(
+    ui: &mut Ui<'_>,
+    state: &mut SettingsUiState,
+    lang: Lang,
+    compact: bool,
+    fields_disabled: bool,
+    normalized_host: &str,
+    valid_host_value: bool,
+    valid_port: bool,
+) {
+    let host_error = (!normalized_host.is_empty() && !valid_host_value)
+        .then(|| t(lang, TextKey::HostInvalidHint).to_owned());
+    let columns = if compact { 1 } else { 2 };
+    ui.grid_cols(columns).w_fill().gap(12.0).children(|ui| {
+        let mut host_text = state.host_draft.clone();
+        let host_response = ui
+            .field(t(lang, TextKey::Host).to_owned())
+            .when_some(host_error, |field, error| field.error(error))
+            .children(|ui| {
+                ui.text_input(&mut host_text)
+                    .disabled(fields_disabled)
+                    .response()
+            });
+        if host_response.changed() && !fields_disabled {
+            state.host_draft = host_text;
+            state.address_draft_dirty = true;
+        }
+        let mut port_text = state.port_draft.clone();
+        let port_error =
+            (!valid_port).then(|| t(lang, TextKey::PortMustBeBetween1And65535).to_owned());
+        let port_response = ui
+            .field(t(lang, TextKey::Port).to_owned())
+            .when_some(port_error, |field, error| field.error(error))
+            .children(|ui| {
+                ui.text_input(&mut port_text)
+                    .disabled(fields_disabled)
+                    .response()
+            });
+        if port_response.changed() && !fields_disabled {
+            state.port_draft = port_text;
+            state.address_draft_dirty = true;
+        }
+    });
+}
+
+fn listen_address_notices(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    lan_enabled: bool,
+    normalized_host: &str,
+    env_locked: bool,
+    paused: bool,
+    apply_error: Option<&str>,
+) {
+    if !is_loopback_host(normalized_host) && !lan_enabled {
+        widgets::warning_box(
+            ui,
+            t(
+                lang,
+                TextKey::TheGatewayWillListenOnANonLoopbackAddressLANDevicesMayConnectMak,
+            ),
+        );
+    }
+    if env_locked {
+        widgets::info_box(
+            ui,
+            t(
+                lang,
+                TextKey::TheGatewayAddressIsFixedByEnvironmentVariablesChangeTheStartupCo,
+            ),
+        );
+    }
+    if paused {
+        widgets::info_box(
+            ui,
+            t(lang, TextKey::ResumeTheGatewayBeforeChangingItsAddress),
+        );
+    }
+    if let Some(error) = apply_error {
+        widgets::danger_box(ui, error);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn listen_address_actions(
+    ui: &mut Ui<'_>,
+    state: &mut SettingsUiState,
+    lang: Lang,
+    busy: bool,
+    apply_enabled: bool,
+    cfg_host: &str,
+    cfg_port: i64,
+    cfg_key: &Option<(String, i64)>,
+    normalized_host: &str,
+    parsed_port: Option<u16>,
+    outcome: &mut SettingsOutcome,
+) {
+    let theme = ui.theme();
+    ui.row()
+        .w_fill()
+        .flex_wrap()
+        .justify_end()
+        .gap(8.0)
+        .children(|ui| {
+            if ui
+                .button(t(lang, TextKey::DiscardChanges))
+                .outline()
+                .small()
+                .disabled(busy || !state.address_draft_dirty)
+                .clicked()
+            {
+                state.host_draft = cfg_host.to_owned();
+                state.port_draft = cfg_port.to_string();
+                state.address_draft_dirty = false;
+                state.address_synced = cfg_key.clone();
+            }
+            let mut apply_button = ui
+                .button(if busy {
+                    t(lang, TextKey::SwitchingGatewayAddress)
+                } else {
+                    t(lang, TextKey::ApplyAddress)
+                })
+                .primary()
+                .small()
+                .disabled(!apply_enabled)
+                .loading(busy);
+            if busy {
+                apply_button =
+                    apply_button.icon(icons::icon_source("LoaderCircle", theme.accent_foreground));
+            }
+            if apply_button.clicked() && apply_enabled {
+                state.address_draft_dirty = false;
+                if let Some(port) = parsed_port {
+                    outcome.actions.push(SettingsAction::ApplyGatewayAddress {
+                        host: normalized_host.to_owned(),
+                        port,
+                    });
+                    // 保存同步标记：刷新回包到达前保留刚应用的值。
+                    state.host_draft = normalized_host.to_owned();
+                    state.port_draft = port.to_string();
+                    state.address_synced = cfg_key.clone();
+                }
+            }
+        });
+}
+
 fn listen_address_section(
     ui: &mut Ui<'_>,
     state: &mut SettingsUiState,
@@ -304,7 +515,6 @@ fn listen_address_section(
     outcome: &mut SettingsOutcome,
 ) {
     let lang = ctx.lang;
-    let theme = ui.theme();
     let editable = kernel.can_edit();
     widgets::section_header(ui, t(lang, TextKey::ListenAddress), None);
     let Some((cfg_host, cfg_port)) = kernel.draft().map(config_host_port) else {
@@ -353,6 +563,7 @@ fn listen_address_section(
         .unwrap_or_default();
     let firewall_port = parsed_port.unwrap_or(cfg_port.clamp(1, 65_535) as u16);
     let firewall_command = firewall_command(firewall_port, platform_is_windows());
+    let fields_disabled = busy || env_locked || !editable;
 
     surface::card(ui)
         .w_fill()
@@ -360,178 +571,49 @@ fn listen_address_section(
         .p(12.0)
         .gap(12.0)
         .children(|ui| {
-            // ---- 允许局域网访问（状态依据生效绑定，不取草稿）----
-            ui.container(
-                Style::row()
-                    .w_fill()
-                    .min_w(0.0)
-                    .items_center()
-                    .gap(10.0)
-                    .px(12.0)
-                    .py(10.0)
-                    .rounded(theme.radius)
-                    .border(1.0, theme.border)
-                    .bg(theme.muted.alpha(0.25)),
-            )
-            .children(|ui| {
-                ui.column()
-                    .w_fill()
-                    .min_w(0.0)
-                    .gap(2.0)
-                    .children(|ui| {
-                        ui.row().items_center().gap(4.0).children(|ui| {
-                            ui.text(t(lang, TextKey::AllowLANAccess))
-                                .text_size(12.5)
-                                .font_medium();
-                            field::field_label_hint(
-                                ui,
-                                t(
-                                    lang,
-                                    TextKey::WhenEnabledTheGatewayListensOnAllInterfaces0000AndOtherComputers,
-                                ),
-                            );
-                        });
-                        if lan_enabled {
-                            ui.text(t(
-                                lang,
-                                TextKey::LANAccessUsesPlainHTTPEnableItOnlyOnTrustedNetworks,
-                            ))
-                            .text_size(11.0)
-                            .line_height(16.0)
-                            .text_color(theme.muted_foreground);
-                        }
-                    });
-                let mut toggle = lan_enabled;
-                let changed = ui
-                    .switch(&mut toggle, "")
-                    .aria_label(t(lang, TextKey::AllowLANAccess).to_owned())
-                    .disabled(toggle_disabled)
-                    .changed();
-                if changed && !toggle_disabled {
-                    let next_host = if toggle { "0.0.0.0" } else { "127.0.0.1" };
-                    if let Some(port) = parsed_port {
-                        outcome.actions.push(SettingsAction::ApplyGatewayAddress {
-                            host: next_host.to_owned(),
-                            port,
-                        });
-                    }
-                }
-            });
-
-            // ---- 主机 / 端口 ----
-            let fields_disabled = busy || env_locked || !editable;
-            let host_error = (!normalized_host.is_empty() && !valid_host_value)
-                .then(|| t(lang, TextKey::HostInvalidHint).to_owned());
-            let columns = if ctx.compact { 1 } else { 2 };
-            ui.grid_cols(columns).w_fill().gap(12.0).children(|ui| {
-                let mut host_text = state.host_draft.clone();
-                let host_response = ui
-                    .field(t(lang, TextKey::Host).to_owned())
-                    .when_some(host_error, |field, error| field.error(error))
-                    .children(|ui| {
-                        ui.text_input(&mut host_text)
-                            .disabled(fields_disabled)
-                            .response()
-                    });
-                if host_response.changed() && !fields_disabled {
-                    state.host_draft = host_text;
-                    state.address_draft_dirty = true;
-                }
-                let mut port_text = state.port_draft.clone();
-                let port_error = (!valid_port)
-                    .then(|| t(lang, TextKey::PortMustBeBetween1And65535).to_owned());
-                let port_response = ui
-                    .field(t(lang, TextKey::Port).to_owned())
-                    .when_some(port_error, |field, error| field.error(error))
-                    .children(|ui| {
-                        ui.text_input(&mut port_text)
-                            .disabled(fields_disabled)
-                            .response()
-                    });
-                if port_response.changed() && !fields_disabled {
-                    state.port_draft = port_text;
-                    state.address_draft_dirty = true;
-                }
-            });
-
+            listen_lan_toggle(ui, lang, lan_enabled, toggle_disabled, parsed_port, outcome);
+            listen_address_fields(
+                ui,
+                state,
+                lang,
+                ctx.compact,
+                fields_disabled,
+                &normalized_host,
+                valid_host_value,
+                valid_port,
+            );
             if lan_enabled {
-                lan_section(ui, state, clipboard, ctx, &network_endpoints, &firewall_command);
-            }
-            if !is_loopback_host(&normalized_host) && !lan_enabled {
-                widgets::warning_box(
+                lan_section(
                     ui,
-                    t(
-                        lang,
-                        TextKey::TheGatewayWillListenOnANonLoopbackAddressLANDevicesMayConnectMak,
-                    ),
+                    state,
+                    clipboard,
+                    ctx,
+                    &network_endpoints,
+                    &firewall_command,
                 );
             }
-            if env_locked {
-                widgets::info_box(
-                    ui,
-                    t(
-                        lang,
-                        TextKey::TheGatewayAddressIsFixedByEnvironmentVariablesChangeTheStartupCo,
-                    ),
-                );
-            }
-            if paused {
-                widgets::info_box(
-                    ui,
-                    t(lang, TextKey::ResumeTheGatewayBeforeChangingItsAddress),
-                );
-            }
-            if let Some(error) = ctx.gateway_control.apply_error.as_deref() {
-                widgets::danger_box(ui, error);
-            }
-            ui.row()
-                .w_fill()
-                .flex_wrap()
-                .justify_end()
-                .gap(8.0)
-                .children(|ui| {
-                    if ui
-                        .button(t(lang, TextKey::DiscardChanges))
-                        .outline()
-                        .small()
-                        .disabled(busy || !state.address_draft_dirty)
-                        .clicked()
-                    {
-                        state.host_draft = cfg_host.clone();
-                        state.port_draft = cfg_port.to_string();
-                        state.address_draft_dirty = false;
-                        state.address_synced = cfg_key.clone();
-                    }
-                    let mut apply_button = ui
-                        .button(if busy {
-                            t(lang, TextKey::SwitchingGatewayAddress)
-                        } else {
-                            t(lang, TextKey::ApplyAddress)
-                        })
-                        .primary()
-                        .small()
-                        .disabled(!apply_enabled)
-                        .loading(busy);
-                    if busy {
-                        apply_button = apply_button.icon(icons::icon_source(
-                            "LoaderCircle",
-                            theme.accent_foreground,
-                        ));
-                    }
-                    if apply_button.clicked() && apply_enabled {
-                        state.address_draft_dirty = false;
-                        if let Some(port) = parsed_port {
-                            outcome.actions.push(SettingsAction::ApplyGatewayAddress {
-                                host: normalized_host.clone(),
-                                port,
-                            });
-                            // 保存同步标记：刷新回包到达前保留刚应用的值。
-                            state.host_draft = normalized_host.clone();
-                            state.port_draft = port.to_string();
-                            state.address_synced = cfg_key.clone();
-                        }
-                    }
-                });
+            listen_address_notices(
+                ui,
+                lang,
+                lan_enabled,
+                &normalized_host,
+                env_locked,
+                paused,
+                ctx.gateway_control.apply_error.as_deref(),
+            );
+            listen_address_actions(
+                ui,
+                state,
+                lang,
+                busy,
+                apply_enabled,
+                &cfg_host,
+                cfg_port,
+                &cfg_key,
+                &normalized_host,
+                parsed_port,
+                outcome,
+            );
         });
 }
 

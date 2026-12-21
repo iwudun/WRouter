@@ -473,6 +473,236 @@ fn target_pool(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn target_provider_select(
+    ui: &mut Ui<'_>,
+    state: &mut ModelGroupsUiState,
+    kernel: &mut ConfigKernel,
+    group: &ModelGroupConfig,
+    row: &mut TargetRow,
+    provider_missing: bool,
+    provider_value: &str,
+    provider_opts: &[(String, String)],
+    provider_label_text: &str,
+    disabled: bool,
+) -> String {
+    // ---- 供应商选择 ----
+    let mut provider_select = if provider_missing {
+        vec![(provider_value.to_owned(), provider_value.to_owned())]
+    } else {
+        Vec::new()
+    };
+    provider_select.extend(provider_opts.iter().cloned());
+    let mut provider_now = provider_value.to_owned();
+    let provider_changed = {
+        let mut select = ui
+            .select(&mut provider_now, &provider_select)
+            .w(160.0)
+            .small()
+            .disabled(disabled)
+            .aria_label(provider_label_text);
+        if provider_missing {
+            select = select.aria_label(provider_label_text);
+        }
+        select.changed()
+    };
+    if provider_changed && !disabled {
+        match row {
+            TargetRow::Formal { .. } => {
+                let identity = TargetIdentity::of(match row {
+                    TargetRow::Formal { target } => target,
+                    _ => unreachable!(),
+                });
+                if let Some(index) = formal_index(group, &identity)
+                    && state.begin_target_provider_change(kernel, index, &provider_now)
+                {
+                    // 行进入未选齐草稿态（不落库）。
+                }
+            }
+            TargetRow::Draft { key, .. } => {
+                state.update_draft_provider(*key, &provider_now);
+            }
+        }
+    }
+    provider_now
+}
+
+#[allow(clippy::too_many_arguments)]
+fn target_model_select(
+    ui: &mut Ui<'_>,
+    state: &mut ModelGroupsUiState,
+    kernel: &mut ConfigKernel,
+    group: &ModelGroupConfig,
+    row: &mut TargetRow,
+    providers: &[GatewayProviderConfig],
+    provider_now: &str,
+    model_missing: bool,
+    model_value: &str,
+    model_label_text: &str,
+    lang: Lang,
+    disabled: bool,
+) {
+    // ---- 模型选择 ----
+    let models = models_for_provider(providers, provider_now);
+    let skip_draft = match row {
+        TargetRow::Draft { key, .. } => Some(*key),
+        TargetRow::Formal { .. } => None,
+    };
+    let occupied = occupied_keys(group, state, skip_draft);
+    let own_model_lower = model_value.trim().to_lowercase();
+    let mut options: Vec<(String, String)> =
+        vec![(String::new(), t(lang, TextKey::SelectModel).to_owned())];
+    if model_missing && !model_value.trim().is_empty() {
+        options.push((model_value.to_owned(), model_value.to_owned()));
+    }
+    let mut disabled_values: Vec<String> = Vec::new();
+    for model in &models {
+        options.push((model.clone(), model.clone()));
+        let is_own = model.trim().to_lowercase() == own_model_lower;
+        if !is_own
+            && occupied.contains(&occupied_key(provider_now, model))
+            && !matches!(row, TargetRow::Formal { .. } if false)
+        {
+            disabled_values.push(model.clone());
+        }
+    }
+    // 正式行：自身当前模型不禁用（即使与自身相同，occupied 里仅自身一条）；
+    // 上面已排除 own_model_lower。草稿行同理。
+    let _ = &mut disabled_values;
+    let mut model_now = model_value.to_owned();
+    let model_disabled = disabled || provider_now.trim().is_empty();
+    let model_changed = ui
+        .select(&mut model_now, &options)
+        .w(200.0)
+        .small()
+        .disabled(model_disabled)
+        .disabled_options(&disabled_values)
+        .aria_label(model_label_text)
+        .changed();
+    if model_changed && !model_disabled {
+        match row {
+            TargetRow::Formal { target } => {
+                let identity = TargetIdentity::of(target);
+                if let Some(index) = formal_index(group, &identity) {
+                    state.update_target_model(kernel, index, &model_now);
+                }
+            }
+            TargetRow::Draft { key, .. } => {
+                let key = *key;
+                state.update_draft_model(kernel, key, &model_now);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn target_weight_and_status(
+    ui: &mut Ui<'_>,
+    state: &mut ModelGroupsUiState,
+    kernel: &mut ConfigKernel,
+    group: &ModelGroupConfig,
+    row: &mut TargetRow,
+    provider_missing: bool,
+    model_missing: bool,
+    weight_label_text: &str,
+    remove_label: &str,
+    disabled: bool,
+    lang: Lang,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    // ---- 权重 / 状态点 / 移除 ----
+    match row {
+        TargetRow::Formal { target } => {
+            let identity = TargetIdentity::of(target);
+            let index = formal_index(group, &identity);
+            ui.text(weight_label_text).text_size(11.0).text_color(muted);
+            let weight_key = TargetRow::Formal {
+                target: target.clone(),
+            }
+            .key();
+            let current_weight = model_group_target_weight(target);
+            let mut text = state
+                .weight_drafts
+                .get(&weight_key)
+                .cloned()
+                .unwrap_or_else(|| format_weight(current_weight));
+            let response = {
+                ui.text_input(&mut text)
+                    .mono()
+                    .small()
+                    .w(64.0)
+                    .disabled(disabled)
+                    .aria_label(weight_label_text)
+                    .response()
+            };
+            if response.changed() && !disabled {
+                state.weight_drafts.insert(weight_key.clone(), text.clone());
+            }
+            if (response.submitted() || response.lost_focus()) && !disabled {
+                state.weight_drafts.remove(&weight_key);
+                if let Some(weight) = parse_weight(&text)
+                    && let Some(index) = index
+                {
+                    state.update_target_weight(kernel, index, weight);
+                }
+            }
+            let missing = provider_missing || model_missing;
+            let missing_title = if provider_missing {
+                t(lang, TextKey::ProviderHasBeenRemoved).to_owned()
+            } else {
+                t(lang, TextKey::ModelHasBeenRemovedFromTheProvider).to_owned()
+            };
+            let dot_color = if missing {
+                theme.warning
+            } else {
+                theme.success
+            };
+            status_dot(ui, dot_color, missing, &missing_title, lang);
+            if ui
+                .button("")
+                .icon(icons::icon_source("Trash2", muted))
+                .icon_only()
+                .ghost()
+                .small()
+                .disabled(disabled)
+                .tooltip(remove_label)
+                .aria_label(remove_label)
+                .clicked()
+                && let Some(index) = index
+                && !disabled
+            {
+                state.remove_target(kernel, index);
+            }
+        }
+        TargetRow::Draft { key, replaces, .. } => {
+            if let Some(replaces) = replaces.as_ref() {
+                let original = group.targets.iter().find(|target| replaces.matches(target));
+                let weight = original.map(model_group_target_weight).unwrap_or(1.0);
+                ui.text(format_weight(weight))
+                    .mono()
+                    .text_size(11.0)
+                    .text_color(muted);
+            }
+            let draft_key = *key;
+            if ui
+                .button("")
+                .icon(icons::icon_source("Trash2", muted))
+                .icon_only()
+                .ghost()
+                .small()
+                .disabled(disabled)
+                .tooltip(remove_label)
+                .aria_label(remove_label)
+                .clicked()
+                && !disabled
+            {
+                state.remove_draft(draft_key);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_target_row(
     ui: &mut Ui<'_>,
     state: &mut ModelGroupsUiState,
@@ -552,190 +782,45 @@ fn render_target_row(
 
     ui.container(row_style).children(|ui| {
         icons::draw(ui, "GripVertical", 14.0, muted.alpha(0.55));
-
-        // ---- 供应商选择 ----
-        let mut provider_select = if provider_missing {
-            vec![(provider_value.clone(), provider_value.clone())]
-        } else {
-            Vec::new()
-        };
-        provider_select.extend(provider_opts.iter().cloned());
-        let mut provider_now = provider_value.clone();
-        let provider_changed = {
-            let mut select = ui
-                .select(&mut provider_now, &provider_select)
-                .w(160.0)
-                .small()
-                .disabled(disabled)
-                .aria_label(provider_label_text.clone());
-            if provider_missing {
-                select = select.aria_label(provider_label_text.clone());
-            }
-            select.changed()
-        };
-        if provider_changed && !disabled {
-            match row {
-                TargetRow::Formal { .. } => {
-                    let identity = TargetIdentity::of(match row {
-                        TargetRow::Formal { target } => target,
-                        _ => unreachable!(),
-                    });
-                    if let Some(index) = formal_index(group, &identity)
-                        && state.begin_target_provider_change(kernel, index, &provider_now)
-                    {
-                        // 行进入未选齐草稿态（不落库）。
-                    }
-                }
-                TargetRow::Draft { key, .. } => {
-                    state.update_draft_provider(*key, &provider_now);
-                }
-            }
-        }
-
-        // ---- 模型选择 ----
-        let models = models_for_provider(providers, &provider_now);
-        let skip_draft = match row {
-            TargetRow::Draft { key, .. } => Some(*key),
-            TargetRow::Formal { .. } => None,
-        };
-        let occupied = occupied_keys(group, state, skip_draft);
-        let own_model_lower = model_value.trim().to_lowercase();
-        let mut options: Vec<(String, String)> =
-            vec![(String::new(), t(lang, TextKey::SelectModel).to_owned())];
-        if model_missing && !model_value.trim().is_empty() {
-            options.push((model_value.clone(), model_value.clone()));
-        }
-        let mut disabled_values: Vec<String> = Vec::new();
-        for model in &models {
-            options.push((model.clone(), model.clone()));
-            let is_own = model.trim().to_lowercase() == own_model_lower;
-            if !is_own
-                && occupied.contains(&occupied_key(&provider_now, model))
-                && !matches!(row, TargetRow::Formal { .. } if false)
-            {
-                disabled_values.push(model.clone());
-            }
-        }
-        // 正式行：自身当前模型不禁用（即使与自身相同，occupied 里仅自身一条）；
-        // 上面已排除 own_model_lower。草稿行同理。
-        let _ = &mut disabled_values;
-        let mut model_now = model_value.clone();
-        let model_disabled = disabled || provider_now.trim().is_empty();
-        let model_changed = ui
-            .select(&mut model_now, &options)
-            .w(200.0)
-            .small()
-            .disabled(model_disabled)
-            .disabled_options(&disabled_values)
-            .aria_label(model_label_text.clone())
-            .changed();
-        if model_changed && !model_disabled {
-            match row {
-                TargetRow::Formal { target } => {
-                    let identity = TargetIdentity::of(target);
-                    if let Some(index) = formal_index(group, &identity) {
-                        state.update_target_model(kernel, index, &model_now);
-                    }
-                }
-                TargetRow::Draft { key, .. } => {
-                    let key = *key;
-                    state.update_draft_model(kernel, key, &model_now);
-                }
-            }
-        }
-
-        // ---- 权重 / 状态点 / 移除 ----
-        match row {
-            TargetRow::Formal { target } => {
-                let identity = TargetIdentity::of(target);
-                let index = formal_index(group, &identity);
-                ui.text(weight_label_text.clone())
-                    .text_size(11.0)
-                    .text_color(muted);
-                let weight_key = TargetRow::Formal {
-                    target: target.clone(),
-                }
-                .key();
-                let current_weight = model_group_target_weight(target);
-                let mut text = state
-                    .weight_drafts
-                    .get(&weight_key)
-                    .cloned()
-                    .unwrap_or_else(|| format_weight(current_weight));
-                let response = {
-                    ui.text_input(&mut text)
-                        .mono()
-                        .small()
-                        .w(64.0)
-                        .disabled(disabled)
-                        .aria_label(weight_label_text.clone())
-                        .response()
-                };
-                if response.changed() && !disabled {
-                    state.weight_drafts.insert(weight_key.clone(), text.clone());
-                }
-                if (response.submitted() || response.lost_focus()) && !disabled {
-                    state.weight_drafts.remove(&weight_key);
-                    if let Some(weight) = parse_weight(&text)
-                        && let Some(index) = index
-                    {
-                        state.update_target_weight(kernel, index, weight);
-                    }
-                }
-                let missing = provider_missing || model_missing;
-                let missing_title = if provider_missing {
-                    t(lang, TextKey::ProviderHasBeenRemoved).to_owned()
-                } else {
-                    t(lang, TextKey::ModelHasBeenRemovedFromTheProvider).to_owned()
-                };
-                let dot_color = if missing {
-                    theme.warning
-                } else {
-                    theme.success
-                };
-                status_dot(ui, dot_color, missing, &missing_title, lang);
-                if ui
-                    .button("")
-                    .icon(icons::icon_source("Trash2", muted))
-                    .icon_only()
-                    .ghost()
-                    .small()
-                    .disabled(disabled)
-                    .tooltip(remove_label.clone())
-                    .aria_label(remove_label)
-                    .clicked()
-                    && let Some(index) = index
-                    && !disabled
-                {
-                    state.remove_target(kernel, index);
-                }
-            }
-            TargetRow::Draft { key, replaces, .. } => {
-                if let Some(replaces) = replaces.as_ref() {
-                    let original = group.targets.iter().find(|target| replaces.matches(target));
-                    let weight = original.map(model_group_target_weight).unwrap_or(1.0);
-                    ui.text(format_weight(weight))
-                        .mono()
-                        .text_size(11.0)
-                        .text_color(muted);
-                }
-                let draft_key = *key;
-                if ui
-                    .button("")
-                    .icon(icons::icon_source("Trash2", muted))
-                    .icon_only()
-                    .ghost()
-                    .small()
-                    .disabled(disabled)
-                    .tooltip(remove_label.clone())
-                    .aria_label(remove_label)
-                    .clicked()
-                    && !disabled
-                {
-                    state.remove_draft(draft_key);
-                }
-            }
-        }
+        let provider_now = target_provider_select(
+            ui,
+            state,
+            kernel,
+            group,
+            row,
+            provider_missing,
+            &provider_value,
+            &provider_opts,
+            &provider_label_text,
+            disabled,
+        );
+        target_model_select(
+            ui,
+            state,
+            kernel,
+            group,
+            row,
+            providers,
+            &provider_now,
+            model_missing,
+            &model_value,
+            &model_label_text,
+            lang,
+            disabled,
+        );
+        target_weight_and_status(
+            ui,
+            state,
+            kernel,
+            group,
+            row,
+            provider_missing,
+            model_missing,
+            &weight_label_text,
+            &remove_label,
+            disabled,
+            lang,
+        );
     });
 }
 

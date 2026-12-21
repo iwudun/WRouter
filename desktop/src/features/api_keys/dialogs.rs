@@ -449,21 +449,14 @@ fn section_title(ui: &mut Ui<'_>, lang: Lang, title: TextKey, hint: Option<TextK
 }
 
 #[allow(clippy::too_many_arguments)]
-fn form_fields(
+fn api_key_basic_info(
     ui: &mut Ui<'_>,
     lang: Lang,
-    compact: bool,
     draft: &mut AddApiKeyDraft,
     name_touched: &mut bool,
     issues: DraftIssues,
-    model_options: &[String],
-    models_open: &mut bool,
-    model_query: &mut String,
-    usd_cny_rate: f64,
     disabled: bool,
 ) {
-    let theme = ui.theme();
-
     // 基本信息。
     ui.column().w_fill().gap(6.0).children(|ui| {
         section_title(ui, lang, TextKey::BasicInfo, None);
@@ -483,7 +476,15 @@ fn form_fields(
                 }
             });
     });
+}
 
+fn api_key_expiration(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    draft: &mut AddApiKeyDraft,
+    issues: DraftIssues,
+    disabled: bool,
+) {
     // 有效期。
     ui.column().w_fill().gap(6.0).children(|ui| {
         section_title(
@@ -523,7 +524,18 @@ fn form_fields(
             error_line(ui, t(lang, key));
         }
     });
+}
 
+#[allow(clippy::too_many_arguments)]
+fn api_key_quota(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    compact: bool,
+    draft: &mut AddApiKeyDraft,
+    issues: DraftIssues,
+    usd_cny_rate: f64,
+    disabled: bool,
+) {
     // 额度设置。
     ui.column().w_fill().gap(6.0).children(|ui| {
         section_title(
@@ -648,9 +660,20 @@ fn form_fields(
                     });
             });
     });
+}
 
+#[allow(clippy::too_many_arguments)]
+fn api_key_model_restrictions(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    draft: &mut AddApiKeyDraft,
+    model_options: &[String],
+    models_open: &mut bool,
+    model_query: &mut String,
+    disabled: bool,
+) {
+    let theme = ui.theme();
     // 模型限制（轻量折叠：标题行 + 问号提示 + 展开区）。
-    let _ = theme;
     ui.column().w_fill().gap(6.0).children(|ui| {
         ui.row().items_center().gap(6.0).children(|ui| {
             let chevron = if *models_open {
@@ -774,4 +797,32 @@ fn form_fields(
             });
         });
     });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn form_fields(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    compact: bool,
+    draft: &mut AddApiKeyDraft,
+    name_touched: &mut bool,
+    issues: DraftIssues,
+    model_options: &[String],
+    models_open: &mut bool,
+    model_query: &mut String,
+    usd_cny_rate: f64,
+    disabled: bool,
+) {
+    api_key_basic_info(ui, lang, draft, name_touched, issues, disabled);
+    api_key_expiration(ui, lang, draft, issues, disabled);
+    api_key_quota(ui, lang, compact, draft, issues, usd_cny_rate, disabled);
+    api_key_model_restrictions(
+        ui,
+        lang,
+        draft,
+        model_options,
+        models_open,
+        model_query,
+        disabled,
+    );
 }

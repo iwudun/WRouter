@@ -235,6 +235,433 @@ fn empty_hint(ui: &mut Ui<'_>, text: &str, height: f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn attempt_header(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    index: usize,
+    attempt: &CallLogRetryAttempt,
+    strategy: Option<String>,
+    diagnostics_len: usize,
+    is_original: bool,
+    upstream_curl: &str,
+    curl_dialog: &mut Option<String>,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    // 标题行。
+    ui.container(
+        Style::row()
+            .w_fill()
+            .min_w(0.0)
+            .flex_wrap()
+            .items_center()
+            .gap(6.0)
+            .px(12.0)
+            .py(8.0),
+    )
+    .children(|ui| {
+        ui.container(
+            Style::row()
+                .w(22.0)
+                .h(22.0)
+                .items_center()
+                .justify_center()
+                .rounded(11.0)
+                .bg(theme.accent.alpha(0.12)),
+        )
+        .children(|ui| {
+            ui.text(format!("{}", index + 1))
+                .text_size(11.0)
+                .font_bold()
+                .text_color(theme.accent);
+        });
+        ui.text(format!(
+            "{} #{}",
+            t(lang, TextKey::Attempt),
+            attempt.attempt
+        ))
+        .text_size(12.5)
+        .font_semibold();
+        if let Some(attempt_id) = attempt
+            .attempt_id
+            .clone()
+            .flatten()
+            .filter(|value| !value.is_empty())
+        {
+            ui.text(attempt_id.clone())
+                .mono()
+                .text_size(10.5)
+                .text_color(muted)
+                .tooltip(t(lang, TextKey::AttemptID).to_owned());
+        }
+        if is_original {
+            let _ = ui.badge(t(lang, TextKey::Original).to_owned());
+        } else {
+            let badge = ui.badge(t(lang, TextKey::RetryRequest).to_owned());
+            badge.primary();
+        }
+        if let Some(code) = attempt.status_code {
+            if code > 0 {
+                let badge = ui.badge(format!("HTTP {code}"));
+                if code < 400 {
+                    badge.success();
+                } else {
+                    badge.danger();
+                }
+            } else {
+                ui.badge(t(lang, TextKey::NoResponse).to_owned()).warning();
+            }
+        }
+        if attempt.r#final {
+            ui.badge(t(lang, TextKey::FinalAttempt).to_owned())
+                .success();
+        }
+        if let Some(strategy) = strategy.clone() {
+            let _ = ui.badge(strategy);
+        }
+        if diagnostics_len > 0 {
+            let badge = ui.badge(format!(
+                "{} {}",
+                t(lang, TextKey::Diagnostics),
+                diagnostics_len
+            ));
+            badge.warning();
+        }
+        ui.spacer();
+        if ui
+            .button(t(lang, TextKey::ReplayAsCURL).to_owned())
+            .outline()
+            .small()
+            .icon(icons::icon_source("Terminal", muted))
+            .disabled(upstream_curl.is_empty())
+            .clicked()
+        {
+            *curl_dialog = Some(upstream_curl.to_owned());
+        }
+    });
+}
+
+fn attempt_meta_grid(ui: &mut Ui<'_>, lang: Lang, attempt: &CallLogRetryAttempt) {
+    // 元信息 5 格（宽 5 列 / 窄 2 列）。
+    let cols = if ui.available_width() >= 760.0 { 5 } else { 2 };
+    let provider = attempt
+        .provider
+        .clone()
+        .flatten()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "-".to_owned());
+    let model = attempt
+        .model
+        .clone()
+        .flatten()
+        .filter(|value| !value.is_empty());
+    let provider_text = match model {
+        Some(model) => format!("{provider} · {model}"),
+        None => provider,
+    };
+    let started_at = attempt
+        .started_at
+        .clone()
+        .flatten()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "-".to_owned());
+    let duration_text = attempt
+        .duration_ms
+        .flatten()
+        .map(format_duration)
+        .unwrap_or_else(|| "-".to_owned());
+    let wait_text = if attempt.r#final {
+        "-".to_owned()
+    } else {
+        format_duration(attempt.delay_ms)
+    };
+    let wait_tip = attempt
+        .wait_source
+        .clone()
+        .flatten()
+        .map(|source| match source.as_str() {
+            "retry-after" => t(lang, TextKey::WaitHonoredFromUpstreamRetryAfterHeader).to_owned(),
+            "backoff" => t(lang, TextKey::ExponentialBackoff).to_owned(),
+            other => other.to_owned(),
+        });
+    let account = attempt
+        .account
+        .clone()
+        .flatten()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "-".to_owned());
+    ui.grid_cols(cols as u32).w_fill().gap(8.0).children(|ui| {
+        meta_cell(ui, t(lang, TextKey::Provider), &provider_text, true, None);
+        meta_cell(ui, t(lang, TextKey::StartedAt), &started_at, true, None);
+        meta_cell(
+            ui,
+            t(lang, TextKey::AttemptDuration),
+            &duration_text,
+            true,
+            None,
+        );
+        meta_cell(
+            ui,
+            t(lang, TextKey::NextRetryWait),
+            &wait_text,
+            true,
+            wait_tip,
+        );
+        meta_cell(ui, t(lang, TextKey::Account), &account, true, None);
+    });
+}
+
+fn attempt_error_box(ui: &mut Ui<'_>, lang: Lang, attempt: &CallLogRetryAttempt) {
+    let theme = ui.theme();
+    // 错误信息。
+    if let Some(error) = attempt
+        .error
+        .clone()
+        .flatten()
+        .filter(|value| !value.is_empty())
+    {
+        ui.container(
+            Style::column()
+                .w_fill()
+                .min_w(0.0)
+                .gap(4.0)
+                .p(8.0)
+                .rounded(theme.radius)
+                .border(1.0, theme.danger.alpha(0.25))
+                .bg(theme.danger.alpha(0.05)),
+        )
+        .children(|ui| {
+            ui.row().items_center().gap(6.0).children(|ui| {
+                icons::draw(ui, "CircleAlert", 13.0, theme.danger);
+                ui.text(t(lang, TextKey::Error).to_owned())
+                    .text_size(11.0)
+                    .font_semibold()
+                    .text_color(theme.danger);
+            });
+            ui.container(
+                Style::row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .p(8.0)
+                    .rounded(theme.radius_sm)
+                    .border(1.0, theme.danger.alpha(0.25))
+                    .bg(theme.danger.alpha(0.08)),
+            )
+            .children(|ui| {
+                ui.text(error)
+                    .text_size(11.0)
+                    .text_color(theme.danger)
+                    .selectable()
+                    .w_fill();
+            });
+        });
+    }
+}
+
+fn attempt_uncaptured_hint(ui: &mut Ui<'_>, lang: Lang, has_request: bool, has_response: bool) {
+    let muted = ui.theme().muted_foreground;
+    // 未捕获提示（显式说明，不以空白代替）。
+    if !has_request || !has_response {
+        ui.row()
+            .w_fill()
+            .min_w(0.0)
+            .flex_wrap()
+            .gap(12.0)
+            .children(|ui| {
+                if !has_request {
+                    ui.text(t(lang, TextKey::UpstreamRequestNotCaptured).to_owned())
+                        .text_size(11.0)
+                        .text_color(muted);
+                }
+                if !has_response {
+                    ui.text(t(lang, TextKey::UpstreamResponseNotCaptured).to_owned())
+                        .text_size(11.0)
+                        .text_color(muted);
+                }
+            });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn attempt_request_card(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    attempt: &CallLogRetryAttempt,
+    request_text: &str,
+    request_headers_text: &str,
+    has_request: bool,
+    has_request_headers: bool,
+    card_state: &mut AttemptCardUiState,
+    copied: &mut Option<CopiedFeedback>,
+    clipboard: &mut ClipboardFn,
+    outcome: &mut CallLogDetailOutcome,
+) {
+    // 捕获卡：上游请求。
+    if has_request {
+        card_state.request_body_tree.sync(request_text);
+        if has_request_headers {
+            card_state.request_headers_tree.sync(request_headers_text);
+        }
+        captured_card_header(
+            ui,
+            lang,
+            request_text,
+            copied,
+            clipboard,
+            "attempt-{index}-request",
+            "attempt-request",
+            attempt.attempt,
+            "json",
+            outcome,
+            &mut card_state.show_request,
+            TextKey::UpstreamRequest,
+            Some(t(lang, TextKey::SanitizedAuthHeadersRemoved).to_owned()),
+        );
+        if card_state.show_request {
+            captured_body(
+                ui,
+                lang,
+                has_request_headers,
+                |ui, label| {
+                    captured_section(ui, lang, label, &mut card_state.request_headers_tree);
+                },
+                |ui, label| {
+                    captured_section(ui, lang, label, &mut card_state.request_body_tree);
+                },
+                t(lang, TextKey::RequestHeaders),
+                t(lang, TextKey::RequestBody),
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn attempt_response_card(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    attempt: &CallLogRetryAttempt,
+    response_text: &str,
+    headers_text: &str,
+    has_response: bool,
+    has_headers: bool,
+    card_state: &mut AttemptCardUiState,
+    copied: &mut Option<CopiedFeedback>,
+    clipboard: &mut ClipboardFn,
+    outcome: &mut CallLogDetailOutcome,
+) {
+    // 捕获卡：上游响应。
+    if has_response {
+        card_state.response_body_tree.sync(response_text);
+        if has_headers {
+            card_state.response_headers_tree.sync(headers_text);
+        }
+        let response_note = attempt.upstream_response_size.flatten().map(|size| {
+            let mut note = format_bytes(size);
+            if attempt.upstream_response_truncated == Some(true) {
+                note.push_str(" · ");
+                note.push_str(t(lang, TextKey::Truncated));
+            }
+            note
+        });
+        captured_card_header(
+            ui,
+            lang,
+            response_text,
+            copied,
+            clipboard,
+            "attempt-{index}-response",
+            "attempt-response",
+            attempt.attempt,
+            "txt",
+            outcome,
+            &mut card_state.show_response,
+            TextKey::UpstreamResponse,
+            response_note,
+        );
+        if card_state.show_response {
+            captured_body(
+                ui,
+                lang,
+                has_headers,
+                |ui, label| {
+                    captured_section(ui, lang, label, &mut card_state.response_headers_tree);
+                },
+                |ui, label| {
+                    captured_section(ui, lang, label, &mut card_state.response_body_tree);
+                },
+                t(lang, TextKey::ResponseHeaders),
+                t(lang, TextKey::ResponseBody),
+            );
+        }
+    }
+}
+
+fn attempt_diagnostics(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    diagnostics: &[CallLogConversionDiagnostic],
+    card_state: &mut AttemptCardUiState,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    // 转换诊断（折叠）。
+    if !diagnostics.is_empty() {
+        ui.container(
+            Style::column()
+                .w_fill()
+                .min_w(0.0)
+                .rounded(theme.radius)
+                .border(1.0, theme.border),
+        )
+        .children(|ui| {
+            ui.container(
+                Style::row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(6.0)
+                    .px(10.0)
+                    .py(6.0),
+            )
+            .children(|ui| {
+                if ui
+                    .button(t(lang, TextKey::ConversionDiagnostics).to_owned())
+                    .ghost()
+                    .small()
+                    .icon(icons::icon_source(
+                        if card_state.diagnostics_open {
+                            "ChevronDown"
+                        } else {
+                            "ChevronRight"
+                        },
+                        muted,
+                    ))
+                    .clicked()
+                {
+                    card_state.diagnostics_open = !card_state.diagnostics_open;
+                }
+            });
+            if card_state.diagnostics_open {
+                ui.container(Style::row().w_fill().h(1.0).bg(theme.border.alpha(0.6)));
+                ui.container(Style::column().w_fill().min_w(0.0).gap(2.0).p(10.0))
+                    .children(|ui| {
+                        for (diagnostic_index, diagnostic) in diagnostics.iter().enumerate() {
+                            ui.text(format!(
+                                "{} {} — {}",
+                                diagnostic.code, diagnostic.path, diagnostic.detail
+                            ))
+                            .text_size(11.0)
+                            .text_color(muted)
+                            .when(diagnostic_index > 0, |text| text)
+                            .w_fill();
+                        }
+                    });
+            }
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn attempt_card(
     ui: &mut Ui<'_>,
     index: usize,
@@ -248,7 +675,6 @@ fn attempt_card(
 ) {
     let lang = ctx.lang;
     let theme = ui.theme();
-    let muted = theme.muted_foreground;
     let has_request = attempt.upstream_request.is_some();
     let request_text = attempt
         .upstream_request
@@ -312,397 +738,54 @@ fn attempt_card(
             .bg(theme.muted.alpha(0.18)),
     )
     .children(|ui| {
-        // 标题行。
-        ui.container(
-            Style::row()
-                .w_fill()
-                .min_w(0.0)
-                .flex_wrap()
-                .items_center()
-                .gap(6.0)
-                .px(12.0)
-                .py(8.0),
-        )
-        .children(|ui| {
-            ui.container(
-                Style::row()
-                    .w(22.0)
-                    .h(22.0)
-                    .items_center()
-                    .justify_center()
-                    .rounded(11.0)
-                    .bg(theme.accent.alpha(0.12)),
-            )
-            .children(|ui| {
-                ui.text(format!("{}", index + 1))
-                    .text_size(11.0)
-                    .font_bold()
-                    .text_color(theme.accent);
-            });
-            ui.text(format!(
-                "{} #{}",
-                t(lang, TextKey::Attempt),
-                attempt.attempt
-            ))
-            .text_size(12.5)
-            .font_semibold();
-            if let Some(attempt_id) = attempt
-                .attempt_id
-                .clone()
-                .flatten()
-                .filter(|value| !value.is_empty())
-            {
-                ui.text(attempt_id.clone())
-                    .mono()
-                    .text_size(10.5)
-                    .text_color(muted)
-                    .tooltip(t(lang, TextKey::AttemptID).to_owned());
-            }
-            if is_original {
-                let _ = ui.badge(t(lang, TextKey::Original).to_owned());
-            } else {
-                let badge = ui.badge(t(lang, TextKey::RetryRequest).to_owned());
-                badge.primary();
-            }
-            if let Some(code) = attempt.status_code {
-                if code > 0 {
-                    let badge = ui.badge(format!("HTTP {code}"));
-                    if code < 400 {
-                        badge.success();
-                    } else {
-                        badge.danger();
-                    }
-                } else {
-                    ui.badge(t(lang, TextKey::NoResponse).to_owned()).warning();
-                }
-            }
-            if attempt.r#final {
-                ui.badge(t(lang, TextKey::FinalAttempt).to_owned())
-                    .success();
-            }
-            if let Some(strategy) = strategy.clone() {
-                let _ = ui.badge(strategy);
-            }
-            if !diagnostics.is_empty() {
-                let badge = ui.badge(format!(
-                    "{} {}",
-                    t(lang, TextKey::Diagnostics),
-                    diagnostics.len()
-                ));
-                badge.warning();
-            }
-            ui.spacer();
-            if ui
-                .button(t(lang, TextKey::ReplayAsCURL).to_owned())
-                .outline()
-                .small()
-                .icon(icons::icon_source("Terminal", muted))
-                .disabled(upstream_curl.is_empty())
-                .clicked()
-            {
-                *curl_dialog = Some(upstream_curl.clone());
-            }
-        });
-
-        // 主体。
+        attempt_header(
+            ui,
+            lang,
+            index,
+            attempt,
+            strategy,
+            diagnostics.len(),
+            is_original,
+            &upstream_curl,
+            curl_dialog,
+        );
         ui.container(Style::column().w_fill().min_w(0.0).gap(10.0).p(12.0))
             .children(|ui| {
-                // 元信息 5 格（宽 5 列 / 窄 2 列）。
-                let cols = if ui.available_width() >= 760.0 { 5 } else { 2 };
-                let provider = attempt
-                    .provider
-                    .clone()
-                    .flatten()
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "-".to_owned());
-                let model = attempt
-                    .model
-                    .clone()
-                    .flatten()
-                    .filter(|value| !value.is_empty());
-                let provider_text = match model {
-                    Some(model) => format!("{provider} · {model}"),
-                    None => provider,
-                };
-                let started_at = attempt
-                    .started_at
-                    .clone()
-                    .flatten()
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "-".to_owned());
-                let duration_text = attempt
-                    .duration_ms
-                    .flatten()
-                    .map(format_duration)
-                    .unwrap_or_else(|| "-".to_owned());
-                let wait_text = if attempt.r#final {
-                    "-".to_owned()
-                } else {
-                    format_duration(attempt.delay_ms)
-                };
-                let wait_tip =
-                    attempt
-                        .wait_source
-                        .clone()
-                        .flatten()
-                        .map(|source| match source.as_str() {
-                            "retry-after" => {
-                                t(lang, TextKey::WaitHonoredFromUpstreamRetryAfterHeader).to_owned()
-                            }
-                            "backoff" => t(lang, TextKey::ExponentialBackoff).to_owned(),
-                            other => other.to_owned(),
-                        });
-                let account = attempt
-                    .account
-                    .clone()
-                    .flatten()
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| "-".to_owned());
-                ui.grid_cols(cols as u32).w_fill().gap(8.0).children(|ui| {
-                    meta_cell(ui, t(lang, TextKey::Provider), &provider_text, true, None);
-                    meta_cell(ui, t(lang, TextKey::StartedAt), &started_at, true, None);
-                    meta_cell(
-                        ui,
-                        t(lang, TextKey::AttemptDuration),
-                        &duration_text,
-                        true,
-                        None,
-                    );
-                    meta_cell(
-                        ui,
-                        t(lang, TextKey::NextRetryWait),
-                        &wait_text,
-                        true,
-                        wait_tip,
-                    );
-                    meta_cell(ui, t(lang, TextKey::Account), &account, true, None);
-                });
-
-                // 错误信息。
-                if let Some(error) = attempt
-                    .error
-                    .clone()
-                    .flatten()
-                    .filter(|value| !value.is_empty())
-                {
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .min_w(0.0)
-                            .gap(4.0)
-                            .p(8.0)
-                            .rounded(theme.radius)
-                            .border(1.0, theme.danger.alpha(0.25))
-                            .bg(theme.danger.alpha(0.05)),
-                    )
-                    .children(|ui| {
-                        ui.row().items_center().gap(6.0).children(|ui| {
-                            icons::draw(ui, "CircleAlert", 13.0, theme.danger);
-                            ui.text(t(lang, TextKey::Error).to_owned())
-                                .text_size(11.0)
-                                .font_semibold()
-                                .text_color(theme.danger);
-                        });
-                        ui.container(
-                            Style::row()
-                                .w_fill()
-                                .min_w(0.0)
-                                .p(8.0)
-                                .rounded(theme.radius_sm)
-                                .border(1.0, theme.danger.alpha(0.25))
-                                .bg(theme.danger.alpha(0.08)),
-                        )
-                        .children(|ui| {
-                            ui.text(error)
-                                .text_size(11.0)
-                                .text_color(theme.danger)
-                                .selectable()
-                                .w_fill();
-                        });
-                    });
-                }
-
-                // 未捕获提示（显式说明，不以空白代替）。
-                if !has_request || !has_response {
-                    ui.row()
-                        .w_fill()
-                        .min_w(0.0)
-                        .flex_wrap()
-                        .gap(12.0)
-                        .children(|ui| {
-                            if !has_request {
-                                ui.text(t(lang, TextKey::UpstreamRequestNotCaptured).to_owned())
-                                    .text_size(11.0)
-                                    .text_color(muted);
-                            }
-                            if !has_response {
-                                ui.text(t(lang, TextKey::UpstreamResponseNotCaptured).to_owned())
-                                    .text_size(11.0)
-                                    .text_color(muted);
-                            }
-                        });
-                }
-
-                // 捕获卡：上游请求。
+                attempt_meta_grid(ui, lang, attempt);
+                attempt_error_box(ui, lang, attempt);
+                attempt_uncaptured_hint(ui, lang, has_request, has_response);
                 if has_request {
-                    card_state.request_body_tree.sync(&request_text);
-                    if has_request_headers {
-                        card_state.request_headers_tree.sync(&request_headers_text);
-                    }
-                    captured_card_header(
+                    attempt_request_card(
                         ui,
                         lang,
+                        attempt,
                         &request_text,
+                        &request_headers_text,
+                        has_request,
+                        has_request_headers,
+                        card_state,
                         copied,
                         clipboard,
-                        "attempt-{index}-request",
-                        "attempt-request",
-                        attempt.attempt,
-                        "json",
                         outcome,
-                        &mut card_state.show_request,
-                        TextKey::UpstreamRequest,
-                        Some(t(lang, TextKey::SanitizedAuthHeadersRemoved).to_owned()),
                     );
-                    if card_state.show_request {
-                        captured_body(
-                            ui,
-                            lang,
-                            has_request_headers,
-                            |ui, label| {
-                                captured_section(
-                                    ui,
-                                    lang,
-                                    label,
-                                    &mut card_state.request_headers_tree,
-                                );
-                            },
-                            |ui, label| {
-                                captured_section(
-                                    ui,
-                                    lang,
-                                    label,
-                                    &mut card_state.request_body_tree,
-                                );
-                            },
-                            t(lang, TextKey::RequestHeaders),
-                            t(lang, TextKey::RequestBody),
-                        );
-                    }
                 }
-
-                // 捕获卡：上游响应。
                 if has_response {
-                    card_state.response_body_tree.sync(&response_text);
-                    if has_headers {
-                        card_state.response_headers_tree.sync(&headers_text);
-                    }
-                    let response_note = attempt.upstream_response_size.flatten().map(|size| {
-                        let mut note = format_bytes(size);
-                        if attempt.upstream_response_truncated == Some(true) {
-                            note.push_str(" · ");
-                            note.push_str(t(lang, TextKey::Truncated));
-                        }
-                        note
-                    });
-                    captured_card_header(
+                    attempt_response_card(
                         ui,
                         lang,
+                        attempt,
                         &response_text,
+                        &headers_text,
+                        has_response,
+                        has_headers,
+                        card_state,
                         copied,
                         clipboard,
-                        "attempt-{index}-response",
-                        "attempt-response",
-                        attempt.attempt,
-                        "txt",
                         outcome,
-                        &mut card_state.show_response,
-                        TextKey::UpstreamResponse,
-                        response_note,
                     );
-                    if card_state.show_response {
-                        captured_body(
-                            ui,
-                            lang,
-                            has_headers,
-                            |ui, label| {
-                                captured_section(
-                                    ui,
-                                    lang,
-                                    label,
-                                    &mut card_state.response_headers_tree,
-                                );
-                            },
-                            |ui, label| {
-                                captured_section(
-                                    ui,
-                                    lang,
-                                    label,
-                                    &mut card_state.response_body_tree,
-                                );
-                            },
-                            t(lang, TextKey::ResponseHeaders),
-                            t(lang, TextKey::ResponseBody),
-                        );
-                    }
                 }
-
-                // 转换诊断（折叠）。
                 if !diagnostics.is_empty() {
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .min_w(0.0)
-                            .rounded(theme.radius)
-                            .border(1.0, theme.border),
-                    )
-                    .children(|ui| {
-                        ui.container(
-                            Style::row()
-                                .w_fill()
-                                .min_w(0.0)
-                                .items_center()
-                                .gap(6.0)
-                                .px(10.0)
-                                .py(6.0),
-                        )
-                        .children(|ui| {
-                            if ui
-                                .button(t(lang, TextKey::ConversionDiagnostics).to_owned())
-                                .ghost()
-                                .small()
-                                .icon(icons::icon_source(
-                                    if card_state.diagnostics_open {
-                                        "ChevronDown"
-                                    } else {
-                                        "ChevronRight"
-                                    },
-                                    muted,
-                                ))
-                                .clicked()
-                            {
-                                card_state.diagnostics_open = !card_state.diagnostics_open;
-                            }
-                        });
-                        if card_state.diagnostics_open {
-                            ui.container(Style::row().w_fill().h(1.0).bg(theme.border.alpha(0.6)));
-                            ui.container(Style::column().w_fill().min_w(0.0).gap(2.0).p(10.0))
-                                .children(|ui| {
-                                    for (diagnostic_index, diagnostic) in
-                                        diagnostics.iter().enumerate()
-                                    {
-                                        ui.text(format!(
-                                            "{} {} — {}",
-                                            diagnostic.code, diagnostic.path, diagnostic.detail
-                                        ))
-                                        .text_size(11.0)
-                                        .text_color(muted)
-                                        .when(diagnostic_index > 0, |text| text)
-                                        .w_fill();
-                                    }
-                                });
-                        }
-                    });
+                    attempt_diagnostics(ui, lang, diagnostics, card_state);
                 }
             });
     });

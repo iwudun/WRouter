@@ -48,155 +48,139 @@ pub struct CalendarData {
 }
 
 /// 产物：被点击的日期键（`Some` 时由调用方打开当日明细弹窗）。
-pub fn view(ui: &mut Ui<'_>, data: &CalendarData, empty_label: &str) -> Option<String> {
+fn calendar_month_row(ui: &mut Ui<'_>, data: &CalendarData, cell: f32) {
     let theme = ui.theme();
-    if data.total_tokens <= 0 || data.week_count == 0 {
-        ui.container(
-            Style::row()
-                .w_fill()
-                .min_h(160.0)
-                .items_center()
-                .justify_center(),
-        )
-        .children(|ui| {
-            ui.text(empty_label.to_owned())
-                .text_size(12.0)
-                .text_color(theme.muted_foreground);
-        });
-        return None;
-    }
-    let avail = ui.available_width();
-    let weeks = data.week_count as f32;
-    let cell = ((avail - LABEL_WIDTH - CELL_GAP * (weeks - 1.0)) / weeks)
-        .floor()
-        .clamp(4.0, 24.0);
-
-    let mut clicked: Option<String> = None;
-    let mut hovered: Option<(usize, Rect)> = None;
-
-    ui.column().w_fill().min_w(0.0).gap(10.0).children(|ui| {
-        // 月份标签行：标签列 + 每个月按其跨周宽度占位。
-        ui.row().w_fill().min_w(0.0).gap(0.0).children(|ui| {
-            ui.container(Style::row().w(LABEL_WIDTH + CELL_GAP).h(16.0));
-            let mut last_end: i32 = -1;
-            for (index, month) in data.months.iter().enumerate() {
-                let start = month.week_index as i32;
-                let gap_weeks = (start - last_end - 1).max(0) as f32;
-                if gap_weeks > 0.0 {
-                    ui.container(Style::row().w(gap_weeks * (cell + CELL_GAP)).h(16.0));
-                }
-                let end = month.last_week_index.max(month.week_index);
-                let span = (end as i32 - start + 1).max(1) as f32;
-                last_end = end as i32;
-                let is_last = index + 1 == data.months.len();
-                let mut style = Style::row()
-                    .w(span * (cell + CELL_GAP) - CELL_GAP)
-                    .h(16.0)
-                    .items_center();
-                if is_last {
-                    style = style.justify_end();
-                }
-                ui.container(style).children(|ui| {
-                    ui.text(month.label.clone())
-                        .text_size(11.0)
-                        .text_color(theme.muted_foreground)
-                        .truncate();
-                });
+    // 月份标签行：标签列 + 每个月按其跨周宽度占位。
+    ui.row().w_fill().min_w(0.0).gap(0.0).children(|ui| {
+        ui.container(Style::row().w(LABEL_WIDTH + CELL_GAP).h(16.0));
+        let mut last_end: i32 = -1;
+        for (index, month) in data.months.iter().enumerate() {
+            let start = month.week_index as i32;
+            let gap_weeks = (start - last_end - 1).max(0) as f32;
+            if gap_weeks > 0.0 {
+                ui.container(Style::row().w(gap_weeks * (cell + CELL_GAP)).h(16.0));
             }
-        });
+            let end = month.last_week_index.max(month.week_index);
+            let span = (end as i32 - start + 1).max(1) as f32;
+            last_end = end as i32;
+            let is_last = index + 1 == data.months.len();
+            let mut style = Style::row()
+                .w(span * (cell + CELL_GAP) - CELL_GAP)
+                .h(16.0)
+                .items_center();
+            if is_last {
+                style = style.justify_end();
+            }
+            ui.container(style).children(|ui| {
+                ui.text(month.label.clone())
+                    .text_size(11.0)
+                    .text_color(theme.muted_foreground)
+                    .truncate();
+            });
+        }
+    });
+}
 
-        // 日期网格：左侧星期标签列 + 每週一列。
-        ui.row()
-            .w_fill()
-            .min_w(0.0)
-            .gap(CELL_GAP)
-            .items_start()
-            .children(|ui| {
-                ui.column()
-                    .w(LABEL_WIDTH - CELL_GAP)
-                    .gap(CELL_GAP)
-                    .children(|ui| {
-                        for day in 0..7 {
-                            ui.container(
-                                Style::row()
-                                    .w(LABEL_WIDTH - CELL_GAP)
-                                    .h(cell)
-                                    .items_center(),
-                            )
-                            .children(|ui| {
-                                let label = data.day_labels.get(day).cloned().unwrap_or_default();
-                                ui.text(label)
-                                    .text_size(11.0)
-                                    .text_color(theme.muted_foreground);
-                            });
-                        }
-                    });
-                for week in 0..data.week_count {
-                    ui.column().gap(CELL_GAP).children(|ui| {
-                        for day in 0..7u32 {
-                            let index = data
-                                .cells
-                                .iter()
-                                .position(|cell| cell.week_index == week && cell.day_index == day);
-                            match index {
-                                Some(cell_index) => {
-                                    let cell_data = &data.cells[cell_index];
-                                    let color = activity_color(
-                                        cell_data.intensity,
-                                        cell_data.in_observed_range,
-                                    );
-                                    if cell_data.has_point {
-                                        let response = ui
-                                            .canvas(cell, cell)
-                                            .rounded(4.0)
-                                            .aria_role(Role::Button)
-                                            .aria_label(cell_data.aria_label.clone())
-                                            .track_pointer()
-                                            .paint(move |p| {
-                                                p.rounded(
-                                                    Rect::new(0.0, 0.0, cell, cell),
-                                                    4.0,
-                                                    color,
-                                                );
-                                            });
-                                        if response.hovered() {
-                                            hovered = Some((cell_index, response.rect()));
-                                        }
-                                        if response.clicked() {
-                                            clicked = Some(cell_data.date_key.clone());
-                                        }
-                                    } else {
-                                        ui.canvas(cell, cell).paint(move |p| {
+fn calendar_grid(
+    ui: &mut Ui<'_>,
+    data: &CalendarData,
+    cell: f32,
+    clicked: &mut Option<String>,
+    hovered: &mut Option<(usize, Rect)>,
+) {
+    let theme = ui.theme();
+    // 日期网格：左侧星期标签列 + 每週一列。
+    ui.row()
+        .w_fill()
+        .min_w(0.0)
+        .gap(CELL_GAP)
+        .items_start()
+        .children(|ui| {
+            ui.column()
+                .w(LABEL_WIDTH - CELL_GAP)
+                .gap(CELL_GAP)
+                .children(|ui| {
+                    for day in 0..7 {
+                        ui.container(
+                            Style::row()
+                                .w(LABEL_WIDTH - CELL_GAP)
+                                .h(cell)
+                                .items_center(),
+                        )
+                        .children(|ui| {
+                            let label = data.day_labels.get(day).cloned().unwrap_or_default();
+                            ui.text(label)
+                                .text_size(11.0)
+                                .text_color(theme.muted_foreground);
+                        });
+                    }
+                });
+            for week in 0..data.week_count {
+                ui.column().gap(CELL_GAP).children(|ui| {
+                    for day in 0..7u32 {
+                        let index = data
+                            .cells
+                            .iter()
+                            .position(|cell| cell.week_index == week && cell.day_index == day);
+                        match index {
+                            Some(cell_index) => {
+                                let cell_data = &data.cells[cell_index];
+                                let color = activity_color(
+                                    cell_data.intensity,
+                                    cell_data.in_observed_range,
+                                );
+                                if cell_data.has_point {
+                                    let response = ui
+                                        .canvas(cell, cell)
+                                        .rounded(4.0)
+                                        .aria_role(Role::Button)
+                                        .aria_label(cell_data.aria_label.clone())
+                                        .track_pointer()
+                                        .paint(move |p| {
                                             p.rounded(Rect::new(0.0, 0.0, cell, cell), 4.0, color);
                                         });
+                                    if response.hovered() {
+                                        *hovered = Some((cell_index, response.rect()));
                                     }
-                                }
-                                None => {
-                                    ui.container(Style::row().w(cell).h(cell));
+                                    if response.clicked() {
+                                        *clicked = Some(cell_data.date_key.clone());
+                                    }
+                                } else {
+                                    ui.canvas(cell, cell).paint(move |p| {
+                                        p.rounded(Rect::new(0.0, 0.0, cell, cell), 4.0, color);
+                                    });
                                 }
                             }
+                            None => {
+                                ui.container(Style::row().w(cell).h(cell));
+                            }
                         }
-                    });
-                }
-            });
-
-        // 图例：Less [5 swatches] More。
-        ui.row().items_center().gap(6.0).children(|ui| {
-            ui.text(data.less_label.clone())
-                .text_size(11.0)
-                .text_color(theme.muted_foreground);
-            for intensity in 0..=4u8 {
-                let color = activity_color(intensity, true);
-                ui.canvas(12.0, 12.0).paint(move |p| {
-                    p.rounded(Rect::new(0.0, 0.0, 12.0, 12.0), 3.0, color);
+                    }
                 });
             }
-            ui.text(data.more_label.clone())
-                .text_size(11.0)
-                .text_color(theme.muted_foreground);
         });
-    });
+}
 
+fn calendar_legend(ui: &mut Ui<'_>, data: &CalendarData) {
+    let theme = ui.theme();
+    // 图例：Less [5 swatches] More。
+    ui.row().items_center().gap(6.0).children(|ui| {
+        ui.text(data.less_label.clone())
+            .text_size(11.0)
+            .text_color(theme.muted_foreground);
+        for intensity in 0..=4u8 {
+            let color = activity_color(intensity, true);
+            ui.canvas(12.0, 12.0).paint(move |p| {
+                p.rounded(Rect::new(0.0, 0.0, 12.0, 12.0), 3.0, color);
+            });
+        }
+        ui.text(data.more_label.clone())
+            .text_size(11.0)
+            .text_color(theme.muted_foreground);
+    });
+}
+
+fn calendar_tooltip(ui: &mut Ui<'_>, data: &CalendarData, hovered: Option<(usize, Rect)>) {
     // 单浮层 tooltip：贴近悬停格子；首行（周一 / 周二）放下方，其余翻到上方。
     if let Some((index, rect)) = hovered
         && let Some(cell_data) = data.cells.get(index)
@@ -250,6 +234,41 @@ pub fn view(ui: &mut Ui<'_>, data: &CalendarData, empty_label: &str) -> Option<S
             });
         });
     }
+}
+
+pub fn view(ui: &mut Ui<'_>, data: &CalendarData, empty_label: &str) -> Option<String> {
+    let theme = ui.theme();
+    if data.total_tokens <= 0 || data.week_count == 0 {
+        ui.container(
+            Style::row()
+                .w_fill()
+                .min_h(160.0)
+                .items_center()
+                .justify_center(),
+        )
+        .children(|ui| {
+            ui.text(empty_label.to_owned())
+                .text_size(12.0)
+                .text_color(theme.muted_foreground);
+        });
+        return None;
+    }
+    let avail = ui.available_width();
+    let weeks = data.week_count as f32;
+    let cell = ((avail - LABEL_WIDTH - CELL_GAP * (weeks - 1.0)) / weeks)
+        .floor()
+        .clamp(4.0, 24.0);
+
+    let mut clicked: Option<String> = None;
+    let mut hovered: Option<(usize, Rect)> = None;
+
+    ui.column().w_fill().min_w(0.0).gap(10.0).children(|ui| {
+        calendar_month_row(ui, data, cell);
+        calendar_grid(ui, data, cell, &mut clicked, &mut hovered);
+        calendar_legend(ui, data);
+    });
+
+    calendar_tooltip(ui, data, hovered);
     clicked
 }
 

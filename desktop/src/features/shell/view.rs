@@ -219,6 +219,296 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
 }
 
 #[allow(clippy::too_many_arguments)]
+fn main_banners(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    lang: Lang,
+    pad: f32,
+    actions: &mut ShellActions,
+) {
+    if let Some(gateway) = app.gateway.data()
+        && gateway.state == "error"
+    {
+        let detail = translate_gateway_error(lang, gateway.last_error.as_deref());
+        ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
+            banners::gateway_error_banner(ui, lang, &detail, &mut actions.open_settings_gateway);
+        });
+    }
+    if let ConfigPhase::Failed(message) = app.config.phase() {
+        ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
+            banners::config_load_failed_banner(ui, lang, message, &mut actions.retry_config);
+        });
+    }
+    if let Some(error) = app.config.error() {
+        ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
+            banners::save_error_banner(ui, error, &mut actions.dismiss_config_error);
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_quickstart(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    endpoint: &str,
+    network_endpoints: &[GatewayNetworkEndpoint],
+    running: bool,
+    compact: bool,
+    lang: Lang,
+) {
+    let input = QuickstartInput {
+        lang,
+        compact,
+        number_locale: app.number_locale(),
+        config: app.config.draft(),
+        config_phase: app.config.phase(),
+        endpoint,
+        network_endpoints,
+        running,
+    };
+    let outcome = {
+        let UiState {
+            quickstart,
+            clipboard,
+            ..
+        } = &mut *ui_state;
+        layout::scroll_page(ui, compact, |ui| {
+            quickstart::view(ui, quickstart, &input, clipboard)
+        })
+    };
+    if let Some(next) = outcome.navigate {
+        ui_state.navigate(next);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_settings(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    page: crate::features::shell::SettingsPage,
+    compact: bool,
+    lang: Lang,
+    actions: &mut ShellActions,
+) {
+    let outcome = {
+        let AppState {
+            config,
+            runtime_control,
+            app_info,
+            export,
+            log_dir,
+            data_dir_hint,
+            gateway_control,
+            prefs,
+            prefs_error,
+            system_lang,
+            ..
+        } = &mut *app;
+        let ctx = SettingsContext {
+            lang,
+            system_lang: *system_lang,
+            compact,
+            runtime_control,
+            app_info,
+            export,
+            log_dir,
+            data_dir_hint,
+            gateway_control,
+            prefs,
+            prefs_error: prefs_error.as_deref(),
+        };
+        let UiState {
+            settings,
+            clipboard,
+            ..
+        } = &mut *ui_state;
+        layout::scroll_page(ui, compact, |ui| {
+            settings::view(ui, page, settings, clipboard, config, &ctx)
+        })
+    };
+    actions.settings.extend(outcome.actions);
+}
+
+fn route_api_keys(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    compact: bool,
+    lang: Lang,
+    actions: &mut ShellActions,
+) {
+    let ctx = ApiKeysContext {
+        lang,
+        compact,
+        number_locale: app.number_locale(),
+    };
+    let outcome = {
+        let AppState { config, .. } = &mut *app;
+        let UiState {
+            api_keys,
+            clipboard,
+            ..
+        } = &mut *ui_state;
+        layout::scroll_page(ui, compact, |ui| {
+            api_keys::view(ui, api_keys, clipboard, config, &ctx)
+        })
+    };
+    actions.api_keys.extend(outcome.actions);
+}
+
+fn route_providers(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    compact: bool,
+    lang: Lang,
+    actions: &mut ShellActions,
+) {
+    let number_locale = app.number_locale();
+    let outcome = {
+        let AppState { config, .. } = &mut *app;
+        let UiState {
+            providers,
+            model_groups,
+            model_management_tab,
+            clipboard,
+            ..
+        } = &mut *ui_state;
+        layout::scroll_page(ui, compact, |ui| {
+            crate::features::shell::model_management::view(
+                ui,
+                model_management_tab,
+                providers,
+                model_groups,
+                clipboard,
+                config,
+                lang,
+                compact,
+                number_locale,
+            )
+        })
+    };
+    actions.providers.extend(outcome);
+}
+
+fn route_call_logs(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    compact: bool,
+    lang: Lang,
+    actions: &mut ShellActions,
+) {
+    let number_locale = app.number_locale();
+    let outcome = {
+        let AppState { config, .. } = &mut *app;
+        let UiState {
+            call_logs,
+            clipboard,
+            ..
+        } = &mut *ui_state;
+        let (currency, usd_cny_rate) = cost_display(config.draft());
+        let ctx = crate::features::call_logs::CallLogsContext {
+            lang,
+            compact,
+            number_locale,
+            currency,
+            usd_cny_rate,
+        };
+        layout::page_frame(ui, compact, |ui| {
+            crate::features::call_logs::view(ui, call_logs, clipboard, &ctx)
+        })
+    };
+    actions.call_logs.extend(outcome.actions);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_call_log_detail(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    request_id: &str,
+    endpoint: &str,
+    compact: bool,
+    lang: Lang,
+    actions: &mut ShellActions,
+) {
+    let number_locale = app.number_locale();
+    let outcome = {
+        let AppState { config, .. } = &mut *app;
+        let UiState {
+            call_logs,
+            call_log_detail,
+            clipboard,
+            ..
+        } = &mut *ui_state;
+        let (currency, usd_cny_rate) = cost_display(config.draft());
+        let ctx = crate::features::call_log_detail::CallLogDetailContext {
+            lang,
+            compact,
+            number_locale,
+            currency,
+            usd_cny_rate,
+            gateway_endpoint: endpoint,
+        };
+        let item = call_logs
+            .page
+            .items
+            .iter()
+            .find(|item| item.request_id.as_str() == request_id);
+        layout::page_frame(ui, compact, |ui| {
+            crate::features::call_log_detail::view(
+                ui,
+                call_log_detail,
+                request_id,
+                item,
+                clipboard,
+                &ctx,
+            )
+        })
+    };
+    actions.call_log_detail.extend(outcome.actions);
+}
+
+fn route_usage_stats(
+    ui: &mut Ui<'_>,
+    app: &mut AppState,
+    ui_state: &mut UiState,
+    compact: bool,
+    lang: Lang,
+    actions: &mut ShellActions,
+) {
+    let number_locale = app.number_locale();
+    let outcome = {
+        let AppState {
+            config, gateway, ..
+        } = &mut *app;
+        let UiState { usage_stats, .. } = &mut *ui_state;
+        let draft = config.draft();
+        let (currency, usd_cny_rate) = cost_display(draft);
+        let api_keys: &[wr_viewmodel::dto::config::ApiKeyConfig] = draft
+            .map(|config| config.api_keys.as_slice())
+            .unwrap_or(&[]);
+        let gateway_state = gateway.data().map(|status| status.state.as_str());
+        let ctx = crate::features::usage_stats::UsageStatsContext {
+            lang,
+            compact,
+            number_locale,
+            currency,
+            usd_cny_rate,
+            api_keys,
+            gateway_state,
+        };
+        layout::page_frame(ui, compact, |ui| {
+            crate::features::usage_stats::view(ui, usage_stats, &ctx)
+        })
+    };
+    actions.usage_stats.extend(outcome.actions);
+}
+
+#[allow(clippy::too_many_arguments)]
 fn main_content(
     ui: &mut Ui<'_>,
     app: &mut AppState,
@@ -232,231 +522,29 @@ fn main_content(
     let lang = app.lang;
     let pad = layout::page_padding(compact);
     ui.column().fill().min_w(0.0).children(|ui| {
-        if let Some(gateway) = app.gateway.data()
-            && gateway.state == "error"
-        {
-            let detail = translate_gateway_error(lang, gateway.last_error.as_deref());
-            ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
-                banners::gateway_error_banner(
-                    ui,
-                    lang,
-                    &detail,
-                    &mut actions.open_settings_gateway,
-                );
-            });
-        }
-        if let ConfigPhase::Failed(message) = app.config.phase() {
-            ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
-                banners::config_load_failed_banner(ui, lang, message, &mut actions.retry_config);
-            });
-        }
-        if let Some(error) = app.config.error() {
-            ui.column().w_fill().px(pad).pt(12.0).children(|ui| {
-                banners::save_error_banner(ui, error, &mut actions.dismiss_config_error);
-            });
-        }
-
+        main_banners(ui, app, lang, pad, actions);
         let route = ui_state.route.clone();
         match &route {
-            Route::Quickstart => {
-                let input = QuickstartInput {
-                    lang,
-                    compact,
-                    number_locale: app.number_locale(),
-                    config: app.config.draft(),
-                    config_phase: app.config.phase(),
-                    endpoint,
-                    network_endpoints,
-                    running,
-                };
-                let outcome = {
-                    let UiState {
-                        quickstart,
-                        clipboard,
-                        ..
-                    } = &mut *ui_state;
-                    layout::scroll_page(ui, compact, |ui| {
-                        quickstart::view(ui, quickstart, &input, clipboard)
-                    })
-                };
-                if let Some(next) = outcome.navigate {
-                    ui_state.navigate(next);
-                }
-            }
+            Route::Quickstart => route_quickstart(
+                ui,
+                app,
+                ui_state,
+                endpoint,
+                network_endpoints,
+                running,
+                compact,
+                lang,
+            ),
             Route::Settings(page) => {
-                let page = *page;
-                let outcome = {
-                    let AppState {
-                        config,
-                        runtime_control,
-                        app_info,
-                        export,
-                        log_dir,
-                        data_dir_hint,
-                        gateway_control,
-                        prefs,
-                        prefs_error,
-                        system_lang,
-                        ..
-                    } = &mut *app;
-                    let ctx = SettingsContext {
-                        lang,
-                        system_lang: *system_lang,
-                        compact,
-                        runtime_control,
-                        app_info,
-                        export,
-                        log_dir,
-                        data_dir_hint,
-                        gateway_control,
-                        prefs,
-                        prefs_error: prefs_error.as_deref(),
-                    };
-                    let UiState {
-                        settings,
-                        clipboard,
-                        ..
-                    } = &mut *ui_state;
-                    layout::scroll_page(ui, compact, |ui| {
-                        settings::view(ui, page, settings, clipboard, config, &ctx)
-                    })
-                };
-                actions.settings.extend(outcome.actions);
+                route_settings(ui, app, ui_state, *page, compact, lang, actions);
             }
-            Route::ApiKeys => {
-                let ctx = ApiKeysContext {
-                    lang,
-                    compact,
-                    number_locale: app.number_locale(),
-                };
-                let outcome = {
-                    let AppState { config, .. } = &mut *app;
-                    let UiState {
-                        api_keys,
-                        clipboard,
-                        ..
-                    } = &mut *ui_state;
-                    layout::scroll_page(ui, compact, |ui| {
-                        api_keys::view(ui, api_keys, clipboard, config, &ctx)
-                    })
-                };
-                actions.api_keys.extend(outcome.actions);
-            }
-            Route::Providers => {
-                let number_locale = app.number_locale();
-                let outcome = {
-                    let AppState { config, .. } = &mut *app;
-                    let UiState {
-                        providers,
-                        model_groups,
-                        model_management_tab,
-                        clipboard,
-                        ..
-                    } = &mut *ui_state;
-                    layout::scroll_page(ui, compact, |ui| {
-                        crate::features::shell::model_management::view(
-                            ui,
-                            model_management_tab,
-                            providers,
-                            model_groups,
-                            clipboard,
-                            config,
-                            lang,
-                            compact,
-                            number_locale,
-                        )
-                    })
-                };
-                actions.providers.extend(outcome);
-            }
-            Route::CallLogs => {
-                let number_locale = app.number_locale();
-                let outcome = {
-                    let AppState { config, .. } = &mut *app;
-                    let UiState {
-                        call_logs,
-                        clipboard,
-                        ..
-                    } = &mut *ui_state;
-                    let (currency, usd_cny_rate) = cost_display(config.draft());
-                    let ctx = crate::features::call_logs::CallLogsContext {
-                        lang,
-                        compact,
-                        number_locale,
-                        currency,
-                        usd_cny_rate,
-                    };
-                    layout::page_frame(ui, compact, |ui| {
-                        crate::features::call_logs::view(ui, call_logs, clipboard, &ctx)
-                    })
-                };
-                actions.call_logs.extend(outcome.actions);
-            }
-            Route::CallLogDetail { request_id } => {
-                let number_locale = app.number_locale();
-                let outcome = {
-                    let AppState { config, .. } = &mut *app;
-                    let UiState {
-                        call_logs,
-                        call_log_detail,
-                        clipboard,
-                        ..
-                    } = &mut *ui_state;
-                    let (currency, usd_cny_rate) = cost_display(config.draft());
-                    let ctx = crate::features::call_log_detail::CallLogDetailContext {
-                        lang,
-                        compact,
-                        number_locale,
-                        currency,
-                        usd_cny_rate,
-                        gateway_endpoint: endpoint,
-                    };
-                    let item = call_logs
-                        .page
-                        .items
-                        .iter()
-                        .find(|item| &item.request_id == request_id);
-                    layout::page_frame(ui, compact, |ui| {
-                        crate::features::call_log_detail::view(
-                            ui,
-                            call_log_detail,
-                            request_id,
-                            item,
-                            clipboard,
-                            &ctx,
-                        )
-                    })
-                };
-                actions.call_log_detail.extend(outcome.actions);
-            }
-            Route::UsageStats => {
-                let number_locale = app.number_locale();
-                let outcome = {
-                    let AppState {
-                        config, gateway, ..
-                    } = &mut *app;
-                    let UiState { usage_stats, .. } = &mut *ui_state;
-                    let draft = config.draft();
-                    let (currency, usd_cny_rate) = cost_display(draft);
-                    let api_keys: &[wr_viewmodel::dto::config::ApiKeyConfig] = draft
-                        .map(|config| config.api_keys.as_slice())
-                        .unwrap_or(&[]);
-                    let gateway_state = gateway.data().map(|status| status.state.as_str());
-                    let ctx = crate::features::usage_stats::UsageStatsContext {
-                        lang,
-                        compact,
-                        number_locale,
-                        currency,
-                        usd_cny_rate,
-                        api_keys,
-                        gateway_state,
-                    };
-                    layout::page_frame(ui, compact, |ui| {
-                        crate::features::usage_stats::view(ui, usage_stats, &ctx)
-                    })
-                };
-                actions.usage_stats.extend(outcome.actions);
-            }
+            Route::ApiKeys => route_api_keys(ui, app, ui_state, compact, lang, actions),
+            Route::Providers => route_providers(ui, app, ui_state, compact, lang, actions),
+            Route::CallLogs => route_call_logs(ui, app, ui_state, compact, lang, actions),
+            Route::CallLogDetail { request_id } => route_call_log_detail(
+                ui, app, ui_state, request_id, endpoint, compact, lang, actions,
+            ),
+            Route::UsageStats => route_usage_stats(ui, app, ui_state, compact, lang, actions),
         }
 
         // 后端异常退出提示弹窗（单模态，声明在最后占槽，D17）。

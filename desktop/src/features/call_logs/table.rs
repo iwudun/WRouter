@@ -15,7 +15,7 @@ use crate::features::call_logs::state::status_keys::status_label_key;
 use crate::features::call_logs::{CallLogsContext, CallLogsUiState};
 use crate::ui::ClipboardFn;
 use crate::ui::feedback;
-use crate::ui::i18n::{TextKey, t};
+use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 use crate::widgets::wide_table::{self, CellAlign, Column};
 
@@ -86,6 +86,211 @@ pub fn header(ui: &mut Ui<'_>, lang: crate::ui::i18n::Lang, columns: &[Column]) 
             }
         });
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn log_cell_model(
+    ui: &mut Ui<'_>,
+    ctx: &CallLogsContext,
+    columns: &[Column],
+    item: &CallLogEntry,
+    clipboard: &mut ClipboardFn,
+    state: &mut CallLogsUiState,
+) {
+    let lang = ctx.lang;
+    wide_table::cell(ui, columns[3], |ui| {
+        let badge_max = columns[3].width - 16.0;
+        ui.column()
+            .w_fill()
+            .min_w(0.0)
+            .max_w(badge_max)
+            .items_center()
+            .gap(4.0)
+            .children(|ui| {
+                ui.row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .justify_center()
+                    .gap(2.0)
+                    .children(|ui| {
+                        ui.text(item.model_label.clone())
+                            .text_size(12.5)
+                            .truncate()
+                            .w_fill()
+                            .tooltip(item.model_label.clone());
+                        let key = format!("model:{}", item.id);
+                        if feedback::copy_button(
+                            ui,
+                            lang,
+                            feedback::is_copied(&state.copied, &key),
+                            false,
+                            t(lang, TextKey::CopyModelName).to_owned(),
+                            t(lang, TextKey::CopyModelName).to_owned(),
+                        ) {
+                            feedback::copy_value(
+                                ui,
+                                &mut state.copied,
+                                clipboard,
+                                lang,
+                                &key,
+                                &item.model_label,
+                            );
+                        }
+                    });
+                ui.row()
+                    .items_center()
+                    .justify_center()
+                    .gap(6.0)
+                    .children(|ui| {
+                        let stream_label = if item.is_stream {
+                            t(lang, TextKey::Streaming)
+                        } else {
+                            t(lang, TextKey::NonStreaming)
+                        };
+                        let mut badge = ui.badge(stream_label);
+                        if item.is_stream {
+                            badge = badge.primary();
+                        }
+                        badge.tooltip(stream_label.to_owned());
+                        if let Some(effort) = item
+                            .reasoning_effort
+                            .as_deref()
+                            .filter(|value| !value.is_empty())
+                        {
+                            let effort_text = reasoning_effort_label(lang, effort);
+                            ui.badge(effort_text).primary().tooltip(format!(
+                                "{}: {effort}",
+                                t(lang, TextKey::ReasoningEffort)
+                            ));
+                        }
+                    });
+            });
+    });
+}
+
+fn log_cell_usage(ui: &mut Ui<'_>, ctx: &CallLogsContext, columns: &[Column], item: &CallLogEntry) {
+    let lang = ctx.lang;
+    let locale = ctx.number_locale;
+    wide_table::cell(ui, columns[6], |ui| {
+        let cache_read = if item.cache_read_tokens > 0 {
+            format_compact_number(item.cache_read_tokens as f64, locale)
+        } else {
+            "-".to_owned()
+        };
+        let cache_write = if item.cache_write_tokens > 0 {
+            format_compact_number(item.cache_write_tokens as f64, locale)
+        } else {
+            "-".to_owned()
+        };
+        let first_line = format!(
+            "{} {} · {} {}",
+            t(lang, TextKey::Input),
+            format_compact_number(item.input_tokens as f64, locale),
+            t(lang, TextKey::CacheReadShort),
+            cache_read,
+        );
+        let mut second_line = format!(
+            "{} {}",
+            t(lang, TextKey::Output),
+            format_compact_number(item.output_tokens as f64, locale),
+        );
+        if item.reasoning_tokens > 0 {
+            second_line.push_str(&format!(
+                " · {} {}",
+                t(lang, TextKey::ReasoningThinking),
+                format_compact_number(item.reasoning_tokens as f64, locale)
+            ));
+        }
+        if item.cache_write_tokens > 0 {
+            second_line.push_str(&format!(
+                " · {} {}",
+                t(lang, TextKey::CacheWriteShort),
+                cache_write
+            ));
+        }
+        let first_title = format!(
+            "{}: {} · {}: {}",
+            t(lang, TextKey::Input),
+            format_compact_number(item.input_tokens as f64, locale),
+            t(lang, TextKey::CacheReadShort),
+            format_compact_number(item.cache_read_tokens as f64, locale)
+        );
+        let second_title = format!(
+            "{}: {}{} · {}: {}",
+            t(lang, TextKey::Output),
+            format_compact_number(item.output_tokens as f64, locale),
+            if item.reasoning_tokens > 0 {
+                format!(
+                    " · {}: {}",
+                    t(lang, TextKey::Thinking),
+                    format_compact_number(item.reasoning_tokens as f64, locale)
+                )
+            } else {
+                String::new()
+            },
+            t(lang, TextKey::CacheWriteShort),
+            format_compact_number(item.cache_write_tokens as f64, locale)
+        );
+        ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
+            ui.text(first_line)
+                .mono()
+                .text_size(11.5)
+                .font_medium()
+                .truncate()
+                .w_fill()
+                .tooltip(first_title);
+            ui.text(second_line)
+                .mono()
+                .text_size(11.5)
+                .font_medium()
+                .truncate()
+                .w_fill()
+                .tooltip(second_title);
+        });
+    });
+}
+
+fn log_cell_cost(ui: &mut Ui<'_>, ctx: &CallLogsContext, columns: &[Column], item: &CallLogEntry) {
+    let lang = ctx.lang;
+    wide_table::cell(ui, columns[8], |ui| {
+        let text = if item.cost_unpriced == Some(true) {
+            t(lang, TextKey::Unpriced).to_owned()
+        } else if let Some(usd) = item.cost_usd {
+            format_cost(Some(usd), ctx.currency, ctx.usd_cny_rate, ctx.number_locale)
+        } else {
+            "-".to_owned()
+        };
+        ui.text(text)
+            .mono()
+            .text_size(12.5)
+            .font_medium()
+            .tooltip(t(lang, TextKey::CostColumn).to_owned());
+    });
+}
+
+fn log_cell_timing(
+    ui: &mut Ui<'_>,
+    columns: &[Column],
+    item: &CallLogEntry,
+    now_ms: i64,
+    in_flight: bool,
+    lang: Lang,
+) {
+    wide_table::cell(ui, columns[9], |ui| {
+        let first = match item.first_byte_ms {
+            Some(value) => format!("{} / ", format_duration(value)),
+            None => "- / ".to_owned(),
+        };
+        let total = format_duration(display_duration_ms(item, now_ms));
+        ui.text(format!("{first}{total}"))
+            .mono()
+            .text_size(12.5)
+            .font_medium()
+            .when(in_flight, |text| {
+                text.tooltip(t(lang, TextKey::RunningInProgress).to_owned())
+            });
+    });
 }
 
 /// 一行的全部单元格（不含外层容器；展开时高亮背景由调用方给）。
@@ -186,75 +391,7 @@ pub fn row_cells(
     });
 
     // 3) 模型：全名 + 复制；下方流式 / 思考强度徽标。
-    wide_table::cell(ui, columns[3], |ui| {
-        let badge_max = columns[3].width - 16.0;
-        ui.column()
-            .w_fill()
-            .min_w(0.0)
-            .max_w(badge_max)
-            .items_center()
-            .gap(4.0)
-            .children(|ui| {
-                ui.row()
-                    .w_fill()
-                    .min_w(0.0)
-                    .items_center()
-                    .justify_center()
-                    .gap(2.0)
-                    .children(|ui| {
-                        ui.text(item.model_label.clone())
-                            .text_size(12.5)
-                            .truncate()
-                            .w_fill()
-                            .tooltip(item.model_label.clone());
-                        let key = format!("model:{}", item.id);
-                        if feedback::copy_button(
-                            ui,
-                            lang,
-                            feedback::is_copied(&state.copied, &key),
-                            false,
-                            t(lang, TextKey::CopyModelName).to_owned(),
-                            t(lang, TextKey::CopyModelName).to_owned(),
-                        ) {
-                            feedback::copy_value(
-                                ui,
-                                &mut state.copied,
-                                clipboard,
-                                lang,
-                                &key,
-                                &item.model_label,
-                            );
-                        }
-                    });
-                ui.row()
-                    .items_center()
-                    .justify_center()
-                    .gap(6.0)
-                    .children(|ui| {
-                        let stream_label = if item.is_stream {
-                            t(lang, TextKey::Streaming)
-                        } else {
-                            t(lang, TextKey::NonStreaming)
-                        };
-                        let mut badge = ui.badge(stream_label);
-                        if item.is_stream {
-                            badge = badge.primary();
-                        }
-                        badge.tooltip(stream_label.to_owned());
-                        if let Some(effort) = item
-                            .reasoning_effort
-                            .as_deref()
-                            .filter(|value| !value.is_empty())
-                        {
-                            let effort_text = reasoning_effort_label(lang, effort);
-                            ui.badge(effort_text).primary().tooltip(format!(
-                                "{}: {effort}",
-                                t(lang, TextKey::ReasoningEffort)
-                            ));
-                        }
-                    });
-            });
-    });
+    log_cell_model(ui, ctx, columns, item, clipboard, state);
 
     // 4) 密钥。
     wide_table::cell(ui, columns[4], |ui| {
@@ -288,84 +425,7 @@ pub fn row_cells(
     });
 
     // 6) 用量：两行（约数）；展开区用精确值。
-    wide_table::cell(ui, columns[6], |ui| {
-        let locale = ctx.number_locale;
-        let cache_read = if item.cache_read_tokens > 0 {
-            format_compact_number(item.cache_read_tokens as f64, locale)
-        } else {
-            "-".to_owned()
-        };
-        let cache_write = if item.cache_write_tokens > 0 {
-            format_compact_number(item.cache_write_tokens as f64, locale)
-        } else {
-            "-".to_owned()
-        };
-        let first_line = format!(
-            "{} {} · {} {}",
-            t(lang, TextKey::Input),
-            format_compact_number(item.input_tokens as f64, locale),
-            t(lang, TextKey::CacheReadShort),
-            cache_read,
-        );
-        let mut second_line = format!(
-            "{} {}",
-            t(lang, TextKey::Output),
-            format_compact_number(item.output_tokens as f64, locale),
-        );
-        if item.reasoning_tokens > 0 {
-            second_line.push_str(&format!(
-                " · {} {}",
-                t(lang, TextKey::ReasoningThinking),
-                format_compact_number(item.reasoning_tokens as f64, locale)
-            ));
-        }
-        if item.cache_write_tokens > 0 {
-            second_line.push_str(&format!(
-                " · {} {}",
-                t(lang, TextKey::CacheWriteShort),
-                cache_write
-            ));
-        }
-        let first_title = format!(
-            "{}: {} · {}: {}",
-            t(lang, TextKey::Input),
-            format_compact_number(item.input_tokens as f64, locale),
-            t(lang, TextKey::CacheReadShort),
-            format_compact_number(item.cache_read_tokens as f64, locale)
-        );
-        let second_title = format!(
-            "{}: {}{} · {}: {}",
-            t(lang, TextKey::Output),
-            format_compact_number(item.output_tokens as f64, locale),
-            if item.reasoning_tokens > 0 {
-                format!(
-                    " · {}: {}",
-                    t(lang, TextKey::Thinking),
-                    format_compact_number(item.reasoning_tokens as f64, locale)
-                )
-            } else {
-                String::new()
-            },
-            t(lang, TextKey::CacheWriteShort),
-            format_compact_number(item.cache_write_tokens as f64, locale)
-        );
-        ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
-            ui.text(first_line)
-                .mono()
-                .text_size(11.5)
-                .font_medium()
-                .truncate()
-                .w_fill()
-                .tooltip(first_title);
-            ui.text(second_line)
-                .mono()
-                .text_size(11.5)
-                .font_medium()
-                .truncate()
-                .w_fill()
-                .tooltip(second_title);
-        });
-    });
+    log_cell_usage(ui, ctx, columns, item);
 
     // 7) 缓存率（单一口径 + 悬停计算式）。
     wide_table::cell(ui, columns[7], |ui| {
@@ -390,36 +450,10 @@ pub fn row_cells(
     });
 
     // 8) 费用三档：未定价（带去定价入口）/ 金额 / 无数据「-」。
-    wide_table::cell(ui, columns[8], |ui| {
-        let text = if item.cost_unpriced == Some(true) {
-            t(lang, TextKey::Unpriced).to_owned()
-        } else if let Some(usd) = item.cost_usd {
-            format_cost(Some(usd), ctx.currency, ctx.usd_cny_rate, ctx.number_locale)
-        } else {
-            "-".to_owned()
-        };
-        ui.text(text)
-            .mono()
-            .text_size(12.5)
-            .font_medium()
-            .tooltip(t(lang, TextKey::CostColumn).to_owned());
-    });
+    log_cell_cost(ui, ctx, columns, item);
 
     // 9) 首字 / 总耗时（在途本地插值并在 answerEndMs 冻结）。
-    wide_table::cell(ui, columns[9], |ui| {
-        let first = match item.first_byte_ms {
-            Some(value) => format!("{} / ", format_duration(value)),
-            None => "- / ".to_owned(),
-        };
-        let total = format_duration(display_duration_ms(item, now_ms));
-        ui.text(format!("{first}{total}"))
-            .mono()
-            .text_size(12.5)
-            .font_medium()
-            .when(in_flight, |text| {
-                text.tooltip(t(lang, TextKey::RunningInProgress).to_owned())
-            });
-    });
+    log_cell_timing(ui, columns, item, now_ms, in_flight, lang);
 
     // 10) 解码 / 输出速度（后端统一计算，缺失「-」）。
     wide_table::cell(ui, columns[10], |ui| {

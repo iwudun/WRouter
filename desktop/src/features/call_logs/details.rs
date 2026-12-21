@@ -546,6 +546,102 @@ fn cost_breakdown_rows(ui: &mut Ui<'_>, ctx: &CallLogsContext, breakdown: &CallL
     }
 }
 
+fn attempts_header_row(ui: &mut Ui<'_>, lang: Lang, widths: [f32; 8]) {
+    let theme = ui.theme();
+    let header_labels = [
+        t(lang, TextKey::Attempt),
+        t(lang, TextKey::Type),
+        t(lang, TextKey::RequestedModel),
+        t(lang, TextKey::Result),
+        t(lang, TextKey::AttemptDuration),
+        t(lang, TextKey::NextRetryWait),
+        t(lang, TextKey::Error),
+        t(lang, TextKey::RequestResponse),
+    ];
+    for (index, label) in header_labels.iter().enumerate() {
+        attempt_cell(ui, widths[index], |ui| {
+            ui.text((*label).to_owned())
+                .text_size(11.0)
+                .font_semibold()
+                .text_color(theme.muted_foreground);
+        });
+    }
+}
+
+fn attempt_capture_cell(
+    ui: &mut Ui<'_>,
+    ctx: &CallLogsContext,
+    item: &CallLogEntry,
+    capture: AttemptCapture,
+    outcome: &mut CallLogsOutcome,
+) {
+    let lang = ctx.lang;
+    let theme = ui.theme();
+    let dot_color = match capture {
+        AttemptCapture::Captured => theme.success,
+        AttemptCapture::NotCaptured | AttemptCapture::Synthesized => {
+            theme.muted_foreground.alpha(0.4)
+        }
+        AttemptCapture::Live => theme.accent,
+    };
+    ui.canvas(8.0, 8.0).paint(move |p| {
+        p.rounded(cpui::Rect::new(0.0, 0.0, 8.0, 8.0), 4.0, dot_color);
+    });
+    match capture {
+        AttemptCapture::Live => {
+            ui.text(t(lang, TextKey::Processing).to_owned())
+                .text_size(11.0)
+                .text_color(theme.muted_foreground)
+                .tooltip(
+                    t(
+                        lang,
+                        TextKey::RequestInProgressBodyAndHeadersBecomeAvailableAfterCompletion,
+                    )
+                    .to_owned(),
+                );
+        }
+        AttemptCapture::Synthesized => {
+            let tip = t(lang, TextKey::NoUpstreamAttemptDetails).to_owned();
+            if ui
+                .button(t(lang, TextKey::ViewDetails))
+                .link()
+                .small()
+                .tooltip(tip)
+                .clicked()
+            {
+                outcome.actions.push(CallLogsAction::OpenDetail {
+                    request_id: item.request_id.clone(),
+                });
+            }
+        }
+        AttemptCapture::Captured => {
+            let tip = t(lang, TextKey::UpstreamRequestResponseCaptured).to_owned();
+            if ui
+                .button(t(lang, TextKey::ViewDetails))
+                .link()
+                .small()
+                .tooltip(tip)
+                .clicked()
+            {
+                outcome.actions.push(CallLogsAction::OpenDetail {
+                    request_id: item.request_id.clone(),
+                });
+            }
+        }
+        AttemptCapture::NotCaptured => {
+            let tip = t(
+                lang,
+                TextKey::NoBodyCapturedBodyCaptureIsOffOrThisRecordHasNoBodyEnableItInSet,
+            )
+            .to_owned();
+            ui.text(t(lang, TextKey::NotCaptured).to_owned())
+                .text_size(11.0)
+                .text_color(theme.muted_foreground)
+                .tooltip(tip);
+        }
+    }
+}
+
 /// 8 列尝试表（错误信息独占一列）。
 fn attempts_section(
     ui: &mut Ui<'_>,
@@ -610,26 +706,14 @@ fn attempts_section(
                 .bg(theme.muted.alpha(0.4)),
         )
         .children(|ui| {
-            let header_labels = [
-                t(lang, TextKey::Attempt),
-                t(lang, TextKey::Type),
-                t(lang, TextKey::RequestedModel),
-                t(lang, TextKey::Result),
-                t(lang, TextKey::AttemptDuration),
-                t(lang, TextKey::NextRetryWait),
-                t(lang, TextKey::Error),
-                t(lang, TextKey::RequestResponse),
-            ];
-            for (index, label) in header_labels.iter().enumerate() {
-                attempt_cell(ui, widths[index], |ui| {
-                    ui.text((*label).to_owned())
-                        .text_size(11.0)
-                        .font_semibold()
-                        .text_color(theme.muted_foreground);
-                });
-            }
+            attempts_header_row(ui, lang, widths);
         });
-        ui.container(Style::row().w(table_width).h(1.0).bg(theme.border.alpha(0.6)));
+        ui.container(
+            Style::row()
+                .w(table_width)
+                .h(1.0)
+                .bg(theme.border.alpha(0.6)),
+        );
 
         for row in &rows {
             ui.container(Style::row().w(table_width).min_w(table_width).items_start())
@@ -715,72 +799,15 @@ fn attempts_section(
                             .tooltip(text);
                     });
                     attempt_cell(ui, widths[7], |ui| {
-                        let dot_color = match row.capture {
-                            AttemptCapture::Captured => theme.success,
-                            AttemptCapture::NotCaptured | AttemptCapture::Synthesized => {
-                                theme.muted_foreground.alpha(0.4)
-                            }
-                            AttemptCapture::Live => theme.accent,
-                        };
-                        ui.canvas(8.0, 8.0).paint(move |p| {
-                            p.rounded(cpui::Rect::new(0.0, 0.0, 8.0, 8.0), 4.0, dot_color);
-                        });
-                        match row.capture {
-                            AttemptCapture::Live => {
-                                ui.text(t(lang, TextKey::Processing).to_owned())
-                                    .text_size(11.0)
-                                    .text_color(theme.muted_foreground)
-                                    .tooltip(
-                                        t(
-                                            lang,
-                                            TextKey::RequestInProgressBodyAndHeadersBecomeAvailableAfterCompletion,
-                                        )
-                                        .to_owned(),
-                                    );
-                            }
-                            AttemptCapture::Synthesized => {
-                                let tip = t(lang, TextKey::NoUpstreamAttemptDetails).to_owned();
-                                if ui
-                                    .button(t(lang, TextKey::ViewDetails))
-                                    .link()
-                                    .small()
-                                    .tooltip(tip)
-                                    .clicked()
-                                {
-                                    outcome.actions.push(CallLogsAction::OpenDetail {
-                                        request_id: item.request_id.clone(),
-                                    });
-                                }
-                            }
-                            AttemptCapture::Captured => {
-                                let tip = t(lang, TextKey::UpstreamRequestResponseCaptured).to_owned();
-                                if ui
-                                    .button(t(lang, TextKey::ViewDetails))
-                                    .link()
-                                    .small()
-                                    .tooltip(tip)
-                                    .clicked()
-                                {
-                                    outcome.actions.push(CallLogsAction::OpenDetail {
-                                        request_id: item.request_id.clone(),
-                                    });
-                                }
-                            }
-                            AttemptCapture::NotCaptured => {
-                                let tip = t(
-                                    lang,
-                                    TextKey::NoBodyCapturedBodyCaptureIsOffOrThisRecordHasNoBodyEnableItInSet,
-                                )
-                                .to_owned();
-                                ui.text(t(lang, TextKey::NotCaptured).to_owned())
-                                    .text_size(11.0)
-                                    .text_color(theme.muted_foreground)
-                                    .tooltip(tip);
-                            }
-                        }
+                        attempt_capture_cell(ui, ctx, item, row.capture, outcome);
                     });
                 });
-            ui.container(Style::row().w(table_width).h(1.0).bg(theme.border.alpha(0.4)));
+            ui.container(
+                Style::row()
+                    .w(table_width)
+                    .h(1.0)
+                    .bg(theme.border.alpha(0.4)),
+            );
         }
     });
 }
