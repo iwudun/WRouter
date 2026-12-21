@@ -36,6 +36,8 @@ pub struct ShellActions {
     pub settings: Vec<SettingsAction>,
     /// 路由密钥域产出的意图（用量刷新、保存密钥）。
     pub api_keys: Vec<ApiKeysAction>,
+    /// 供应商域产出的意图（端点协议检测）。
+    pub providers: Vec<crate::features::providers::ProvidersAction>,
 }
 
 fn sidebar_connection(connection: ConnectionView) -> SidebarConnection {
@@ -319,16 +321,29 @@ fn main_content(
                 actions.api_keys.extend(outcome.actions);
             }
             Route::Providers => {
-                let ctx = crate::features::model_groups::ModelGroupsContext { lang, compact };
-                let AppState { config, .. } = &mut *app;
-                let UiState {
-                    model_groups,
-                    clipboard,
-                    ..
-                } = &mut *ui_state;
-                layout::scroll_page(ui, compact, |ui| {
-                    crate::features::model_groups::view(ui, model_groups, clipboard, config, &ctx)
-                });
+                let outcome = {
+                    let AppState { config, .. } = &mut *app;
+                    let UiState {
+                        providers,
+                        model_groups,
+                        model_management_tab,
+                        clipboard,
+                        ..
+                    } = &mut *ui_state;
+                    layout::scroll_page(ui, compact, |ui| {
+                        crate::features::shell::model_management::view(
+                            ui,
+                            model_management_tab,
+                            providers,
+                            model_groups,
+                            clipboard,
+                            config,
+                            lang,
+                            compact,
+                        )
+                    })
+                };
+                actions.providers.extend(outcome);
             }
             other => placeholder(ui, other, lang, compact),
         }

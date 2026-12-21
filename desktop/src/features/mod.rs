@@ -7,6 +7,7 @@ pub mod config;
 pub mod gateway;
 pub mod model_groups;
 pub mod prefs;
+pub mod providers;
 pub mod quickstart;
 pub mod settings;
 pub mod shell;

@@ -13,7 +13,7 @@ use support::{client_for, harness_sized, ready_state, shared_rpc};
 use wrouter_desktop::app::{AppState, DesktopApp};
 use wrouter_desktop::features::api_keys::CreatedKey;
 use wrouter_desktop::features::config::ConfigKernel;
-use wrouter_desktop::features::shell::Route;
+use wrouter_desktop::features::shell::{ModelManagementTab, Route};
 use wrouter_desktop::ui::i18n::Lang;
 
 fn api_keys_state() -> AppState {
@@ -126,6 +126,7 @@ fn model_groups_open(
     let client = client_for(&rpc);
     let mut app = DesktopApp::for_harness_with_client(state, client);
     app.ui_state.navigate(Route::Providers);
+    app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     let mut h = harness_sized(app, width, height, dark);
     h.frame();
     h.frame();
@@ -188,6 +189,7 @@ fn quick_add_dialog_snapshot() {
     let client = client_for(&rpc);
     let mut app = DesktopApp::for_harness_with_client(state, client);
     app.ui_state.navigate(Route::Providers);
+    app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     let mut h = harness_sized(app, 1280.0, 820.0, false);
     h.frame();
     h.frame();

@@ -23,14 +23,6 @@ use crate::features::model_groups::model::{
 use crate::ui::feedback::CopiedFeedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 
-/// 模型管理页的顶部标签页（P5 先接模型分组；供应商标签页 P6 补齐）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ProvidersTab {
-    #[default]
-    Providers,
-    ModelGroups,
-}
-
 /// 聚合模型编辑面板里被改过供应商、尚未选齐模型的目标行（L5 草稿态）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct TargetDraft {
@@ -142,7 +134,6 @@ pub fn provider_key(provider: &GatewayProviderConfig) -> String {
 /// 聚合模型域的全部界面本地状态（挂在 `UiState` 上）。
 #[derive(Debug)]
 pub struct ModelGroupsUiState {
-    pub tab: ProvidersTab,
     pub query: String,
     /// 当前编辑的正式组 id（`None` 为未选中）。
     pub active_group_id: Option<String>,
@@ -177,7 +168,6 @@ impl Default for ModelGroupsUiState {
 impl ModelGroupsUiState {
     pub fn new() -> Self {
         Self {
-            tab: ProvidersTab::ModelGroups,
             query: String::new(),
             active_group_id: None,
             group_error: None,

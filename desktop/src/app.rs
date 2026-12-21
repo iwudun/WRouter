@@ -19,7 +19,9 @@ use cpui::{App, AppControl, FileDialog, FileDialogOutcome, Ui, Window};
 use cpui_desktop::SingleInstance;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use wr_viewmodel::dto::providers::{ProxyPresetTestResult, ProxyPresetTestTargetResult};
+use wr_viewmodel::dto::providers::{
+    GatewayProviderEndpointDetectionReport, ProxyPresetTestResult, ProxyPresetTestTargetResult,
+};
 use wr_viewmodel::dto::{
     AppConfig, AppInfo, ApplyGatewayAddressResult, GatewayStatus, RuntimeControl,
     SetGatewayEnabledResult, StopServiceResult,
@@ -37,6 +39,7 @@ use crate::features::config::{
 };
 use crate::features::gateway::GatewayControl;
 use crate::features::prefs::{self, ThemePreference, UiPrefs};
+use crate::features::providers::{EndpointTab, ProvidersAction};
 use crate::features::settings::SettingsAction;
 use crate::features::shell::{self, Route, SettingsPage, ShellActions, UiState};
 use crate::log;
@@ -301,6 +304,11 @@ enum PendingRequest {
     },
     ApiKeyLastUsed {
         seq: u64,
+    },
+    DetectProviderEndpoints {
+        provider_id: String,
+        seq: u64,
+        tab: EndpointTab,
     },
 }
 
@@ -910,8 +918,19 @@ impl DesktopApp {
                 } else if success {
                     log::recoverable("配置已保存");
                     self.sync_saved_autostart();
-                } else if let Some(error) = self.state.config.error() {
-                    log::save_failed("config", error, false);
+                    // 供应商新增：保存回包成功后才选中新条目（S5）。
+                    if let Some(key) = self
+                        .ui_state
+                        .providers
+                        .on_save_success(self.state.config.draft())
+                    {
+                        self.ui_state.pending_toast = Some((self.state.lang, key));
+                    }
+                } else {
+                    self.ui_state.providers.on_save_failure();
+                    if let Some(error) = self.state.config.error() {
+                        log::save_failed("config", error, false);
+                    }
                 }
             }
             PendingRequest::ExportData => match result {
@@ -1128,6 +1147,25 @@ impl DesktopApp {
                 if state.usage_pending == 0 {
                     state.usage_loading = false;
                 }
+            }
+            PendingRequest::DetectProviderEndpoints {
+                provider_id,
+                seq,
+                tab,
+            } => {
+                let parsed = match result {
+                    Ok(value) => match parse_dto::<GatewayProviderEndpointDetectionReport>(
+                        ApiMethod::DetectProviderEndpoints,
+                        &value,
+                    ) {
+                        Ok(report) => Ok(report.results),
+                        Err(message) => Err(message),
+                    },
+                    Err(error) => Err(error.reason()),
+                };
+                self.ui_state
+                    .providers
+                    .apply_detection_report(&provider_id, seq, tab, parsed);
             }
         }
     }
@@ -1385,7 +1423,33 @@ impl DesktopApp {
             self.apply_api_keys_action(action);
             changed = true;
         }
+        for action in actions.providers {
+            self.apply_providers_action(action);
+            changed = true;
+        }
         changed
+    }
+
+    /// 应用供应商页产出的意图（端点协议检测）。
+    fn apply_providers_action(&mut self, action: ProvidersAction) {
+        match action {
+            ProvidersAction::DetectEndpoints {
+                provider_id,
+                seq,
+                tab,
+                payload,
+            } => {
+                self.send_rpc(
+                    PendingRequest::DetectProviderEndpoints {
+                        provider_id,
+                        seq,
+                        tab,
+                    },
+                    ApiMethod::DetectProviderEndpoints,
+                    vec![payload],
+                );
+            }
+        }
     }
 
     /// 应用路由密钥页产出的意图（用量刷新 / `saveApiKeys`）。

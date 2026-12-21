@@ -1,14 +1,14 @@
-//! 模型管理页（方案 §9）：P5 先接入「模型分组」标签页（列表 + 编辑面板）；
-//! 「供应商」标签页保持占位，由 P6 补齐。
+//! 聚合模型标签页内容（方案 §9）：分组列表与编辑面板；外层卡片与模型管理
+//! 页标签页由 `features::shell::model_management` 提供（P6 起）。
 
-use cpui::{Style, Ui, accesskit::Role};
+use cpui::{Style, Ui};
 use wr_viewmodel::dto::config::{AppConfig, ModelGroupConfig};
 
 use crate::features::config::ConfigKernel;
 use crate::features::model_groups::ModelGroupsContext;
 use crate::features::model_groups::model::groups_of;
 use crate::features::model_groups::panel;
-use crate::features::model_groups::state::{ModelGroupsUiState, ProvidersTab, group_enabled};
+use crate::features::model_groups::state::{ModelGroupsUiState, group_enabled};
 use crate::features::settings::widgets;
 use crate::ui::ClipboardFn;
 use crate::ui::components::surface;
@@ -18,7 +18,7 @@ use crate::ui::icons;
 
 pub const DELETE_DIALOG_KEY: &str = "model-group-delete";
 
-/// 渲染模型管理页（主内容滚动区内）。
+/// 渲染模型分组标签页内容（主内容滚动区内）。
 pub fn view(
     ui: &mut Ui<'_>,
     state: &mut ModelGroupsUiState,
@@ -43,44 +43,33 @@ pub fn view(
     let groups = groups_of(&config);
     let providers = config.providers.clone();
 
-    surface::card(ui).w_fill().min_w(0.0).children(|ui| {
-        tab_bar(ui, state, kernel, &groups, &providers, editable, lang);
-        ui.separator();
-        match state.tab {
-            ProvidersTab::Providers => {
-                providers_placeholder(ui, lang);
-            }
-            ProvidersTab::ModelGroups => {
-                if ctx.compact {
-                    ui.column().w_fill().min_w(0.0).children(|ui| {
-                        list_pane(ui, state, clipboard, kernel, &groups, editable, lang);
-                        ui.separator();
-                        panel::view(ui, state, kernel, &groups, &providers, ctx);
-                    });
-                } else {
-                    ui.row().w_fill().min_w(0.0).items_stretch().children(|ui| {
-                        ui.column().w(320.0).min_w(0.0).children(|ui| {
-                            list_pane(ui, state, clipboard, kernel, &groups, editable, lang);
-                        });
-                        ui.container(
-                            Style::column()
-                                .w(1.0)
-                                .h_fill()
-                                .bg(ui.theme().border.alpha(0.6)),
-                        );
-                        ui.column().w_fill().min_w(0.0).children(|ui| {
-                            panel::view(ui, state, kernel, &groups, &providers, ctx);
-                        });
-                    });
-                }
-            }
-        }
-    });
+    if ctx.compact {
+        ui.column().w_fill().min_w(0.0).children(|ui| {
+            list_pane(ui, state, clipboard, kernel, &groups, editable, lang);
+            ui.separator();
+            panel::view(ui, state, kernel, &groups, &providers, ctx);
+        });
+    } else {
+        ui.row().w_fill().min_w(0.0).items_stretch().children(|ui| {
+            ui.column().w(320.0).min_w(0.0).children(|ui| {
+                list_pane(ui, state, clipboard, kernel, &groups, editable, lang);
+            });
+            ui.container(
+                Style::column()
+                    .w(1.0)
+                    .h_fill()
+                    .bg(ui.theme().border.alpha(0.6)),
+            );
+            ui.column().w_fill().min_w(0.0).children(|ui| {
+                panel::view(ui, state, kernel, &groups, &providers, ctx);
+            });
+        });
+    }
     delete_dialog(ui, state, kernel, ctx);
 }
 
 fn auto_open_first_group(state: &mut ModelGroupsUiState, kernel: &mut ConfigKernel) {
-    if state.tab != ProvidersTab::ModelGroups || state.active_group_id.is_some() {
+    if state.active_group_id.is_some() {
         return;
     }
     let Some(config) = kernel.draft() else {
@@ -96,75 +85,6 @@ fn auto_open_first_group(state: &mut ModelGroupsUiState, kernel: &mut ConfigKern
     let id = first.id.clone();
     state.auto_opened = Some(id.clone());
     state.open_group(kernel, &id);
-}
-
-fn tab_bar(
-    ui: &mut Ui<'_>,
-    state: &mut ModelGroupsUiState,
-    kernel: &mut ConfigKernel,
-    groups: &[ModelGroupConfig],
-    providers: &[wr_viewmodel::dto::providers::GatewayProviderConfig],
-    editable: bool,
-    lang: Lang,
-) {
-    let tabs = [
-        (ProvidersTab::Providers, TextKey::Providers, providers.len()),
-        (
-            ProvidersTab::ModelGroups,
-            TextKey::ModelGroups,
-            groups.len(),
-        ),
-    ];
-    ui.row()
-        .w_fill()
-        .h(40.0)
-        .items_center()
-        .gap(4.0)
-        .px(8.0)
-        .children(|ui| {
-            for (tab, label, count) in tabs {
-                let active = state.tab == tab;
-                let title = format!("{} {}", t(lang, label), count);
-                let mut button = ui
-                    .button(title)
-                    .small()
-                    .aria_role(Role::Tab)
-                    .aria_label(format!("{} {count}", t(lang, label)));
-                button = if active {
-                    button.outline()
-                } else {
-                    button.ghost()
-                };
-                if button.clicked() && !active {
-                    state.tab = tab;
-                    state.query.clear();
-                    if tab == ProvidersTab::ModelGroups && state.active_group_id.is_none() {
-                        let first = groups.first().map(|group| group.id.clone());
-                        if let Some(id) = first {
-                            state.auto_opened = Some(id.clone());
-                            state.open_group(kernel, &id);
-                        }
-                    }
-                }
-            }
-            let _ = editable;
-        });
-}
-
-fn providers_placeholder(ui: &mut Ui<'_>, lang: Lang) {
-    let theme = ui.theme();
-    ui.column()
-        .w_fill()
-        .min_h(280.0)
-        .items_center()
-        .justify_center()
-        .gap(8.0)
-        .children(|ui| {
-            icons::draw(ui, "Server", 32.0, theme.muted_foreground.alpha(0.45));
-            ui.text(t(lang, TextKey::PlaceholderViewPending).to_owned())
-                .text_size(13.0)
-                .text_color(theme.muted_foreground);
-        });
 }
 
 fn list_pane(

@@ -3,10 +3,19 @@
 
 use crate::features::api_keys::ApiKeysUiState;
 use crate::features::model_groups::ModelGroupsUiState;
+use crate::features::providers::ProvidersUiState;
 use crate::features::quickstart::QuickstartUiState;
 use crate::features::settings::SettingsUiState;
 use crate::features::shell::route::{Route, SettingsPage};
 use crate::ui::ClipboardFn;
+
+/// 模型管理页的顶部标签页（P6 起由壳层承载）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ModelManagementTab {
+    #[default]
+    Providers,
+    ModelGroups,
+}
 
 /// 壳与重启引导用的全部界面本地状态。
 pub struct UiState {
@@ -20,7 +29,11 @@ pub struct UiState {
     pub settings: SettingsUiState,
     /// 路由密钥域本地状态（查询、筛选、弹窗、复制反馈、用量数据）。
     pub api_keys: ApiKeysUiState,
-    /// 聚合模型域本地状态（标签页、分组选择、目标行草稿、快捷添加、浮层）。
+    /// 模型管理页当前标签页（供应商 / 模型分组）。
+    pub model_management_tab: ModelManagementTab,
+    /// 供应商域本地状态（列表缓存、选中项、端点编辑与检测）。
+    pub providers: ProvidersUiState,
+    /// 聚合模型域本地状态（分组选择、目标行草稿、快捷添加、浮层）。
     pub model_groups: ModelGroupsUiState,
     /// 剪贴板写入（生产=系统剪贴板写入+校验；测试可注入记录/失败替身）。
     pub clipboard: ClipboardFn,
@@ -43,6 +56,8 @@ impl UiState {
             quickstart: QuickstartUiState::default(),
             settings: SettingsUiState::default(),
             api_keys: ApiKeysUiState::new(),
+            model_management_tab: ModelManagementTab::Providers,
+            providers: ProvidersUiState::new(),
             model_groups: ModelGroupsUiState::new(),
             clipboard,
             alert_opened: false,

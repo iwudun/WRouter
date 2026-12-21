@@ -180,6 +180,20 @@ pub fn local_datetime_iso(
         .map(|dt| dt.to_rfc3339())
 }
 
+/// 毫秒时间戳 → 本地时间完整提示（端点检测徽标的「Detected at」）。
+pub fn format_timestamp_millis(millis: f64, lang: Lang) -> String {
+    let seconds = (millis / 1000.0).floor() as i64;
+    let nanos = (((millis / 1000.0) - seconds as f64).max(0.0) * 1e9) as u32;
+    match Local.timestamp_opt(seconds, nanos.min(999_999_999)).single() {
+        Some(dt) => format!(
+            "{} {}",
+            format_date_long(dt.date_naive(), lang),
+            format_time_short(dt, lang)
+        ),
+        None => "—".to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

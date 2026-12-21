@@ -260,6 +260,8 @@ pub struct FakeRpc {
     pub quota_usage: Value,
     /// `getApiKeyLastUsed` 的回包（密钥 id → ISO 时间串）。
     pub last_used: Value,
+    /// `detectProviderEndpoints` 的回包（测试可覆盖）。
+    pub detect_report: Value,
 }
 
 impl FakeRpc {
@@ -291,6 +293,7 @@ impl FakeRpc {
             info,
             quota_usage: json!({}),
             last_used: json!({}),
+            detect_report: json!({"results": []}),
         }
     }
 
@@ -383,6 +386,7 @@ impl FakeRpc {
             }
             ApiMethod::GetApiKeyQuotaUsage => Ok(self.quota_usage.clone()),
             ApiMethod::GetApiKeyLastUsed => Ok(self.last_used.clone()),
+            ApiMethod::DetectProviderEndpoints => Ok(self.detect_report.clone()),
             other => Err(ManagementError::Rejected {
                 method: other,
                 reason: format!("fake server 未实现 {}", other.name()),

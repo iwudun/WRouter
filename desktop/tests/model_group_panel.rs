@@ -14,7 +14,7 @@ use wr_viewmodel::dto::providers::GatewayProviderConfig;
 use support::{client_for, harness, ready_state, shared_rpc};
 use wrouter_desktop::app::{AppState, DesktopApp};
 use wrouter_desktop::features::config::ConfigKernel;
-use wrouter_desktop::features::shell::Route;
+use wrouter_desktop::features::shell::{ModelManagementTab, Route};
 use wrouter_desktop::ui::i18n::Lang;
 
 fn provider(id: &str, name: &str, models: &[&str]) -> GatewayProviderConfig {
@@ -79,6 +79,7 @@ fn open(state: AppState) -> Harness<DesktopApp> {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
     h
@@ -189,6 +190,7 @@ fn priority_has_no_number_input_and_weight_commits_on_blur_or_enter() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
 
@@ -257,6 +259,7 @@ fn custom_add_appends_unsaved_rows_and_removes_them() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
     let saves_before = client.count(ApiMethod::SaveConfig);
@@ -380,6 +383,7 @@ fn group_name_commits_on_enter_with_new_name() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
 
@@ -403,6 +407,7 @@ fn removes_target_row_and_toggles_group_enabled() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
 
@@ -439,6 +444,7 @@ fn delete_button_is_always_shown_and_asks_for_confirmation() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
     assert!(h.find(Role::Button, "Delete model group").is_some());
@@ -471,6 +477,7 @@ fn l5_changing_provider_keeps_row_as_draft_until_model_chosen() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
     let saves_before = client.count(ApiMethod::SaveConfig);
@@ -519,6 +526,7 @@ fn drag_reorder_target_rows_commits_new_order() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
     h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
     h.frame();
     h.frame();
 
