@@ -17,8 +17,9 @@ use wrouter_desktop::ui::i18n::Lang;
 
 fn entry_json() -> Value {
     let created = local_datetime_iso(2026, 8, 15, 15, 42).expect("合法本地时间");
-    let first_started = local_datetime_iso(2026, 8, 15, 15, 42).expect("合法本地时间");
-    let second_started = local_datetime_iso(2026, 8, 15, 15, 42).expect("合法本地时间");
+    // 尝试卡的 `startedAt` 按原样展示（不经本地时区格式化），用固定 UTC 串保证跨时区像素一致。
+    let first_started = "2026-08-15T15:42:00Z".to_owned();
+    let second_started = "2026-08-15T15:42:00Z".to_owned();
     json!({
         "apiKeyId": "key_1",
         "apiKeyName": "Key One",
