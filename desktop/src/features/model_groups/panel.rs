@@ -17,6 +17,7 @@ use crate::features::model_groups::state::{
     ModelGroupsUiState, TargetRow, group_enabled, provider_key, target_availability, target_rows,
 };
 use crate::ui::components::field::field_label_hint;
+use crate::ui::format::format_weight;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
@@ -33,14 +34,6 @@ fn strategy_hint_key(strategy: &str) -> TextKey {
         "weighted" => TextKey::PickATargetAtRandomByWeightAcrossAllEnabledTargets,
         "sticky" => TextKey::KeepTheLastSuccessfulTargetForTheSameSessionRePickWhenItGoesUnhe,
         _ => TextKey::TryTargetsInListOrderTopFirstFallToTheNextOnFailure,
-    }
-}
-
-fn format_weight(weight: f64) -> String {
-    if weight.fract() == 0.0 {
-        format!("{weight:.0}")
-    } else {
-        format!("{weight}")
     }
 }
 

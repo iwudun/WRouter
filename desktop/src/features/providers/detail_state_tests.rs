@@ -948,10 +948,10 @@ fn speed_test_url_validation_sorting_and_apply() {
     }
     // 非法与不支持的地址就近提示。
     for (input, expected) in [
-        ("", TextKey::EnterAValidURL19e5f5),
-        ("not-a-url", TextKey::EnterAValidURL19e5f5),
+        ("", TextKey::EnterAValidAddress),
+        ("not-a-url", TextKey::EnterAValidAddress),
         ("ftp://host/x", TextKey::OnlyHttpAndHttpsURLsAreSupported),
-        ("https://", TextKey::EnterAValidURL19e5f5),
+        ("https://", TextKey::EnterAValidAddress),
     ] {
         detail.speed_test.as_mut().unwrap().custom_url = input.to_owned();
         assert!(!detail.add_speed_entry());

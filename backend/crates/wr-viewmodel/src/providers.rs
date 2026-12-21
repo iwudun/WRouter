@@ -12,7 +12,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::common::normalize_provider_model_selector;
+use crate::common::{
+    BASE36_ALPHABET, base36, js_number_str, normalize_provider_model_selector, random_base36,
+};
 use crate::dto::config::{AppConfig, ModelGroupConfig, ProviderProxyOverride};
 use crate::dto::providers::{
     ClientFingerprintPresetInfo, GatewayProviderConfig, GatewayProviderProbeCandidate,
@@ -119,39 +121,8 @@ pub struct ProviderModelRow {
     pub provider: GatewayProviderConfig,
 }
 
-const BASE36_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-
-fn base36(mut value: u64) -> String {
-    if value == 0 {
-        return "0".to_owned();
-    }
-    let mut digits = Vec::new();
-    while value > 0 {
-        digits.push(BASE36_ALPHABET[(value % 36) as usize] as char);
-        value /= 36;
-    }
-    digits.iter().rev().collect()
-}
-
-fn random_base36(length: usize) -> String {
-    let bytes = uuid::Uuid::new_v4().into_bytes();
-    (0..length)
-        .map(|index| BASE36_ALPHABET[(bytes[index % bytes.len()] as usize) % 36] as char)
-        .collect()
-}
-
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
-}
-
-/// JS `Number(value)` 的字符串语义近似。
-fn js_number_str(text: &str) -> f64 {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        0.0
-    } else {
-        trimmed.parse::<f64>().unwrap_or(f64::NAN)
-    }
 }
 
 // ---------------------------------------------------------------------------

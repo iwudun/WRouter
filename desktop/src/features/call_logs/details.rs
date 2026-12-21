@@ -242,7 +242,7 @@ fn request_routing_section(
     plain_row(
         ui,
         lang,
-        t(lang, TextKey::Key68a7b2),
+        t(lang, TextKey::Key),
         item.api_key_name
             .as_deref()
             .filter(|value| !value.is_empty())
@@ -288,7 +288,7 @@ fn timing_section(ui: &mut Ui<'_>, ctx: &CallLogsContext, item: &CallLogEntry, n
     plain_row(
         ui,
         lang,
-        t(lang, TextKey::FirstByte0110ed),
+        t(lang, TextKey::FirstByteTime),
         &item
             .first_byte_ms
             .map(format_duration)
@@ -322,10 +322,10 @@ fn token_section(ui: &mut Ui<'_>, ctx: &CallLogsContext, item: &CallLogEntry) {
     let exact = |value: i64| format_exact_number(value as f64, ctx.number_locale);
     for (key, value, emphasized) in [
         (TextKey::Input, item.input_tokens, false),
-        (TextKey::CacheReadF68b09, item.cache_read_tokens, false),
-        (TextKey::CacheWrite11f6ef, item.cache_write_tokens, false),
+        (TextKey::CacheReadShort, item.cache_read_tokens, false),
+        (TextKey::CacheWriteShort, item.cache_write_tokens, false),
         (TextKey::Output, item.output_tokens, false),
-        (TextKey::Reasoning1f3e67, item.reasoning_tokens, false),
+        (TextKey::ReasoningThinking, item.reasoning_tokens, false),
         (TextKey::Total, item.total_tokens, true),
     ] {
         plain_row(
@@ -644,7 +644,7 @@ fn attempts_section(
                         let label = if row.kind == AttemptKind::Original {
                             t(lang, TextKey::Original)
                         } else {
-                            t(lang, TextKey::Retry7fb341)
+                            t(lang, TextKey::RetryRequest)
                         };
                         ui.badge(label);
                     });

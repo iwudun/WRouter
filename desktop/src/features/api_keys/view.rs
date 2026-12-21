@@ -26,15 +26,6 @@ use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-/// 桌面界面语言 → 视图模型语言（日期时间格式化用）。
-fn vm_lang(lang: Lang) -> wr_viewmodel::Lang {
-    if lang.is_zh() {
-        wr_viewmodel::Lang::Zh
-    } else {
-        wr_viewmodel::Lang::En
-    }
-}
-
 /// 交给应用执行的意图。
 #[derive(Clone, Debug, PartialEq)]
 pub enum ApiKeysAction {
@@ -717,7 +708,8 @@ fn status_cell(ui: &mut Ui<'_>, lang: Lang, item: &ApiKeyListItem, status: ApiKe
             if expiration_status == ApiKeyExpirationStatus::None {
                 return;
             }
-            let Some(short_date) = format_date_with_optional_year(expires_at, vm_lang(lang)) else {
+            let Some(short_date) = format_date_with_optional_year(expires_at, lang.to_viewmodel())
+            else {
                 return;
             };
             let expiring = expiration_status == ApiKeyExpirationStatus::Expiring;
@@ -727,7 +719,7 @@ fn status_cell(ui: &mut Ui<'_>, lang: Lang, item: &ApiKeyListItem, status: ApiKe
                 theme.muted_foreground.alpha(0.8)
             };
             let line = format!("{} {}", t(lang, TextKey::Expires), short_date);
-            let tooltip = format_datetime_full(expires_at, vm_lang(lang))
+            let tooltip = format_datetime_full(expires_at, lang.to_viewmodel())
                 .map(|full| format!("{} {}", t(lang, TextKey::Expires), full))
                 .unwrap_or_else(|| line.clone());
             let _ = theme;
@@ -920,7 +912,7 @@ fn time_cell(ui: &mut Ui<'_>, lang: Lang, value: Option<&str>) {
         if value.trim().is_empty() {
             None
         } else {
-            format_timestamp_parts(value, vm_lang(lang))
+            format_timestamp_parts(value, lang.to_viewmodel())
         }
     });
     let Some((date, time, full)) = parsed else {
@@ -985,7 +977,7 @@ fn actions_cell(
             {
                 push_save(outcome, state.toggle_enabled(kernel, id));
             }
-            let edit_aria = t(lang, TextKey::EditRoutingKey1d2663).to_owned();
+            let edit_aria = t(lang, TextKey::EditRoutingKeyAria).to_owned();
             if ui
                 .button("")
                 .icon(icons::icon_source("Pencil", theme.muted_foreground))

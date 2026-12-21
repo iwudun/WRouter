@@ -1,7 +1,7 @@
 //! API 密钥（凭据池）区块（P7 方案 §11）：两模式切换、拖拽排序、行内编辑、
 //! 冷却徽标与清除、凭据统计刷新、添加 / 删除弹窗。
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use cpui::{Key, Style, Ui};
 use wr_viewmodel::dto::providers::{GatewayProviderConfig, ProviderCredentialConfig};
@@ -16,18 +16,12 @@ use crate::features::providers::detail_state::{
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, credential_ops};
 use crate::ui::components::password_field::password_field;
+use crate::ui::format::format_weight;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
 pub const ADD_KEY_DIALOG_KEY: &str = "provider-add-key";
 pub const DELETE_KEY_DIALOG_KEY: &str = "provider-delete-key";
-
-fn now_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as f64)
-        .unwrap_or(0.0)
-}
 
 #[derive(Clone, Debug, PartialEq)]
 struct AccountRow {
@@ -55,7 +49,7 @@ pub fn view(
     let mode = credential_ops::key_mode(provider);
 
     // 存在冷却账号时按秒重绘倒计时（无冷却时保持 0 帧）。
-    let now = now_ms();
+    let now = crate::runtime::now_ms() as f64;
     let any_cooling = accounts.iter().any(|account| {
         account
             .id
@@ -251,7 +245,7 @@ fn account_row(
     let account_id = account.id.clone().unwrap_or_default();
     let enabled = account.enabled != Some(false);
     let stat = detail.stats.get(&account_id).cloned();
-    let now = now_ms();
+    let now = crate::runtime::now_ms() as f64;
     let cooling = stat
         .as_ref()
         .is_some_and(|stat| credential_ops::is_cooling(stat, detail.stats_fetched_at_ms, now));
@@ -500,9 +494,7 @@ fn account_row(
                     let label = format!(
                         "{} {}",
                         t(lang, TextKey::Weight),
-                        crate::features::providers::detail_state::format_weight(
-                            account.weight.unwrap_or(1.0)
-                        )
+                        format_weight(account.weight.unwrap_or(1.0))
                     );
                     if ui
                         .button(label)

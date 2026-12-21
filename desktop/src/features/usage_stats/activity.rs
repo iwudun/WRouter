@@ -17,14 +17,6 @@ use crate::widgets::usage_calendar::{CalendarCell, CalendarData, CalendarMonthLa
 /// 当日明细弹窗键。
 pub const DAY_DIALOG_KEY: &str = "usage-day-summary";
 
-fn vm_lang(lang: UiLang) -> wr_viewmodel::Lang {
-    if lang.is_zh() {
-        wr_viewmodel::Lang::Zh
-    } else {
-        wr_viewmodel::Lang::En
-    }
-}
-
 /// 从活跃度快照构建热力图数据（文案与数值格式化在此完成）。
 pub fn calendar_data(
     state: &UsageStatsUiState,
@@ -37,7 +29,7 @@ pub fn calendar_data(
             max_weeks: Some(ACTIVITY_WEEKS),
             min_weeks: Some(ACTIVITY_WEEKS),
         },
-        vm_lang(lang),
+        lang.to_viewmodel(),
     );
     let months: Vec<CalendarMonthLabel> = summary
         .months
@@ -57,10 +49,10 @@ pub fn calendar_data(
         TextKey::M,
         TextKey::T,
         TextKey::W,
-        TextKey::T826929,
+        TextKey::WeekdayThursday,
         TextKey::F,
         TextKey::S,
-        TextKey::S14bb94,
+        TextKey::WeekdaySunday,
     ]
     .into_iter()
     .map(|key| t(lang, key).to_owned())
@@ -81,7 +73,7 @@ fn calendar_cell(
     lang: UiLang,
     number_locale: NumberUnitLocale,
 ) -> CalendarCell {
-    let vl = vm_lang(lang);
+    let vl = lang.to_viewmodel();
     let requests = cell
         .point
         .as_ref()
@@ -149,7 +141,7 @@ pub fn day_dialog(
             max_weeks: Some(ACTIVITY_WEEKS),
             min_weeks: Some(ACTIVITY_WEEKS),
         },
-        vm_lang(lang),
+        lang.to_viewmodel(),
     );
     let Some(cell) = summary
         .cells
@@ -165,7 +157,7 @@ pub fn day_dialog(
         ui.close_dialog(DAY_DIALOG_KEY);
         return;
     };
-    let vl = vm_lang(lang);
+    let vl = lang.to_viewmodel();
     let theme = ui.theme();
     let title = format!(
         "{} {}",

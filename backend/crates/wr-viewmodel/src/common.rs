@@ -157,6 +157,65 @@ pub fn clamp_number(value: f64, min: f64, max: f64) -> f64 {
     max.min(min.max(value))
 }
 
+pub(crate) const BASE36_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+
+/// 非负整数按 base36（0-9a-z）编码。
+pub(crate) fn base36(mut value: u64) -> String {
+    if value == 0 {
+        return "0".to_owned();
+    }
+    let mut digits = Vec::new();
+    while value > 0 {
+        digits.push(BASE36_ALPHABET[(value % 36) as usize] as char);
+        value /= 36;
+    }
+    digits.iter().rev().collect()
+}
+
+/// 由 UUID 字节派生指定长度的 base36 随机串。
+pub(crate) fn random_base36(length: usize) -> String {
+    let bytes = uuid::Uuid::new_v4().into_bytes();
+    (0..length)
+        .map(|index| BASE36_ALPHABET[(bytes[index % bytes.len()] as usize) % 36] as char)
+        .collect()
+}
+
+/// JS `Number(value)` 的 JSON 值语义近似。
+pub(crate) fn js_number(value: &Value) -> f64 {
+    match value {
+        Value::Null => 0.0,
+        Value::Bool(flag) => {
+            if *flag {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
+        Value::String(text) => js_number_str(text),
+        Value::Array(items) => {
+            if items.is_empty() {
+                0.0
+            } else if items.len() == 1 {
+                js_number(&items[0])
+            } else {
+                f64::NAN
+            }
+        }
+        Value::Object(_) => f64::NAN,
+    }
+}
+
+/// JS `Number("...")` 的字符串解析近似（空白串按 0，非法按 NaN）。
+pub(crate) fn js_number_str(text: &str) -> f64 {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        0.0
+    } else {
+        trimmed.parse::<f64>().unwrap_or(f64::NAN)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +296,31 @@ mod tests {
         assert_eq!(normalize_theme_preference(Some(&json!("system"))), "system");
         assert_eq!(normalize_theme_preference(Some(&json!("nope"))), "system");
         assert_eq!(normalize_theme_preference(None), "system");
+    }
+
+    #[test]
+    fn base36_and_random_ids() {
+        assert_eq!(base36(0), "0");
+        assert_eq!(base36(35), "z");
+        assert_eq!(base36(36), "10");
+        assert_eq!(base36(1295), "zz");
+        assert_eq!(random_base36(0), "");
+        let id = random_base36(12);
+        assert_eq!(id.len(), 12);
+        assert!(id.chars().all(|ch| ch.is_ascii_digit() || ch.is_ascii_lowercase()));
+        assert_ne!(random_base36(12), random_base36(12));
+    }
+
+    #[test]
+    fn js_number_semantics() {
+        assert_eq!(js_number_str(" 2.5 "), 2.5);
+        assert_eq!(js_number_str(""), 0.0);
+        assert!(js_number_str("abc").is_nan());
+        assert_eq!(js_number(&json!(null)), 0.0);
+        assert_eq!(js_number(&json!(true)), 1.0);
+        assert_eq!(js_number(&json!([])), 0.0);
+        assert_eq!(js_number(&json!(["2"])), 2.0);
+        assert!(js_number(&json!([1, 2])).is_nan());
+        assert!(js_number(&json!({"a": 1})).is_nan());
     }
 }

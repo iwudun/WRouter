@@ -23,14 +23,6 @@ use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-fn vm_lang(lang: Lang) -> wr_viewmodel::Lang {
-    if lang.is_zh() {
-        wr_viewmodel::Lang::Zh
-    } else {
-        wr_viewmodel::Lang::En
-    }
-}
-
 pub fn wire_label(lang: Lang, wire: Wire) -> String {
     let raw = provider_protocol_short_label(wire.as_str());
     let key = match raw.as_str() {
@@ -765,7 +757,7 @@ pub fn detection_title(lang: Lang, result: &GatewayProviderEndpointDetectionResu
     let mut lines = Vec::new();
     let detected_at = result
         .detected_at
-        .map(|ms| wr_viewmodel::datetime::format_timestamp_millis(ms, vm_lang(lang)))
+        .map(|ms| wr_viewmodel::datetime::format_timestamp_millis(ms, lang.to_viewmodel()))
         .unwrap_or_else(|| "—".to_owned());
     lines.push(format!("{}: {}", t(lang, TextKey::DetectedAt), detected_at));
     let message = result

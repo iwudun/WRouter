@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
+use crate::common::{base36, js_number, random_base36};
 use crate::dto::config::{ModelGroupConfig, ModelGroupTarget};
 use crate::dto::providers::GatewayProviderConfig;
 
@@ -18,60 +19,6 @@ pub const RESERVED_PROVIDER_SLUG: &str = "wrouter";
 
 /// 聚合策略白名单。
 pub const MODEL_GROUP_STRATEGIES: [&str; 3] = ["first", "weighted", "sticky"];
-
-const BASE36_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-
-fn base36(mut value: u64) -> String {
-    if value == 0 {
-        return "0".to_owned();
-    }
-    let mut digits = Vec::new();
-    while value > 0 {
-        digits.push(BASE36_ALPHABET[(value % 36) as usize] as char);
-        value /= 36;
-    }
-    digits.iter().rev().collect()
-}
-
-fn random_base36(length: usize) -> String {
-    let bytes = uuid::Uuid::new_v4().into_bytes();
-    (0..length)
-        .map(|index| BASE36_ALPHABET[(bytes[index % bytes.len()] as usize) % 36] as char)
-        .collect()
-}
-
-/// JS `Number(value)` 的 JSON 值语义近似。
-fn js_number(value: &Value) -> f64 {
-    match value {
-        Value::Null => 0.0,
-        Value::Bool(flag) => {
-            if *flag {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
-        Value::String(text) => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                0.0
-            } else {
-                trimmed.parse::<f64>().unwrap_or(f64::NAN)
-            }
-        }
-        Value::Array(items) => {
-            if items.is_empty() {
-                0.0
-            } else if items.len() == 1 {
-                js_number(&items[0])
-            } else {
-                f64::NAN
-            }
-        }
-        Value::Object(_) => f64::NAN,
-    }
-}
 
 /// JS `Boolean(value)` 的真值判定。
 fn js_truthy(value: &Value) -> bool {

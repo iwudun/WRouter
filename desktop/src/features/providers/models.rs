@@ -20,14 +20,6 @@ use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-fn vm_lang(lang: Lang) -> wr_viewmodel::Lang {
-    if lang.is_zh() {
-        wr_viewmodel::Lang::Zh
-    } else {
-        wr_viewmodel::Lang::En
-    }
-}
-
 /// 价格徽标（`Unpriced` 或 `¥x / ¥y` + 悬停明细）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceBadge {
@@ -125,7 +117,7 @@ pub fn model_price_badge(provider: &GatewayProviderConfig, model: &str, lang: La
             None => format!(
                 "{} {}",
                 t(lang, TextKey::CacheReadPrice),
-                t(lang, TextKey::InputPrice11983f)
+                t(lang, TextKey::InputPricePlaceholder)
             ),
         },
         match cache_write {
@@ -133,7 +125,7 @@ pub fn model_price_badge(provider: &GatewayProviderConfig, model: &str, lang: La
             None => format!(
                 "{} {}",
                 t(lang, TextKey::CacheWritePrice),
-                t(lang, TextKey::InputPrice11983f)
+                t(lang, TextKey::InputPricePlaceholder)
             ),
         },
     ];
@@ -205,7 +197,7 @@ fn check_badge(ui: &mut Ui<'_>, lang: Lang, record: &model_ops::ModelCheckRecord
     .collect::<Vec<_>>()
     .join(" · ");
     let checked_at =
-        wr_viewmodel::datetime::format_timestamp_millis(record.checked_at_ms, vm_lang(lang));
+        wr_viewmodel::datetime::format_timestamp_millis(record.checked_at_ms, lang.to_viewmodel());
     let title = format!("{}: {checked_at}\n{detail}", t(lang, TextKey::LastChecked));
     let badge = ui.badge(t(lang, state_key));
     let badge = if record.supported {

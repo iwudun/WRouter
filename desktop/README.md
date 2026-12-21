@@ -23,7 +23,6 @@ Linux 与 Docker 不提供桌面壳或网页界面（管理走 HTTP API，见 `d
 | `src/features/` | 按域聚合的视图与状态：config（保存内核）/ shell / quickstart / settings / gateway / prefs / api_keys / model_groups / providers / call_logs / usage_stats / call_log_detail |
 | `src/widgets/` | 自绘组件：宽表、图表、使用日历、排行、Markdown、JSON 树、会话查看器、日志正文查看器 |
 | `tests/` | cpui-test 集成用例（按键定位、虚拟时钟、像素快照 64 张基线）、字体、SSE、后端生命周期 |
-| `poc/` | P0 预研示例（保留作验证记录） |
 
 ## 常用命令
 

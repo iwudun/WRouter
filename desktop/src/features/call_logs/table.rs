@@ -61,11 +61,11 @@ pub fn header(ui: &mut Ui<'_>, lang: crate::ui::i18n::Lang, columns: &[Column]) 
         Some(t(lang, TextKey::Time)),
         Some(t(lang, TextKey::RequestID)),
         Some(t(lang, TextKey::Model)),
-        Some(t(lang, TextKey::Key68a7b2)),
+        Some(t(lang, TextKey::Key)),
         Some(t(lang, TextKey::Status)),
         Some(t(lang, TextKey::Usage)),
-        Some(t(lang, TextKey::CacheHitRateA63a32)),
-        Some(t(lang, TextKey::CostA96d39)),
+        Some(t(lang, TextKey::CacheHitRateColumn)),
+        Some(t(lang, TextKey::CostColumn)),
         Some(t(lang, TextKey::FirstTokenTotal)),
         Some(t(lang, TextKey::DecodeOutputSpeed)),
     ];
@@ -304,7 +304,7 @@ pub fn row_cells(
             "{} {} · {} {}",
             t(lang, TextKey::Input),
             format_compact_number(item.input_tokens as f64, locale),
-            t(lang, TextKey::CacheReadF68b09),
+            t(lang, TextKey::CacheReadShort),
             cache_read,
         );
         let mut second_line = format!(
@@ -315,14 +315,14 @@ pub fn row_cells(
         if item.reasoning_tokens > 0 {
             second_line.push_str(&format!(
                 " · {} {}",
-                t(lang, TextKey::Reasoning1f3e67),
+                t(lang, TextKey::ReasoningThinking),
                 format_compact_number(item.reasoning_tokens as f64, locale)
             ));
         }
         if item.cache_write_tokens > 0 {
             second_line.push_str(&format!(
                 " · {} {}",
-                t(lang, TextKey::CacheWrite11f6ef),
+                t(lang, TextKey::CacheWriteShort),
                 cache_write
             ));
         }
@@ -330,7 +330,7 @@ pub fn row_cells(
             "{}: {} · {}: {}",
             t(lang, TextKey::Input),
             format_compact_number(item.input_tokens as f64, locale),
-            t(lang, TextKey::CacheReadF68b09),
+            t(lang, TextKey::CacheReadShort),
             format_compact_number(item.cache_read_tokens as f64, locale)
         );
         let second_title = format!(
@@ -346,7 +346,7 @@ pub fn row_cells(
             } else {
                 String::new()
             },
-            t(lang, TextKey::CacheWrite11f6ef),
+            t(lang, TextKey::CacheWriteShort),
             format_compact_number(item.cache_write_tokens as f64, locale)
         );
         ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
@@ -402,7 +402,7 @@ pub fn row_cells(
             .mono()
             .text_size(12.5)
             .font_medium()
-            .tooltip(t(lang, TextKey::CostA96d39).to_owned());
+            .tooltip(t(lang, TextKey::CostColumn).to_owned());
     });
 
     // 9) 首字 / 总耗时（在途本地插值并在 answerEndMs 冻结）。
@@ -417,7 +417,7 @@ pub fn row_cells(
             .text_size(12.5)
             .font_medium()
             .when(in_flight, |text| {
-                text.tooltip(t(lang, TextKey::Running24e817).to_owned())
+                text.tooltip(t(lang, TextKey::RunningInProgress).to_owned())
             });
     });
 

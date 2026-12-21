@@ -852,7 +852,7 @@ fn render_toolbar(
                     .small();
             }
             if show_tree {
-                let expand_label = t(lang, TextKey::ExpandAll52840c).to_owned();
+                let expand_label = t(lang, TextKey::ExpandAll).to_owned();
                 if ui
                     .button("")
                     .icon(icons::icon_source("ChevronsUpDown", muted))

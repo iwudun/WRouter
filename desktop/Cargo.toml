@@ -5,10 +5,10 @@
 #   2) CPUI 依赖树不污染 backend/Cargo.lock；
 #   3) 桌面壳可以独立 cargo build / test，不牵动后端门禁。
 #
-# 根包 wrouter-desktop 是正式壳（P1 起替换旧桌面壳）；poc 是 P0 预研示例，保留作验证记录。
+# 根包 wrouter-desktop 是正式壳（P1 起替换旧桌面壳）；P0 预研示例已归档删除，历史见提交 0e9c4d6。
 [workspace]
 resolver = "3"
-members = ["poc"]
+members = []
 
 [workspace.package]
 version = "0.0.0"

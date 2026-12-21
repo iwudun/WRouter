@@ -110,7 +110,7 @@ pub(crate) fn card(
                     stat(
                         ui,
                         lang,
-                        t(lang, TextKey::Key68a7b2),
+                        t(lang, TextKey::Key),
                         item.api_key_name
                             .as_deref()
                             .filter(|value| !value.is_empty())
@@ -264,7 +264,7 @@ pub(crate) fn card(
                     let input_sub = (item.cache_read_tokens > 0).then(|| {
                         format!(
                             "{} {}",
-                            t(lang, TextKey::CacheReadF68b09),
+                            t(lang, TextKey::CacheReadShort),
                             exact(item.cache_read_tokens)
                         )
                     });
@@ -296,7 +296,7 @@ pub(crate) fn card(
                     let cache_sub = (item.cache_write_tokens > 0).then(|| {
                         format!(
                             "{} {}",
-                            t(lang, TextKey::CacheWrite11f6ef),
+                            t(lang, TextKey::CacheWriteShort),
                             exact(item.cache_write_tokens)
                         )
                     });

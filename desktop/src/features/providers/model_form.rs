@@ -378,7 +378,7 @@ fn pricing_section(
             muted,
         );
     });
-    let equals_placeholder = t(lang, TextKey::InputPrice11983f).to_owned();
+    let equals_placeholder = t(lang, TextKey::InputPricePlaceholder).to_owned();
     ui.row().w_fill().min_w(0.0).gap(8.0).children(|ui| {
         price_input_cell(
             ui,

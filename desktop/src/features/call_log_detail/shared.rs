@@ -22,14 +22,6 @@ pub(crate) fn exact_or_dash(value: Option<f64>, locale: NumberUnitLocale) -> Str
     }
 }
 
-/// 当前 epoch 毫秒（在途计时与 header 摘要用）。
-pub(crate) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|value| value.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 /// 带可见文案的复制按钮（成功显示对勾 +「已复制」）。返回是否被点击。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn copy_text_button(

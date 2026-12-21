@@ -9,7 +9,6 @@
 //!   界面状态与流程。
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use wr_viewmodel::dto::config::ProxyPreset;
@@ -31,34 +30,11 @@ use crate::features::providers::state::ToastMessage;
 use crate::features::providers::{ProvidersAction, advanced_ops, credential_ops};
 use crate::ui::components::headers_editor::HeaderRow;
 use crate::ui::feedback::CopiedFeedback;
+use crate::ui::format::number_text;
 use crate::ui::i18n::{Lang, TextKey, t};
 
 /// 测速总超时（秒）；与后端 `speedtest.rs` 默认值一致。
 pub const SPEED_TEST_TIMEOUT_SECS: u32 = 10;
-
-fn now_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as f64)
-        .unwrap_or(0.0)
-}
-
-/// 权重显示文本（整数不带小数点；行内权重按钮与初始草稿共用）。
-pub fn format_weight(value: f64) -> String {
-    number_text(value)
-}
-
-/// 数字按 JS `String(number)` 口径转文本（整数不带小数点）。
-fn number_text(value: f64) -> String {
-    if !value.is_finite() {
-        return String::new();
-    }
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        format!("{value}")
-    }
-}
 
 fn value_number_text(value: Option<&Value>) -> String {
     value
@@ -507,7 +483,7 @@ fn normalize_speed_url(url: &str) -> String {
 fn validate_speed_url(candidate: &str, entries: &[SpeedEntry]) -> Result<String, TextKey> {
     let trimmed = candidate.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
-        return Err(TextKey::EnterAValidURL19e5f5);
+        return Err(TextKey::EnterAValidAddress);
     }
     let lower = trimmed.to_ascii_lowercase();
     let rest = if let Some(rest) = lower.strip_prefix("http://") {
@@ -517,11 +493,11 @@ fn validate_speed_url(candidate: &str, entries: &[SpeedEntry]) -> Result<String,
     } else if trimmed.contains("://") {
         return Err(TextKey::OnlyHttpAndHttpsURLsAreSupported);
     } else {
-        return Err(TextKey::EnterAValidURL19e5f5);
+        return Err(TextKey::EnterAValidAddress);
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     if host.is_empty() {
-        return Err(TextKey::EnterAValidURL19e5f5);
+        return Err(TextKey::EnterAValidAddress);
     }
     let sanitized = normalize_speed_url(trimmed);
     if entries.iter().any(|entry| entry.url == sanitized) {
@@ -699,7 +675,7 @@ impl ProviderDetailState {
             .iter()
             .any(|account| account.label.as_deref().unwrap_or("").trim().is_empty())
         {
-            let base = t(lang, TextKey::Key68a7b2).to_owned();
+            let base = t(lang, TextKey::Key).to_owned();
             kernel.edit_action(|config| {
                 credential_ops::fill_default_labels(config, provider_id, &base);
             });
@@ -786,7 +762,7 @@ impl ProviderDetailState {
         self.check_selection.clear();
         match result {
             Ok(report) => {
-                let checked_at = now_ms();
+                let checked_at = crate::runtime::now_ms() as f64;
                 let records = model_ops::model_check_records_from_report(&report, checked_at);
                 let entry = self
                     .check_records
@@ -1217,7 +1193,7 @@ impl ProviderDetailState {
                     }
                 }
                 self.stats = next;
-                self.stats_fetched_at_ms = now_ms();
+                self.stats_fetched_at_ms = crate::runtime::now_ms() as f64;
                 self.stats_error = None;
             }
             Err(message) => {
@@ -1414,7 +1390,7 @@ impl ProviderDetailState {
     ) {
         self.add_key_dialog = Some(AddKeyState {
             provider_id: provider_id.to_owned(),
-            label: next_provider_account_label(accounts, t(lang, TextKey::Key68a7b2)),
+            label: next_provider_account_label(accounts, t(lang, TextKey::Key)),
             api_key: String::new(),
             weight: "1".to_owned(),
             revealed: false,
@@ -1468,7 +1444,7 @@ impl ProviderDetailState {
             return false;
         }
         let label = match dialog.label.trim() {
-            "" => next_provider_account_label(accounts, t(lang, TextKey::Key68a7b2)),
+            "" => next_provider_account_label(accounts, t(lang, TextKey::Key)),
             trimmed => trimmed.to_owned(),
         };
         let weight = if fixed_mode {

@@ -12,6 +12,7 @@ use crate::features::providers::ProvidersContext;
 use crate::features::providers::detail_state::{ConnectivityOutcome, ProviderDetailState};
 use crate::features::providers::endpoints::wire_label;
 use crate::features::providers::models::{translate_probe_message, translate_probe_warning_text};
+use crate::ui::format::number_text;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
@@ -297,12 +298,4 @@ fn result_card(
         }
         let _ = available;
     });
-}
-
-fn number_text(value: f64) -> String {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        format!("{value}")
-    }
 }

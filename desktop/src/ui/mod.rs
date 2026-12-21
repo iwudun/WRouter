@@ -4,6 +4,7 @@
 pub mod components;
 pub mod feedback;
 pub mod fonts;
+pub mod format;
 pub mod i18n;
 pub mod icons;
 pub mod layout;

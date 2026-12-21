@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+use crate::common::{base36, random_base36};
 use crate::config::normalize_provider_proxy;
 use crate::dto::config::{ProviderProxyOverride, ProxyPreset, ProxyUpstreamConfig};
 use crate::dto::providers::GatewayProviderConfig;
@@ -28,27 +29,6 @@ pub const PROXY_TEST_TARGETS: [&str; 7] = [
 
 /// 常见默认端口（仅作输入框虚字提示，新预设不预填端口）。
 pub const DEFAULT_PROXY_PRESET_PORT: i64 = 7890;
-
-const BASE36_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-
-fn base36(mut value: u64) -> String {
-    if value == 0 {
-        return "0".to_owned();
-    }
-    let mut digits = Vec::new();
-    while value > 0 {
-        digits.push(BASE36_ALPHABET[(value % 36) as usize] as char);
-        value /= 36;
-    }
-    digits.iter().rev().collect()
-}
-
-fn random_base36(length: usize) -> String {
-    let bytes = uuid::Uuid::new_v4().into_bytes();
-    (0..length)
-        .map(|index| BASE36_ALPHABET[(bytes[index % bytes.len()] as usize) % 36] as char)
-        .collect()
-}
 
 /// 预设地址解析结果（`{ host, port }`）。
 #[derive(Clone, Debug, PartialEq, Eq)]

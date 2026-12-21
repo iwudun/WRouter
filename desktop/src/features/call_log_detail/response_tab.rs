@@ -347,7 +347,7 @@ fn flow_view(
                             .button(format!("{marker} ◆ REASONING"))
                             .ghost()
                             .small()
-                            .tooltip(t(lang, TextKey::Reasoning1f3e67).to_owned())
+                            .tooltip(t(lang, TextKey::ReasoningThinking).to_owned())
                             .clicked()
                         {
                             *reasoning_open = !*reasoning_open;

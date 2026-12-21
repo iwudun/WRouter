@@ -10,7 +10,7 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::common::{is_plain_record, string_value, unique_strings};
+use crate::common::{is_plain_record, js_number, string_value, unique_strings};
 use crate::dto::config::{ApiKeyConfig, ApiKeyLimitConfig, AppConfig};
 use crate::format::DisplayCurrency;
 
@@ -251,41 +251,6 @@ pub struct ApiKeyListItem {
 // ---------------------------------------------------------------------------
 // JS 语义辅助
 // ---------------------------------------------------------------------------
-
-/// JS `Number(value)` 的 JSON 值语义近似。
-fn js_number(value: &Value) -> f64 {
-    match value {
-        Value::Null => 0.0,
-        Value::Bool(flag) => {
-            if *flag {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
-        Value::String(text) => js_number_str(text),
-        Value::Array(items) => {
-            if items.is_empty() {
-                0.0
-            } else if items.len() == 1 {
-                js_number(&items[0])
-            } else {
-                f64::NAN
-            }
-        }
-        Value::Object(_) => f64::NAN,
-    }
-}
-
-fn js_number_str(text: &str) -> f64 {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        0.0
-    } else {
-        trimmed.parse::<f64>().unwrap_or(f64::NAN)
-    }
-}
 
 /// JS `String(value)` 的 JSON 值语义近似。
 fn js_string(value: &Value) -> String {

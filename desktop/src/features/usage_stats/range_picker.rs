@@ -4,7 +4,6 @@
 
 use chrono::{Datelike, Duration, NaiveDate};
 use cpui::{Style, Ui};
-use wr_viewmodel::Lang;
 use wr_viewmodel::datetime::{format_date_long, format_month_year};
 use wr_viewmodel::options::usage_range_options;
 use wr_viewmodel::usage::{
@@ -21,10 +20,6 @@ use crate::ui::icons;
 pub struct RangePickerContext {
     pub lang: UiLang,
     pub today: NaiveDate,
-}
-
-fn vm_lang(lang: UiLang) -> Lang {
-    if lang.is_zh() { Lang::Zh } else { Lang::En }
 }
 
 /// 预设范围值 → 文案键。
@@ -194,7 +189,7 @@ fn picker_panel(
                 {
                     state.picker_shift_month(-1);
                 }
-                ui.text(format_month_year(shown, vm_lang(lang)))
+                ui.text(format_month_year(shown, lang.to_viewmodel()))
                     .text_size(11.5)
                     .font_medium();
                 let next_aria = t(lang, TextKey::NextMonth).to_owned();
@@ -218,10 +213,10 @@ fn picker_panel(
             TextKey::M,
             TextKey::T,
             TextKey::W,
-            TextKey::T826929,
+            TextKey::WeekdayThursday,
             TextKey::F,
             TextKey::S,
-            TextKey::S14bb94,
+            TextKey::WeekdaySunday,
         ];
         ui.row().w_fill().items_center().children(|ui| {
             for key in week_head {
@@ -274,7 +269,7 @@ fn picker_panel(
                                 }
                                 _ => false,
                             };
-                            let label = format_date_long(*date, vm_lang(lang));
+                            let label = format_date_long(*date, lang.to_viewmodel());
                             let button = ui
                                 .button(date.day().to_string())
                                 .small()

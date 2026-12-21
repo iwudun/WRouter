@@ -361,7 +361,7 @@ fn attempt_card(
             if is_original {
                 let _ = ui.badge(t(lang, TextKey::Original).to_owned());
             } else {
-                let badge = ui.badge(t(lang, TextKey::Retry7fb341).to_owned());
+                let badge = ui.badge(t(lang, TextKey::RetryRequest).to_owned());
                 badge.primary();
             }
             if let Some(code) = attempt.status_code {
@@ -872,7 +872,7 @@ fn captured_section(ui: &mut Ui<'_>, lang: Lang, label: &str, tree: &mut JsonTre
                     if all_open {
                         TextKey::CollapseAll
                     } else {
-                        TextKey::ExpandAll52840c
+                        TextKey::ExpandAll
                     },
                 )
                 .to_owned();

@@ -13,7 +13,7 @@ use crate::features::call_log_detail::state::{
     DetailTab,
 };
 use crate::features::call_log_detail::{
-    attempts_tab, dialogs, overview, request_tab, response_tab, shared,
+    attempts_tab, dialogs, overview, request_tab, response_tab,
 };
 use crate::ui::ClipboardFn;
 use crate::ui::components::surface;
@@ -88,8 +88,8 @@ pub fn view(
                                         });
                                 }
                                 Some(item) => {
-                                    let now_ms = shared::now_ms();
-                                    overview::card(ui, item, ctx, shared::now_ms());
+                                    let now_ms = crate::runtime::now_ms();
+                                    overview::card(ui, item, ctx, crate::runtime::now_ms());
                                     if is_in_flight(item) {
                                         info_card(
                                             ui,
@@ -210,7 +210,7 @@ fn header(
                 } else {
                     "-".to_owned()
                 };
-                let duration = format_duration(display_duration_ms(item, shared::now_ms()));
+                let duration = format_duration(display_duration_ms(item, crate::runtime::now_ms()));
                 ui.column().items_end().gap(2.0).children(|ui| {
                     ui.text(format_log_datetime(&item.created_at))
                         .text_size(10.5)

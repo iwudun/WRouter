@@ -35,6 +35,15 @@ impl Lang {
         }
     }
 
+    /// 视图模型语言（日期时间/数字单位格式化等 `wr-viewmodel` 调用用）。
+    pub fn to_viewmodel(self) -> wr_viewmodel::Lang {
+        if self.is_zh() {
+            wr_viewmodel::Lang::Zh
+        } else {
+            wr_viewmodel::Lang::En
+        }
+    }
+
     /// 是否中文（数字单位等口径判断用）。
     pub const fn is_zh(self) -> bool {
         matches!(self, Lang::Zh)
@@ -77,5 +86,41 @@ mod tests {
         assert_eq!(Lang::En.text(TextKey::NavProviders), "Model management");
         assert_eq!(Lang::Zh.text(TextKey::SettingsTitle), "设置");
         assert_eq!(Lang::En.text(TextKey::SettingsTitle), "Settings");
+    }
+
+    #[test]
+    fn all_matches_enum_variants_without_duplicates() {
+        let source = include_str!("keys.rs");
+        let (enum_src, all_src) = source
+            .split_once("pub const ALL")
+            .expect("keys.rs 缺少 TextKey::ALL");
+        let variants: std::collections::HashSet<&str> = enum_src
+            .lines()
+            .filter_map(|line| {
+                let trimmed = line.trim();
+                if trimmed.starts_with("///") || !trimmed.ends_with(',') {
+                    return None;
+                }
+                let name = trimmed.trim_end_matches(',');
+                if !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric()) {
+                    Some(name)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let all: Vec<&str> = all_src
+            .split("TextKey::")
+            .skip(1)
+            .filter_map(|part| part.split(|ch: char| !ch.is_ascii_alphanumeric()).next())
+            .collect();
+        let unique: std::collections::HashSet<&str> = all.iter().copied().collect();
+        assert_eq!(unique.len(), all.len(), "TextKey::ALL 含重复项");
+        assert_eq!(
+            unique.len(),
+            variants.len(),
+            "TextKey::ALL 与枚举变体数量不一致"
+        );
+        assert_eq!(unique, variants, "TextKey::ALL 与枚举变体集合不一致");
     }
 }

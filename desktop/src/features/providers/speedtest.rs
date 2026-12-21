@@ -10,18 +10,11 @@ use crate::features::config::ConfigKernel;
 use crate::features::providers::detail_state::ProviderDetailState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, advanced_ops};
 use crate::ui::feedback;
+use crate::ui::format::number_text;
 use crate::ui::i18n::{TextKey, t};
 use crate::ui::icons;
 
 pub const SPEED_TEST_DIALOG_KEY: &str = "provider-speed-test";
-
-fn number_text(value: f64) -> String {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        format!("{value}")
-    }
-}
 
 fn latency_color(theme: &cpui::Theme, latency: f64) -> cpui::Color {
     if latency < 300.0 {

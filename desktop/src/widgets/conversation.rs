@@ -131,7 +131,7 @@ impl ConversationUiState {
                 }
                 ui.checkbox(
                     &mut self.settings.show_reasoning,
-                    t(lang, TextKey::Reasoning1f3e67).to_owned(),
+                    t(lang, TextKey::ReasoningThinking).to_owned(),
                 );
                 ui.checkbox(
                     &mut self.settings.show_tool_args,
@@ -147,7 +147,7 @@ impl ConversationUiState {
                     if self.settings.expand_all {
                         TextKey::CollapseAll
                     } else {
-                        TextKey::ExpandAll52840c
+                        TextKey::ExpandAll
                     },
                 );
                 if ui
@@ -534,7 +534,7 @@ impl ConversationUiState {
                     .button(format!("{marker} ◆ REASONING"))
                     .ghost()
                     .small()
-                    .tooltip(t(lang, TextKey::Reasoning1f3e67).to_owned())
+                    .tooltip(t(lang, TextKey::ReasoningThinking).to_owned())
                     .clicked()
                 {
                     self.toggle_collapsed(&key);
@@ -1173,7 +1173,7 @@ fn collapse_block(
         .w_fill();
     if long && !expand_all {
         let label = if collapsed {
-            format!("{}（{} chars）▼", t(lang, TextKey::ExpandAll52840c), length)
+            format!("{}（{} chars）▼", t(lang, TextKey::ExpandAll), length)
         } else {
             format!("{} ▲", t(lang, TextKey::Collapse))
         };

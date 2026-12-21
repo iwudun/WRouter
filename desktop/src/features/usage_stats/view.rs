@@ -262,7 +262,7 @@ fn toolbar(
                 if let Some(gateway_state) = ctx.gateway_state {
                     let running = gateway_state == "running";
                     let label = if running {
-                        t(lang, TextKey::RunningF1e392)
+                        t(lang, TextKey::RunningLabel)
                     } else {
                         t(lang, TextKey::NotRunning)
                     };
@@ -349,9 +349,9 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
                                         format_compact_number(totals.input_tokens as f64, locale),
                                         t(lang, TextKey::Output),
                                         format_compact_number(totals.output_tokens as f64, locale),
-                                        t(lang, TextKey::CacheReadF68b09),
+                                        t(lang, TextKey::CacheReadShort),
                                         format_compact_number(totals.cache_tokens as f64, locale),
-                                        t(lang, TextKey::CacheWrite11f6ef),
+                                        t(lang, TextKey::CacheWriteShort),
                                         format_compact_number(
                                             totals.cache_write_tokens as f64,
                                             locale
@@ -405,7 +405,7 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
                         let priced = (totals.request_count - unpriced).max(0);
                         stat_block(
                             ui,
-                            t(lang, TextKey::CostA96d39),
+                            t(lang, TextKey::CostColumn),
                             format_cost(Some(totals.cost_usd), ctx.currency, ctx.usd_cny_rate, locale),
                             Some(t(lang, TextKey::TotalCost).to_owned()),
                             |ui| {
@@ -551,7 +551,7 @@ fn ranking_card(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &UsageStats
                 let metric_tabs: [(RankingMetric, TextKey); 7] = [
                     (RankingMetric::Tokens, TextKey::Tokens),
                     (RankingMetric::Requests, TextKey::Requests),
-                    (RankingMetric::Cost, TextKey::CostA96d39),
+                    (RankingMetric::Cost, TextKey::CostColumn),
                     (RankingMetric::FirstByte, TextKey::FirstByte),
                     (RankingMetric::Decode, TextKey::Decode),
                     (RankingMetric::Cache, TextKey::Cache),
