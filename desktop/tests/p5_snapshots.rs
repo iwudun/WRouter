@@ -19,9 +19,16 @@ use wrouter_desktop::ui::i18n::Lang;
 fn api_keys_state() -> AppState {
     let mut state = ready_state(Lang::Zh);
     let mut config = support::sample_config();
+    // 用本地时间构造时间串：快照在任意时区的 runner 上显示同一组本地数字。
+    let created_on =
+        wr_viewmodel::datetime::local_datetime_iso(2026, 12, 2, 12, 0).expect("合法本地时间");
+    let created_off =
+        wr_viewmodel::datetime::local_datetime_iso(2026, 11, 18, 8, 30).expect("合法本地时间");
+    let created_dry =
+        wr_viewmodel::datetime::local_datetime_iso(2026, 12, 10, 9, 0).expect("合法本地时间");
     let keys: Value = json!([
         {
-            "createdAt": "2026-12-02T12:00:00.000Z",
+            "createdAt": created_on,
             "enabled": true,
             "id": "k-on",
             "key": "sk-online-secret-value-0001",
@@ -29,14 +36,14 @@ fn api_keys_state() -> AppState {
             "models": ["Provider A/model-a"]
         },
         {
-            "createdAt": "2026-11-18T08:30:00.000Z",
+            "createdAt": created_off,
             "enabled": false,
             "id": "k-off",
             "key": "sk-ofline-secret-value-0002",
             "name": "Backup Key"
         },
         {
-            "createdAt": "2026-12-10T09:00:00.000Z",
+            "createdAt": created_dry,
             "id": "k-dry",
             "key": "sk-drying-secret-value-0003",
             "limits": {"maxCost": 17, "maxCostCurrency": "CNY", "quotaLifetime": true},
@@ -95,7 +102,8 @@ fn api_keys_open(
         "k-dry": { "costUsd": 0.4444, "lifetime": true, "totals": { "costUsd": 0.4444, "requestCount": 6, "totalTokens": 9000 } }
     });
     rpc.lock().unwrap().last_used = json!({
-        "k-on": "2026-12-20T11:30:00Z"
+        "k-on": wr_viewmodel::datetime::local_datetime_iso(2026, 12, 20, 19, 30)
+            .expect("合法本地时间")
     });
     let client = client_for(&rpc);
     let mut app = DesktopApp::for_harness_with_client(state, client);

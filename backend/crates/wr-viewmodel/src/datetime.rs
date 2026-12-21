@@ -163,6 +163,23 @@ pub fn format_datetime_full(value: &str, lang: Lang) -> Option<String> {
     ))
 }
 
+/// 按本地日期时间构造 RFC 3339 串（测试夹具 / 需要「本地显示恒定」的场景用：
+/// 同一组数字在不同时区的机器上回读显示一致）。
+pub fn local_datetime_iso(
+    year: i32,
+    month: u32,
+    day: u32,
+    hour: u32,
+    minute: u32,
+) -> Option<String> {
+    let date = NaiveDate::from_ymd_opt(year, month, day)?;
+    let naive = date.and_hms_opt(hour, minute, 0)?;
+    Local
+        .from_local_datetime(&naive)
+        .single()
+        .map(|dt| dt.to_rfc3339())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +247,12 @@ mod tests {
                 .unwrap()
                 .contains("2000年1月2日")
         );
+        // 本地时间构造的串回读后显示同一组本地数字（跨时区快照稳定）。
+        let iso = local_datetime_iso(2026, 12, 2, 12, 34).unwrap();
+        let (day, time, _) = format_timestamp_parts(&iso, Lang::Zh).unwrap();
+        assert_eq!(day, "2026/12/02");
+        assert_eq!(time, "12:34");
+        assert!(local_datetime_iso(2026, 2, 30, 0, 0).is_none());
     }
 
     #[test]
