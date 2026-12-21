@@ -489,3 +489,12 @@
 - **why**：P10 删除 `frontend/` 时暴露出多处隐式依赖：`gen-i18n.mjs` 读前端词表/源码、`build-icon-assets.mjs` 读 `frontend/node_modules/lucide-react`、`packaging/build-icons.mjs` 的 logo 源在 `frontend/src/assets/logo.png`、`scripts/build.mjs` 预检要求 `frontend/node_modules`、`sync-version.mjs` 同步前端包与 `fallbacks.ts`、`validate-capabilities.mjs` 解析前端桥、`setup-dev.mjs` 安装前端依赖；另外旧壳目录与 `desktop/node_modules/` 作为未跟踪残留仍在磁盘上。直接删目录会让 i18n:check、build:icons、build:rpm、契约校验全挂。
 - **证据**：seen 1（2026-12-21，P10 收口：删除 `frontend/` 与旧桌面壳残留，同步改写 10+ 脚本/工作流与文档、清理旧壳与 `desktop/node_modules` 未跟踪目录）。
 - **应用**：任何「前端退场 / 壳替换 / 子系统删除」的收口阶段；先列引用清单再删，删完跑全量质量门与残留 grep。
+
+### L-046
+
+**纯结构拆分先冻结基线、只做等价搬家，像素差异先回退不重录**
+
+- **规则**：纯结构/清理重构（拆文件、拆函数、合并重复小工具、改名）前先冻结测试计数、测试名清单与快照基线；每次搬家后立即编译+测试；**快照只读**（`CPUI_UPDATE_SNAPSHOTS` 不使用），任一像素差异视为行为改变，回退该处定位而不是重录基线；小工具合并前逐份比对语义并补边界单测（差异如 NaN/inf/`-0.0` 写入注释）。
+- **why**：纯结构改动的唯一回归护栏是既有测试与 64 张像素快照；CPUI 视图 builder 拆分若隐式改动了控件顺序/间距/文案，重录基线会把缺陷合法化。实际实施中按阶段独立 commit（S1~S5）与 DCO 签名，可单阶段 `git revert`。
+- **证据**：seen 1（2026-12-21，CPUI 收口 S0~S5：`desktop/src` 11 个 >1,000 行文件清零、生产 ≥200 行函数清零；桌面测试 569→572、后端 1273→1275，64 张快照全程零重录；S1~S4 提交 `d953c31`/`b5b72cf`/`6241b06`/`92a2b8d`）。
+- **应用**：任何大规模代码收口/拆目录/抽函数任务；先按 `git log` 固定基线 commit，再按阶段验证并回写方案实施记录。

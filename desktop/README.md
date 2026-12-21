@@ -14,15 +14,32 @@ Linux 与 Docker 不提供桌面壳或网页界面（管理走 HTTP API，见 `d
 | `assets/logo.png` | 图标源图（`npm run build:icons` 的输入） |
 | `src/main.rs` | 入口：`SingleInstance::acquire("com.wrouter.desktop")` 为第一步（D9） |
 | `src/lib.rs` | `run()`：装配设置 → 壳日志 → 起后端等就绪 → CPUI 窗口 |
-| `src/app.rs` | `DesktopApp`（`App::update/ui/close_requested`）：全部状态与异步结果落地；路由切换、配置内核、RPC 槽、导出对话框等 |
+| `src/app/` | `DesktopApp` 装配与生命周期（`mod.rs`）、`AppState`（`state.rs`）、RPC 发送与结果按域分发（`rpc.rs` + `rpc/{shell,gateway,proxy,settings,api_keys,providers,call_logs,usage_stats}.rs`）、动作/定时/对话框（`actions.rs`/`timers.rs`/`dialogs.rs`）、测试（`tests.rs`） |
 | `src/backend/` | 同进程托管 `wr-server`（spawn / health_probe / build_settings / 随包契约定位 / log_dir） |
 | `src/client/` | `ManagementApi` trait + 23 方法表 + 同步 HTTP；SSE 帧解析/重连/停机；错误信封解析 |
 | `src/runtime/` | `Update` 通道与 Waker、后台线程（SSE/RPC/静默刷新/定时唤醒）、定时表、失效表与合并器、取数槽 |
 | `src/platform/` | 单实例、开机自启（HKCU Run `WRouter`，带引号路径）、外链白名单、导出落盘、剪贴板、系统语言、系统消息框 |
-| `src/ui/` | 主题 token 映射、版式常量、字体装配、lucide→cpui 图标映射、i18n（`TextKey` 795 条，zh/en 穷尽匹配，手工维护）、基础控件 |
-| `src/features/` | 按域聚合的视图与状态：config（保存内核）/ shell / quickstart / settings / gateway / prefs / api_keys / model_groups / providers / call_logs / usage_stats / call_log_detail |
-| `src/widgets/` | 自绘组件：宽表、图表、使用日历、排行、Markdown、JSON 树、会话查看器、日志正文查看器 |
-| `tests/` | cpui-test 集成用例（按键定位、虚拟时钟、像素快照 64 张基线）、字体、SSE、后端生命周期 |
+| `src/ui/` | 主题 token 映射、版式常量、字体装配、lucide→cpui 图标映射、i18n（`TextKey` 791 条，zh/en 穷尽匹配，手工维护）、基础控件、`format.rs`（`number_text`/`format_weight`） |
+| `src/features/` | 按域聚合的视图与状态：config / shell / quickstart / settings / gateway / prefs / api_keys / model_groups / providers / call_logs / usage_stats / call_log_detail。`providers/` 内分 `detail/`（视图+状态）、`state/`、`model/`、`model_ops/`；`api_keys/`、`model_groups/`、`call_log_detail/` 等长域同样按子模块组织（公开路径由 `mod.rs` re-export 保持） |
+| `src/widgets/` | 自绘组件：宽表、图表、使用日历、排行、Markdown（`markdown/`）、JSON 树、会话查看器（`conversation/`）、日志正文查看器（`log_body/`） |
+| `tests/` | cpui-test 集成用例（按键定位、虚拟时钟、像素快照 64 张基线）、字体、SSE、后端生命周期；快照测试按域命名：`api_keys_model_groups_snapshots.rs`、`providers_list_snapshots.rs`、`provider_detail_snapshots.rs`、`call_logs_usage_stats_snapshots.rs`、`call_log_detail_snapshots.rs`、`quickstart_snapshots.rs`、`settings_snapshots.rs` |
+
+## 按问题找入口
+
+| 要改什么 | 入口与链路 |
+|---|---|
+| 管理面 RPC / 结果落地 | `client/management.rs` 方法表 → `app/rpc.rs` 分发 → `app/rpc/<域>.rs` → `features/<域>/state*` → `view*.rs` → `wr-viewmodel` → `desktop/tests/` 对应用例 |
+| 文案 / i18n | `ui/i18n/{keys,zh,en}.rs` 四步（枚举 → zh → en → `ALL`）+ `ui/i18n/mod.rs` 守卫测试；改键前全仓 grep 引用 |
+| 界面区块 | `features/<域>/view*.rs` 或 `ui/components/` / `widgets/`；对应快照：路由密钥/模型分组 → `api_keys_model_groups_snapshots.rs`；供应商列表 → `providers_list_snapshots.rs`；供应商详情 → `provider_detail_snapshots.rs`；调用日志/用量统计 → `call_logs_usage_stats_snapshots.rs`；日志详情 → `call_log_detail_snapshots.rs`；快速开始/设置 → `quickstart_snapshots.rs` / `settings_snapshots.rs` |
+| 供应商域 | `features/providers/{page,detail,list,endpoints,models,model_form,models_fetch,credentials,connectivity,speedtest,advanced,dialogs}.rs`；状态/逻辑在 `detail/`、`state/`、`model/`、`model_ops/` |
+| 日志解析/预览 | `wr-viewmodel/src/logs/{stream_aggregate,body_preview,body_core,format,partial_json}.rs` + `dto/logs.rs`；界面 `widgets/{log_body,conversation,json_tree}` 与 `features/call_log_detail/` |
+
+## 代码组织与拆分规则
+
+- 生产文件目标 ≤ 800 行、硬上限 1,000 行（i18n 三表与测试文件豁免）；生产 ≥ 200 行函数清零为硬门，≥ 100 行函数仅作观察、不作门禁。
+- 子模块命名不得与同级视图模块同名；拆目录后保持原模块路径（`mod.rs` re-export 既有公开项）。
+- 新代码测试放置：状态机/纯逻辑单测用外挂 `*_tests.rs` 或 `<模块>/tests.rs`；视图辅助、快照与交互测试放 `desktop/tests/`；不批量迁移存量内联测试。
+- 公共组件仅抽「≥ 3 个 feature 且 ≥ 20 行、视觉完全同构」的块（当前确认弹窗/section helper 未达门槛，不抽）。
 
 ## 常用命令
 
