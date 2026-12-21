@@ -31,6 +31,7 @@ impl Lang {
 }
 
 pub mod api_keys;
+pub mod call_log_detail;
 pub mod call_logs;
 pub mod common;
 pub mod config;

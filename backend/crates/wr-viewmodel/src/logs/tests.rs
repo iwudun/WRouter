@@ -1555,3 +1555,22 @@ fn log_body_cache_is_lru_and_forget_clears_entry() {
     cache.forget("a");
     assert_eq!(cache.children("a", "$").total, 0);
 }
+
+#[test]
+fn log_body_cache_children_limit_supports_load_more_batches() {
+    // U7：已展开 k 批后按 (k + 1) * 80 累计取子项，供「加载更多」续载。
+    let items: Vec<Value> = (0..200).map(|i| json!(i)).collect();
+    let mut cache = LogBodyCache::new(2);
+    cache.format("k", Some(&body_json(&json!({ "items": items }))));
+    let first = cache.children("k", "$/items");
+    assert_eq!(first.entries.len(), LOG_BODY_CHILD_ENTRY_LIMIT);
+    assert!(first.has_more);
+    assert_eq!(first.total, 200);
+    let second = cache.children_limit("k", "$/items", LOG_BODY_CHILD_ENTRY_LIMIT * 2);
+    assert_eq!(second.entries.len(), 160);
+    assert!(second.has_more);
+    let third = cache.children_limit("k", "$/items", LOG_BODY_CHILD_ENTRY_LIMIT * 3);
+    assert_eq!(third.entries.len(), 200);
+    assert!(!third.has_more);
+    assert_eq!(third.entries[199].key, "199");
+}

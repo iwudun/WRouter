@@ -37,6 +37,8 @@ pub struct UiState {
     pub model_groups: ModelGroupsUiState,
     /// 调用日志域本地状态（筛选、分页、展开、在途计时）。
     pub call_logs: crate::features::call_logs::CallLogsUiState,
+    /// 日志详情域本地状态（取数槽、派生缓存、正文面板与弹窗）。
+    pub call_log_detail: crate::features::call_log_detail::CallLogDetailUiState,
     /// 使用统计域本地状态（双快照、筛选、派生缓存、图表与排行选择）。
     pub usage_stats: crate::features::usage_stats::UsageStatsUiState,
     /// 剪贴板写入（生产=系统剪贴板写入+校验；测试可注入记录/失败替身）。
@@ -64,6 +66,7 @@ impl UiState {
             providers: ProvidersUiState::new(),
             model_groups: ModelGroupsUiState::new(),
             call_logs: crate::features::call_logs::CallLogsUiState::new(),
+            call_log_detail: crate::features::call_log_detail::CallLogDetailUiState::new(),
             usage_stats: crate::features::usage_stats::UsageStatsUiState::new(),
             clipboard,
             alert_opened: false,

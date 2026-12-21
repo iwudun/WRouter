@@ -19,7 +19,7 @@ use cpui::{App, AppControl, FileDialog, FileDialogOutcome, Frame, Rect, Ui, Wind
 use cpui_desktop::SingleInstance;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use wr_viewmodel::dto::logs::CallLogPage;
+use wr_viewmodel::dto::logs::{CallLogPage, RequestLogDetail, RequestLogTracePage};
 use wr_viewmodel::dto::providers::{
     ClearCredentialCooldownResult, GatewayEndpointSpeedTestResult,
     GatewayProviderConnectivityCheckReport, GatewayProviderEndpointDetectionReport,
@@ -39,6 +39,7 @@ use crate::client::events::{SseNotice, SseStatus};
 use crate::client::management::{ApiMethod, ManagementApi};
 use crate::features::api_keys::state::key_id_of;
 use crate::features::api_keys::{ApiKeySaveSuccess, ApiKeysAction};
+use crate::features::call_log_detail::CallLogDetailAction;
 use crate::features::call_logs::CallLogsAction;
 use crate::features::config::{
     ConfigEffect, ConfigKernel, LoadOutcome, OptimisticEdit, SaveRequest,
@@ -87,6 +88,8 @@ pub const DEGRADED_POLL_INTERVAL: Duration = Duration::from_secs(5);
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(15);
 /// 导出保存对话框键。
 const EXPORT_DIALOG_KEY: &str = "export-data";
+/// 正文 / 流事件「另存」对话框键。
+const SAVE_DIALOG_KEY: &str = "wrouter-save-file";
 
 /// 后端阶段。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -350,6 +353,13 @@ enum PendingRequest {
     CallLogs {
         seq: u64,
     },
+    LogDetail {
+        seq: u64,
+    },
+    LogTrace {
+        seq: u64,
+        offset: i64,
+    },
     UsageStats {
         kind: UsageStatsKind,
         seq: u64,
@@ -387,6 +397,9 @@ pub struct DesktopApp {
     last_degraded_poll: Option<Instant>,
     export_payload: Option<String>,
     export_dialog_opened: bool,
+    /// 待另存的原始捕获文本（文件名, 内容）。点击「另存」后填入，保存对话框结果后清空。
+    pub pending_save: Option<(String, String)>,
+    save_dialog_opened: bool,
     /// 同步执行 RPC（仅测试夹具）：动作发出的请求立即得到应答并落地。
     sync_io: bool,
     /// 是否使用 CPUI 原生文件对话框（测试夹具关闭，改用 `complete_export` 注入结果）。
@@ -439,6 +452,8 @@ impl DesktopApp {
             last_degraded_poll: None,
             export_payload: None,
             export_dialog_opened: false,
+            pending_save: None,
+            save_dialog_opened: false,
             sync_io: false,
             native_file_dialog: true,
             prefs_dir: Some(runtime.data_dir.clone()),
@@ -449,6 +464,8 @@ impl DesktopApp {
             web_port: runtime.web_port,
             token: runtime.token,
         };
+        // P9：正文查看器的解析/过滤跑在常驻后台线程（测试夹具保持同步模式）。
+        app.ui_state.call_log_detail.use_worker_service();
         // P3 起界面始终有一个可见视图（单窗口）；失效域可见性门控保留给视图级扩展。
         app.state.invalidator.set_visible(true);
         app.start_slot_fetch(SlotKind::AppInfo);
@@ -497,6 +514,8 @@ impl DesktopApp {
             last_degraded_poll: None,
             export_payload: None,
             export_dialog_opened: false,
+            pending_save: None,
+            save_dialog_opened: false,
             sync_io,
             native_file_dialog: false,
             prefs_dir: None,
@@ -827,14 +846,14 @@ impl DesktopApp {
                 ["status", "gateway"] => self.start_slot_fetch(SlotKind::Gateway),
                 ["status", "runtime-control"] => self.start_slot_fetch(SlotKind::RuntimeControl),
                 ["config"] => self.start_config_load(true),
-                // `log-appended` / `inflight-changed`：只在调用日志页可见时重取。
-                ["callLogs"] => {
-                    if self.ui_state.route == Route::CallLogs {
+                // `log-appended` / `inflight-changed`：只在调用日志页（含详情页，
+                // 用于更新在途条目的状态）可见时重取，其余视图只标脏（S7）。
+                ["callLogs"] => match self.ui_state.route {
+                    Route::CallLogs | Route::CallLogDetail { .. } => {
                         self.start_call_logs_fetch(false);
-                    } else {
-                        self.state.invalidator.mark_dirty(&["callLogs"]);
                     }
-                }
+                    _ => self.state.invalidator.mark_dirty(&["callLogs"]),
+                },
                 // `usage-updated`：路由密钥页刷新最后使用与额度用量；使用统计页
                 // 刷新双快照；其余视图只标脏（S7）。
                 ["usage"] => match self.ui_state.route {
@@ -855,10 +874,25 @@ impl DesktopApp {
         let route = self.ui_state.route.clone();
         if route != self.last_route {
             self.last_route = route.clone();
-            match route {
+            match &route {
                 Route::CallLogs => {
                     self.state.invalidator.clear_dirty(&["callLogs"]);
                     self.start_call_logs_fetch(false);
+                }
+                // 进入详情页：列表里已有该条目则无需取数（从列表点入）；否则
+                // （直接路由进入 / 列表尚未加载）取一次调用日志以找到条目。
+                Route::CallLogDetail { request_id } => {
+                    self.state.invalidator.clear_dirty(&["callLogs"]);
+                    let known = self
+                        .ui_state
+                        .call_logs
+                        .page
+                        .items
+                        .iter()
+                        .any(|item| &item.request_id == request_id);
+                    if !known {
+                        self.start_call_logs_fetch(false);
+                    }
                 }
                 Route::UsageStats => {
                     self.state.invalidator.clear_dirty(&["usage"]);
@@ -869,7 +903,9 @@ impl DesktopApp {
             return;
         }
         match route {
-            Route::CallLogs if self.state.invalidator.is_stale(&["callLogs"]) => {
+            Route::CallLogs | Route::CallLogDetail { .. }
+                if self.state.invalidator.is_stale(&["callLogs"]) =>
+            {
                 self.state.invalidator.clear_dirty(&["callLogs"]);
                 self.start_call_logs_fetch(false);
             }
@@ -889,6 +925,30 @@ impl DesktopApp {
             PendingRequest::CallLogs { seq },
             ApiMethod::GetCallLogs,
             args,
+        );
+    }
+
+    /// 发起一次 `getRequestLogDetail`（详情页首次取数）。
+    fn start_detail_fetch(&mut self, request_id: String) {
+        let seq = self.ui_state.call_log_detail.begin_detail_fetch();
+        self.send_rpc(
+            PendingRequest::LogDetail { seq },
+            ApiMethod::GetRequestLogDetail,
+            vec![serde_json::json!({ "request_id": request_id })],
+        );
+    }
+
+    /// 发起一次 `getRequestLogTrace`（`offset=0` 首屏；否则加载更多）。
+    fn start_trace_fetch(&mut self, request_id: String, offset: i64, limit: i64) {
+        let seq = self.ui_state.call_log_detail.begin_trace_fetch(offset > 0);
+        self.send_rpc(
+            PendingRequest::LogTrace { seq, offset },
+            ApiMethod::GetRequestLogTrace,
+            vec![serde_json::json!({
+                "request_id": request_id,
+                "offset": offset,
+                "limit": limit,
+            })],
         );
     }
 
@@ -1394,6 +1454,34 @@ impl DesktopApp {
                     log::recoverable(&format!("丢弃过期的调用日志回包 (seq {seq})"));
                 }
             }
+            PendingRequest::LogDetail { seq } => {
+                let parsed = match result {
+                    Ok(value) if value.is_null() => Ok(None),
+                    Ok(value) => {
+                        parse_dto::<RequestLogDetail>(ApiMethod::GetRequestLogDetail, &value)
+                            .map(Some)
+                    }
+                    Err(error) => Err(error.reason()),
+                };
+                if !self.ui_state.call_log_detail.apply_detail(seq, parsed) {
+                    log::recoverable(&format!("丢弃过期的日志详情回包 (seq {seq})"));
+                }
+            }
+            PendingRequest::LogTrace { seq, offset } => {
+                let parsed = match result {
+                    Ok(value) => {
+                        parse_dto::<RequestLogTracePage>(ApiMethod::GetRequestLogTrace, &value)
+                    }
+                    Err(error) => Err(error.reason()),
+                };
+                if !self
+                    .ui_state
+                    .call_log_detail
+                    .apply_trace(seq, offset, parsed)
+                {
+                    log::recoverable(&format!("丢弃过期的流事件回包 (seq {seq})"));
+                }
+            }
             PendingRequest::UsageStats { kind, seq } => {
                 let parsed = match result {
                     Ok(value) => parse_dto::<UsageStatsSnapshot>(ApiMethod::GetUsageStats, &value),
@@ -1676,6 +1764,10 @@ impl DesktopApp {
             self.apply_call_logs_action(action);
             changed = true;
         }
+        for action in actions.call_log_detail {
+            self.apply_call_log_detail_action(action);
+            changed = true;
+        }
         for action in actions.usage_stats {
             self.apply_usage_stats_action(action);
             changed = true;
@@ -1702,6 +1794,89 @@ impl DesktopApp {
                 self.ui_state.navigate(Route::Providers);
             }
         }
+    }
+
+    /// 应用日志详情页产出的意图（取详情 / 流事件、返回、另存原始文本、打开外链）。
+    fn apply_call_log_detail_action(&mut self, action: CallLogDetailAction) {
+        match action {
+            CallLogDetailAction::FetchDetail { request_id } => {
+                self.start_detail_fetch(request_id);
+            }
+            CallLogDetailAction::FetchTrace {
+                request_id,
+                offset,
+                limit,
+            } => {
+                self.start_trace_fetch(request_id, offset, limit);
+            }
+            CallLogDetailAction::Back => {
+                self.ui_state.call_log_detail.on_leave();
+                self.ui_state.navigate(Route::CallLogs);
+            }
+            CallLogDetailAction::SaveFile {
+                suggested_name,
+                content,
+            } => {
+                self.pending_save = Some((suggested_name, content));
+                self.save_dialog_opened = false;
+            }
+            CallLogDetailAction::OpenUrl { url } => {
+                if let Err(error) = crate::platform::opener::open_external(&url) {
+                    log::recoverable(&format!("打开外链失败: {error}"));
+                }
+            }
+        }
+    }
+
+    /// 处理另存文件对话框流程（`ui.show_file_dialog` + `file_dialog_outcome`）。
+    fn poll_save_dialog(&mut self, ui: &mut Ui<'_>) {
+        if !self.native_file_dialog {
+            return;
+        }
+        if self.pending_save.is_some() && !self.save_dialog_opened {
+            let name = self
+                .pending_save
+                .as_ref()
+                .map(|(name, _)| name.clone())
+                .unwrap_or_default();
+            ui.show_file_dialog(SAVE_DIALOG_KEY, FileDialog::save_file().file_name(name));
+            self.save_dialog_opened = true;
+        }
+        if !self.save_dialog_opened {
+            return;
+        }
+        let outcome = ui
+            .file_dialog_outcome(SAVE_DIALOG_KEY)
+            .map(|outcome| match outcome {
+                FileDialogOutcome::Chosen(paths) => {
+                    Some(ExportDialogResult::Chosen(paths.first().cloned()))
+                }
+                FileDialogOutcome::Cancelled => Some(ExportDialogResult::Canceled),
+                FileDialogOutcome::Unavailable => Some(ExportDialogResult::Unavailable),
+                _ => None,
+            });
+        let Some(Some(result)) = outcome else {
+            return;
+        };
+        self.save_dialog_opened = false;
+        self.apply_save_dialog_result(result);
+    }
+
+    fn apply_save_dialog_result(&mut self, result: ExportDialogResult) {
+        let Some((_name, content)) = self.pending_save.take() else {
+            return;
+        };
+        self.save_dialog_opened = false;
+        if let ExportDialogResult::Chosen(Some(path)) = result
+            && let Err(error) = export::write_export(&path, &content)
+        {
+            log::recoverable(&format!("另存文件失败: {error}"));
+        }
+    }
+
+    /// 测试用：注入另存文件对话框结果（取消 / 选定路径）。
+    pub fn complete_save_dialog(&mut self, result: ExportDialogResult) {
+        self.apply_save_dialog_result(result);
     }
 
     /// 应用使用统计页产出的意图（双快照取数）。
@@ -1973,6 +2148,7 @@ impl App for DesktopApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         self.check_drain_timeout(ui.elapsed());
         self.poll_export_dialog(ui);
+        self.poll_save_dialog(ui);
         self.sync_route_data();
 
         let before_revision = self.state.config.revision();
@@ -2014,6 +2190,8 @@ impl App for DesktopApp {
 
     fn update(&mut self, app: &mut AppControl<'_>) {
         self.post.install_waker(app.waker());
+        // 正文解析工作线程完成后经 Waker 唤醒界面（幂等安装）。
+        self.ui_state.call_log_detail.install_waker(app.waker());
         if let Some(timers) = &self.timers {
             timers.set_waker(app.waker());
         }

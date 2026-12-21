@@ -46,6 +46,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 本地日历日计算（使用统计自定义选日面板 / 快捷区间；与后端同源）。
 chrono = "0.4"
+# Markdown 渲染（P9 响应正文内容预览；GFM 表格 / 删除线 / 任务列表）。
+pulldown-cmark = "0.13"
 # 只连本机回环的管理面，不带 TLS 栈；同步接口跑在独立线程（D3）。
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }

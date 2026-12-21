@@ -3,6 +3,7 @@
 //! P3 落地 `config`（配置保存内核）、`shell`（应用框架）与 `quickstart`（快速开始）。
 
 pub mod api_keys;
+pub mod call_log_detail;
 pub mod call_logs;
 pub mod config;
 pub mod gateway;

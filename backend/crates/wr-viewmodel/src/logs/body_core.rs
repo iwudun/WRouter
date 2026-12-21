@@ -605,11 +605,17 @@ impl LogBodyCache {
     }
 
     pub fn children(&self, key: &str, path: &str) -> LogBodyChildrenBatch {
+        self.children_limit(key, path, LOG_BODY_CHILD_ENTRY_LIMIT)
+    }
+
+    /// 取某容器前 `limit` 条子项（U7 加载更多：已展开 k 批时取 `(k + 1) * 80` 条，
+    /// 返回的 `entries` 是累计前若干条，`has_more` 仍按 `total > entries.len()` 判定）。
+    pub fn children_limit(&self, key: &str, path: &str, limit: usize) -> LogBodyChildrenBatch {
         let Some(item) = self.item(key) else {
             return LogBodyChildrenBatch::default();
         };
         let json = item.view.json.as_ref().unwrap_or(&Value::Null);
-        children_batch_at(json, path, LOG_BODY_CHILD_ENTRY_LIMIT)
+        children_batch_at(json, path, limit)
     }
 
     pub fn expand_all(&self, key: &str) -> LogBodyExpandAllResult {

@@ -278,6 +278,12 @@ pub struct FakeRpc {
     pub usage_stats_by_period: std::collections::BTreeMap<String, Value>,
     /// `getUsageStats` 的默认回包（P8）。
     pub usage_stats: Value,
+    /// `getRequestLogDetail` 的回包（P9）：`None` 时返回 JSON `null`（无该记录）。
+    pub request_log_detail: Option<Value>,
+    /// `getRequestLogTrace` 的默认回包（P9）。
+    pub request_log_trace: Value,
+    /// `getRequestLogTrace` 按 offset 覆盖的回包（加载更多分页，P9）。
+    pub request_log_trace_by_offset: std::collections::BTreeMap<i64, Value>,
 }
 
 impl FakeRpc {
@@ -318,6 +324,9 @@ impl FakeRpc {
             call_logs: empty_call_log_page_json(),
             usage_stats_by_period: std::collections::BTreeMap::new(),
             usage_stats: empty_usage_snapshot_json("today"),
+            request_log_detail: None,
+            request_log_trace: json!({"items": [], "nextOffset": null, "total": 0}),
+            request_log_trace_by_offset: std::collections::BTreeMap::new(),
         }
     }
 
@@ -427,6 +436,21 @@ impl FakeRpc {
             }
             ApiMethod::TestApiEndpoints => Ok(self.speed_results.clone()),
             ApiMethod::GetCallLogs => Ok(self.call_logs.clone()),
+            ApiMethod::GetRequestLogDetail => {
+                Ok(self.request_log_detail.clone().unwrap_or(Value::Null))
+            }
+            ApiMethod::GetRequestLogTrace => {
+                let offset = args
+                    .first()
+                    .and_then(|value| value.get("offset"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                Ok(self
+                    .request_log_trace_by_offset
+                    .get(&offset)
+                    .cloned()
+                    .unwrap_or_else(|| self.request_log_trace.clone()))
+            }
             ApiMethod::GetUsageStats => {
                 let period = args.first().and_then(Value::as_str).unwrap_or("today");
                 Ok(self
@@ -435,10 +459,6 @@ impl FakeRpc {
                     .cloned()
                     .unwrap_or_else(|| self.usage_stats.clone()))
             }
-            other => Err(ManagementError::Rejected {
-                method: other,
-                reason: format!("fake server 未实现 {}", other.name()),
-            }),
         }
     }
 }

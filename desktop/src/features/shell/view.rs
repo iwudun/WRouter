@@ -17,7 +17,6 @@ use crate::features::shell::sidebar::{self, SidebarConnection, SidebarProps};
 use crate::features::shell::state::UiState;
 use crate::features::shell::title_bar;
 use crate::ui::i18n::{Lang, TextKey, t};
-use crate::ui::icons;
 use crate::ui::layout;
 use crate::ui::tokens::TITLE_BAR_HEIGHT;
 
@@ -40,6 +39,8 @@ pub struct ShellActions {
     pub providers: Vec<crate::features::providers::ProvidersAction>,
     /// 调用日志域产出的意图（取数、打开详情 / 去定价）。
     pub call_logs: Vec<crate::features::call_logs::CallLogsAction>,
+    /// 日志详情域产出的意图（取详情 / 流事件、返回、另存、打开外链）。
+    pub call_log_detail: Vec<crate::features::call_log_detail::CallLogDetailAction>,
     /// 使用统计域产出的意图（双快照取数）。
     pub usage_stats: Vec<crate::features::usage_stats::UsageStatsAction>,
 }
@@ -391,6 +392,43 @@ fn main_content(
                 };
                 actions.call_logs.extend(outcome.actions);
             }
+            Route::CallLogDetail { request_id } => {
+                let number_locale = app.number_locale();
+                let outcome = {
+                    let AppState { config, .. } = &mut *app;
+                    let UiState {
+                        call_logs,
+                        call_log_detail,
+                        clipboard,
+                        ..
+                    } = &mut *ui_state;
+                    let (currency, usd_cny_rate) = cost_display(config.draft());
+                    let ctx = crate::features::call_log_detail::CallLogDetailContext {
+                        lang,
+                        compact,
+                        number_locale,
+                        currency,
+                        usd_cny_rate,
+                        gateway_endpoint: endpoint,
+                    };
+                    let item = call_logs
+                        .page
+                        .items
+                        .iter()
+                        .find(|item| &item.request_id == request_id);
+                    layout::page_frame(ui, compact, |ui| {
+                        crate::features::call_log_detail::view(
+                            ui,
+                            call_log_detail,
+                            request_id,
+                            item,
+                            clipboard,
+                            &ctx,
+                        )
+                    })
+                };
+                actions.call_log_detail.extend(outcome.actions);
+            }
             Route::UsageStats => {
                 let number_locale = app.number_locale();
                 let outcome = {
@@ -419,32 +457,10 @@ fn main_content(
                 };
                 actions.usage_stats.extend(outcome.actions);
             }
-            other => placeholder(ui, other, lang, compact),
         }
 
         // 后端异常退出提示弹窗（单模态，声明在最后占槽，D17）。
         backend_exit_dialog(ui, app, ui_state);
-    });
-}
-
-fn placeholder(ui: &mut Ui<'_>, route: &Route, lang: Lang, compact: bool) {
-    let theme = ui.theme();
-    layout::scroll_page(ui, compact, |ui| {
-        ui.column()
-            .w_fill()
-            .min_h(360.0)
-            .items_center()
-            .justify_center()
-            .gap(10.0)
-            .children(|ui| {
-                icons::draw(ui, route.icon(), 32.0, theme.muted_foreground);
-                ui.text(t(lang, route.title_key()))
-                    .text_size(15.0)
-                    .font_semibold();
-                ui.text(t(lang, TextKey::PlaceholderViewPending))
-                    .text_size(12.5)
-                    .text_color(theme.muted_foreground);
-            });
     });
 }
 

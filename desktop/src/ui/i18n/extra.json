@@ -71,5 +71,9 @@
   { "id": "DuplicateHeaderName", "zh": "请求头名称重复。", "en": "Duplicate header name." },
   { "id": "FailedToClearCooldown", "zh": "清除冷却失败。", "en": "Failed to clear cooldown." },
   { "id": "UpstreamEchoedModel", "zh": "上游回显模型", "en": "Upstream echoed model" },
-  { "id": "InsteadOfRequested", "zh": "而非请求的", "en": "instead of requested" }
+  { "id": "InsteadOfRequested", "zh": "而非请求的", "en": "instead of requested" },
+  { "id": "RoleFilter", "zh": "角色筛选", "en": "Role filter" },
+  { "id": "FirstPage", "zh": "第一页", "en": "First page" },
+  { "id": "LastPage", "zh": "末页", "en": "Last page" },
+  { "id": "PageNumber", "zh": "页码", "en": "Page number" }
 ]
