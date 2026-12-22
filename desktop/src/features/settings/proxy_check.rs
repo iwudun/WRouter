@@ -217,7 +217,7 @@ fn proxies_box(ui: &mut Ui<'_>, lang: Lang, check: &mut ProxyCheckState, presets
                                     },
                                 )
                                 .bg(if is_checked {
-                                    theme.accent.alpha(0.06)
+                                    crate::ui::theme::accent_soft(&theme)
                                 } else {
                                     theme.surface
                                 }),
@@ -324,7 +324,7 @@ fn targets_box(ui: &mut Ui<'_>, lang: Lang, check: &mut ProxyCheckState, targets
                                     },
                                 )
                                 .bg(if is_checked {
-                                    theme.accent.alpha(0.06)
+                                    crate::ui::theme::accent_soft(&theme)
                                 } else {
                                     theme.surface
                                 }),

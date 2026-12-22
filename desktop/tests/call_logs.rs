@@ -446,6 +446,90 @@ fn copy_model_button_copies_and_does_not_expand_row() {
 }
 
 #[test]
+fn clicking_row_body_toggles_expanded() {
+    let (mut h, _) = open_page(page_with(vec![ok_entry()], json!({})), Lang::Zh);
+    let time_text = format_datetime_seconds("2026-08-15T15:42:23Z");
+    let time = h.find(Role::Label, &time_text).expect("行时间文本");
+    h.click_at(time.center());
+    h.frame();
+    assert!(has_label(&h, "请求与路由"), "点击行内容应展开详情");
+    let time = h.find(Role::Label, &time_text).expect("行时间文本");
+    h.click_at(time.center());
+    h.frame();
+    assert!(!has_label(&h, "请求与路由"), "再次点击行内容应收起详情");
+}
+
+#[test]
+fn row_cells_center_align_and_model_copy_sits_next_to_name() {
+    let (h, _) = open_page(page_with(vec![ok_entry()], json!({})), Lang::Zh);
+    let header_time = h.find(Role::Label, "时间").expect("表头时间");
+    let row_time_text = format_datetime_seconds("2026-08-15T15:42:23Z");
+    let row_time = h.find(Role::Label, &row_time_text).expect("行时间");
+    assert!(
+        (header_time.center().0 - row_time.center().0).abs() < 3.0,
+        "时间列内容应与表头居中对齐: header={:?} row={:?}",
+        header_time.center(),
+        row_time.center()
+    );
+    let header_model = h.find(Role::Label, "模型").expect("表头模型");
+    let model = h.find(Role::Label, "Provider One/m1").expect("模型名");
+    let copy = h
+        .all(Role::Button)
+        .into_iter()
+        .find(|element| element.name() == Some("复制模型名称"))
+        .expect("复制模型按钮");
+    let gap = copy.rect().x - (model.rect().x + model.rect().w);
+    assert!(
+        (0.0..=12.0).contains(&gap),
+        "复制按钮应紧挨模型名称: model={:?} copy={:?}",
+        model.rect(),
+        copy.rect()
+    );
+    let group_center = (model.rect().x + copy.rect().x + copy.rect().w) / 2.0;
+    assert!(
+        (header_model.center().0 - group_center).abs() < 6.0,
+        "模型列内容应与表头居中对齐: header={:?} model={:?} copy={:?}",
+        header_model.center(),
+        model.rect(),
+        copy.rect()
+    );
+}
+
+#[test]
+fn expanded_sections_stack_in_single_column() {
+    let (mut h, _) = open_wide(page_with(vec![ok_entry()], json!({})), Lang::Zh);
+    expand_row(&mut h, "req_e7a7cdce");
+    let section = |name: &str| {
+        h.all(Role::Label)
+            .into_iter()
+            .find(|element| element.name() == Some(name))
+            .unwrap_or_else(|| panic!("找不到分区标题 {name}"))
+    };
+    let request = section("请求与路由");
+    let timing = section("耗时与速度");
+    let tokens = section("Token 用量");
+    let cost = section("费用与结果");
+    for (previous, next, label) in [
+        (&request, &timing, "耗时与速度"),
+        (&timing, &tokens, "Token 用量"),
+        (&tokens, &cost, "费用与结果"),
+    ] {
+        assert!(
+            next.rect().y >= previous.rect().y + previous.rect().h + 8.0,
+            "{label} 应排在上一分区下方（单列）: prev={:?} next={:?}",
+            previous.rect(),
+            next.rect()
+        );
+        assert!(
+            (next.rect().x - previous.rect().x).abs() < 4.0,
+            "{label} 应与上一分区左对齐: prev={:?} next={:?}",
+            previous.rect(),
+            next.rect()
+        );
+    }
+}
+
+#[test]
 fn status_chip_click_fetches_filtered_page() {
     let (mut h, client) = open_page(
         page_with(vec![ok_entry(), rejected_entry()], json!({})),

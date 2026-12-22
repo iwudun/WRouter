@@ -41,20 +41,22 @@ pub fn view(
     let custom_targets = config.proxy.test_targets.clone().unwrap_or_default();
     let all_targets = check_targets(&config);
 
-    widgets::section_header(ui, t(lang, TextKey::SettingsProxy), None);
     let mut open_check = false;
     ui.column().w_fill().min_w(0.0).gap(12.0).children(|ui| {
-        default_proxy_card(ui, kernel, ctx, editable, &presets, &upstream);
-        open_check = custom_proxy_card(ui, state, ctx, editable, &presets, &reference_counts);
-        check_targets_card(
-            ui,
-            state,
-            kernel,
-            ctx,
-            editable,
-            &all_targets,
-            &custom_targets,
-        );
+        widgets::section_header(ui, t(lang, TextKey::SettingsProxy), None);
+        ui.column().w_fill().min_w(0.0).gap(12.0).children(|ui| {
+            default_proxy_card(ui, kernel, ctx, editable, &presets, &upstream);
+            open_check = custom_proxy_card(ui, state, ctx, editable, &presets, &reference_counts);
+            check_targets_card(
+                ui,
+                state,
+                kernel,
+                ctx,
+                editable,
+                &all_targets,
+                &custom_targets,
+            );
+        });
     });
     if open_check {
         let seq = state.next_test_seq();

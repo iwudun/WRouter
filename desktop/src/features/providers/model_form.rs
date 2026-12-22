@@ -327,15 +327,18 @@ fn binding_section(ui: &mut Ui<'_>, form: &mut ModelFormState, editable: bool, l
                 });
                 let mut tab = form.binding_tab;
                 let tab_aria = t(lang, TextKey::ProtocolBinding).to_owned();
-                if ui
-                    .segmented(&mut tab)
-                    .small()
-                    .aria_label(tab_aria)
-                    .children(|group| {
-                        group.item(BindingTab::Chat, t(lang, TextKey::Chat));
-                        group.item(BindingTab::Decision, t(lang, TextKey::Decision));
-                    })
-                {
+                if ui.with_theme(
+                    crate::ui::theme::segmented_theme(&ui.theme()),
+                    |ui| {
+                        ui.segmented(&mut tab)
+                            .small()
+                            .aria_label(tab_aria)
+                            .children(|group| {
+                                group.item(BindingTab::Chat, t(lang, TextKey::Chat));
+                                group.item(BindingTab::Decision, t(lang, TextKey::Decision));
+                            })
+                    },
+                ) {
                     form.binding_tab = tab;
                 }
             });
@@ -434,15 +437,15 @@ fn pricing_header(ui: &mut Ui<'_>, form: &mut ModelFormState, lang: Lang, rate: 
                 .font_medium();
             let mut currency = form.price_currency;
             let aria = t(lang, TextKey::Pricing).to_owned();
-            if ui
-                .segmented(&mut currency)
-                .small()
-                .aria_label(aria)
-                .children(|group| {
-                    group.item(PriceCurrency::Cny, t(lang, TextKey::CNY));
-                    group.item(PriceCurrency::Usd, t(lang, TextKey::USD));
-                })
-            {
+            if ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                ui.segmented(&mut currency)
+                    .small()
+                    .aria_label(aria)
+                    .children(|group| {
+                        group.item(PriceCurrency::Cny, t(lang, TextKey::CNY));
+                        group.item(PriceCurrency::Usd, t(lang, TextKey::USD));
+                    })
+            }) {
                 form.switch_currency(currency, rate);
             }
         });

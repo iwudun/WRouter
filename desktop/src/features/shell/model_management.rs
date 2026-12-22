@@ -37,33 +37,38 @@ pub fn view(
     let provider_count = config.providers.len();
     let group_count = config.model_groups.len();
     let mut actions = Vec::new();
-    surface::card(ui).w_fill().min_w(0.0).children(|ui| {
-        tab_bar(
-            ui,
-            tab,
-            providers_state,
-            model_groups_state,
-            provider_count,
-            group_count,
-            lang,
-        );
-        ui.separator();
-        match *tab {
-            ModelManagementTab::Providers => {
-                let ctx = ProvidersContext {
-                    lang,
-                    compact,
-                    number_locale,
-                };
-                let outcome = providers::view(ui, providers_state, kernel, clipboard, &ctx);
-                actions.extend(outcome.actions);
+    surface::card(ui)
+        .w_fill()
+        .fill()
+        .min_w(0.0)
+        .min_h(0.0)
+        .children(|ui| {
+            tab_bar(
+                ui,
+                tab,
+                providers_state,
+                model_groups_state,
+                provider_count,
+                group_count,
+                lang,
+            );
+            ui.separator();
+            match *tab {
+                ModelManagementTab::Providers => {
+                    let ctx = ProvidersContext {
+                        lang,
+                        compact,
+                        number_locale,
+                    };
+                    let outcome = providers::view(ui, providers_state, kernel, clipboard, &ctx);
+                    actions.extend(outcome.actions);
+                }
+                ModelManagementTab::ModelGroups => {
+                    let ctx = ModelGroupsContext { lang, compact };
+                    model_groups::view(ui, model_groups_state, clipboard, kernel, &ctx);
+                }
             }
-            ModelManagementTab::ModelGroups => {
-                let ctx = ModelGroupsContext { lang, compact };
-                model_groups::view(ui, model_groups_state, clipboard, kernel, &ctx);
-            }
-        }
-    });
+        });
     actions
 }
 

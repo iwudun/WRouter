@@ -326,6 +326,30 @@ fn base_full_control_sits_between_type_and_address() {
 }
 
 #[test]
+fn endpoint_edit_exits_when_clicking_blank_area() {
+    let mut o = open(make_provider(json!({})), Lang::En);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "Default endpoint address");
+    h.frame();
+    assert!(
+        h.find(Role::TextInput, "Default endpoint address")
+            .is_some()
+    );
+    let blank = h.find(Role::Label, "Model endpoints").expect("端点标题");
+    h.click_at(blank.center());
+    h.frame();
+    h.frame();
+    assert!(
+        h.app.ui_state.providers.editing_endpoint.is_none(),
+        "点击空白区域应退出端点编辑态"
+    );
+    assert!(
+        h.find(Role::Button, "Default endpoint address").is_some(),
+        "退出编辑后恢复地址显示"
+    );
+}
+
+#[test]
 fn main_and_attached_endpoints_can_be_cleared_and_empty_slot_is_dropped() {
     let o = open(
         make_provider(json!({
@@ -713,6 +737,21 @@ fn detection_report() -> Value {
             }
         ]
     })
+}
+
+#[test]
+fn detect_button_sits_at_right_next_to_speed_button() {
+    let opened = open(make_provider(json!({})), Lang::En);
+    let h = &opened.h;
+    let detect = h.get(Role::Button, "Detect chat protocols");
+    let speed = h.get(Role::Button, "Manage & speed test");
+    let gap = speed.rect().x - (detect.rect().x + detect.rect().w);
+    assert!(
+        (0.0..=12.0).contains(&gap),
+        "检测按钮应紧挨右侧的测速按钮: detect={:?} speed={:?}",
+        detect.rect(),
+        speed.rect()
+    );
 }
 
 #[test]

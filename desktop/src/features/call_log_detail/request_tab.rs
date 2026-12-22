@@ -64,19 +64,20 @@ pub(crate) fn view(
                 .items_center()
                 .gap(8.0)
                 .children(|ui| {
-                    let _ = ui
-                        .segmented(&mut *request_mode)
-                        .small()
-                        .aria_label(t(lang, TextKey::RequestDetailSections))
-                        .children(|group| {
-                            if conversation_available {
-                                group.item(
-                                    RequestBodyMode::Conversation,
-                                    t(lang, TextKey::Conversation),
-                                );
-                            }
-                            group.item(RequestBodyMode::Json, t(lang, TextKey::JSONRaw));
-                        });
+                    let _ = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                        ui.segmented(&mut *request_mode)
+                            .small()
+                            .aria_label(t(lang, TextKey::RequestDetailSections))
+                            .children(|group| {
+                                if conversation_available {
+                                    group.item(
+                                        RequestBodyMode::Conversation,
+                                        t(lang, TextKey::Conversation),
+                                    );
+                                }
+                                group.item(RequestBodyMode::Json, t(lang, TextKey::JSONRaw));
+                            })
+                    });
                     if ui
                         .button(t(lang, TextKey::ReplayAsCURL).to_owned())
                         .outline()

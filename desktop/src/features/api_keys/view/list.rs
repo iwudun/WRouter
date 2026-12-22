@@ -157,7 +157,8 @@ pub(super) fn header_row(ui: &mut Ui<'_>, ctx: &ApiKeysContext) {
         TextKey::CumulativeUsageWithinTheLogRetentionPeriodWithAQuotaSetShowsUsed,
     )
     .to_owned();
-    ui.container(Style::column().w_fill().min_w(0.0))
+    // 固定高度的网格在 CPUI 里按内容行高排布，外层列容器负责把表头垂直居中。
+    ui.container(Style::column().w_fill().min_w(0.0).h(36.0).justify_center())
         .children(|ui| {
             ui.grid_cols(9)
                 .col_weights(&COLUMN_WEIGHTS)
@@ -166,7 +167,6 @@ pub(super) fn header_row(ui: &mut Ui<'_>, ctx: &ApiKeysContext) {
                 .items_center()
                 .gap(8.0)
                 .px(16.0)
-                .h(36.0)
                 .children(|ui| {
                     for key in [
                         TextKey::KeyName,

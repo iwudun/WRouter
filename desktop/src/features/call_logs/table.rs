@@ -117,7 +117,6 @@ fn log_cell_model(
                         ui.text(item.model_label.clone())
                             .text_size(12.5)
                             .truncate()
-                            .w_fill()
                             .tooltip(item.model_label.clone());
                         let key = format!("model:{}", item.id);
                         if feedback::copy_button(
@@ -232,22 +231,37 @@ fn log_cell_usage(ui: &mut Ui<'_>, ctx: &CallLogsContext, columns: &[Column], it
             t(lang, TextKey::CacheWriteShort),
             format_compact_number(item.cache_write_tokens as f64, locale)
         );
-        ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
-            ui.text(first_line)
-                .mono()
-                .text_size(11.5)
-                .font_medium()
-                .truncate()
-                .w_fill()
-                .tooltip(first_title);
-            ui.text(second_line)
-                .mono()
-                .text_size(11.5)
-                .font_medium()
-                .truncate()
-                .w_fill()
-                .tooltip(second_title);
-        });
+        ui.column()
+            .w_fill()
+            .min_w(0.0)
+            .items_center()
+            .gap(2.0)
+            .children(|ui| {
+                ui.row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .justify_center()
+                    .children(|ui| {
+                        ui.text(first_line)
+                            .mono()
+                            .text_size(11.5)
+                            .font_medium()
+                            .truncate()
+                            .tooltip(first_title);
+                    });
+                ui.row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .justify_center()
+                    .children(|ui| {
+                        ui.text(second_line)
+                            .mono()
+                            .text_size(11.5)
+                            .font_medium()
+                            .truncate()
+                            .tooltip(second_title);
+                    });
+            });
     });
 }
 
@@ -349,7 +363,6 @@ pub fn row_cells(
             .text_size(12.5)
             .font_medium()
             .truncate()
-            .w_fill()
             .tooltip(item.created_at.clone());
     });
 
@@ -367,7 +380,6 @@ pub fn row_cells(
                     .text_size(12.5)
                     .font_medium()
                     .truncate()
-                    .w_fill()
                     .tooltip(item.request_id.clone());
                 let key = format!("req:{}", item.id);
                 if feedback::copy_button(
@@ -406,7 +418,6 @@ pub fn row_cells(
             .text_size(12.5)
             .font_medium()
             .truncate()
-            .w_fill()
             .when(has_name, |text| text.tooltip(name));
     });
 
@@ -505,24 +516,31 @@ pub fn reasoning_effort_label(lang: crate::ui::i18n::Lang, effort: &str) -> Stri
     t(lang, key).to_owned()
 }
 
-/// 行外层容器（背景随展开态高亮；单元格宽 = 列宽之和）。
+/// 行外层容器（背景随展开态高亮；整行可点，悬停有底色反馈）。
 pub fn row_container<'u, 'a>(
     ui: &'u mut Ui<'a>,
     width: f32,
     expanded: bool,
 ) -> cpui::Container<'u, 'a> {
     let theme = ui.theme();
+    // 旧版 `.network-row-selected` = `--network-row-selected`（与 --accent 同值），
+    // 悬停底 = `--network-row-hover`（与 --muted 同值）。
     let background = if expanded {
-        theme.accent.alpha(0.06)
+        crate::ui::theme::accent_soft(&theme)
     } else {
         theme.surface
     };
-    ui.container(
+    let container = ui.container(
         Style::row()
             .w(width)
             .min_w(width)
             .min_h(56.0)
             .items_center()
             .bg(background),
-    )
+    );
+    if expanded {
+        container
+    } else {
+        container.hover(move |style| style.bg(theme.muted))
+    }
 }

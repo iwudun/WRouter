@@ -41,37 +41,25 @@ pub fn expanded(
         .py(14.0)
         .bg(theme.muted.alpha(0.35))
         .children(|ui| {
-            // 2×2 信息区（旧版 1280 宽为 2 列，2xl 才 4 列）。
-            ui.row()
-                .w_fill()
-                .min_w(0.0)
-                .items_start()
-                .gap(20.0)
-                .children(|ui| {
-                    ui.column().w_fill().min_w(0.0).children(|ui| {
-                        section_title(ui, lang, TextKey::RequestAndRouting, "Info");
-                        request_routing_section(ui, ctx, item, clipboard, state);
-                    });
-                    ui.column().w_fill().min_w(0.0).children(|ui| {
-                        section_title(ui, lang, TextKey::TimingAndThroughput, "Gauge");
-                        timing_section(ui, ctx, item, now_ms);
-                    });
+            // 四个信息区按单列纵向排列，每区占满整行。
+            ui.column().w_fill().min_w(0.0).gap(16.0).children(|ui| {
+                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                    section_title(ui, lang, TextKey::RequestAndRouting, "Info");
+                    request_routing_section(ui, ctx, item, clipboard, state);
                 });
-            ui.row()
-                .w_fill()
-                .min_w(0.0)
-                .items_start()
-                .gap(20.0)
-                .children(|ui| {
-                    ui.column().w_fill().min_w(0.0).children(|ui| {
-                        section_title(ui, lang, TextKey::TokenUsage, "Gauge");
-                        token_section(ui, ctx, item);
-                    });
-                    ui.column().w_fill().min_w(0.0).children(|ui| {
-                        section_title(ui, lang, TextKey::CostAndResult, "Info");
-                        cost_section(ui, ctx, item, outcome);
-                    });
+                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                    section_title(ui, lang, TextKey::TimingAndThroughput, "Gauge");
+                    timing_section(ui, ctx, item, now_ms);
                 });
+                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                    section_title(ui, lang, TextKey::TokenUsage, "Gauge");
+                    token_section(ui, ctx, item);
+                });
+                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                    section_title(ui, lang, TextKey::CostAndResult, "Info");
+                    cost_section(ui, ctx, item, outcome);
+                });
+            });
             attempts_section(ui, ctx, width, visible_width, item, now_ms, outcome);
         });
 }

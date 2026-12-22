@@ -7,6 +7,7 @@ use crate::features::shell::route::{NavId, Route, SettingsPage};
 use crate::features::shell::state::UiState;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
+use crate::ui::theme::sidebar_theme;
 use crate::ui::tokens::SIDEBAR_WIDTH;
 
 /// 侧栏左下角网关状态行用的连接态。
@@ -45,12 +46,18 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
     ui.column().w(SIDEBAR_WIDTH).h_fill().children(|ui| {
         if settings_mode {
             ui.column().w_fill().px(8.0).pt(8.0).children(|ui| {
-                if ui
-                    .sidebar_item(&mut active, SidebarEntry::Back, t(lang, TextKey::BackToApp))
-                    .icon(icons::icon_source("ArrowLeft", theme.muted_foreground))
-                    .response()
-                    .clicked()
-                {
+                let back_clicked =
+                    ui.with_theme(sidebar_theme(&theme, active == SidebarEntry::Back), |ui| {
+                        ui.sidebar_item(
+                            &mut active,
+                            SidebarEntry::Back,
+                            t(lang, TextKey::BackToApp),
+                        )
+                        .icon(icons::icon_source("ArrowLeft", theme.muted_foreground))
+                        .response()
+                        .clicked()
+                    });
+                if back_clicked {
                     clicked = Some(SidebarEntry::Back);
                 }
             });
@@ -66,16 +73,20 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
             if settings_mode {
                 ui.sidebar_label(t(lang, TextKey::SettingsTitle));
                 for page in SettingsPage::ALL {
-                    if ui
-                        .sidebar_item(
-                            &mut active,
-                            SidebarEntry::Settings(page),
-                            t(lang, page.title_key()),
-                        )
-                        .icon(icons::icon_source(page.icon(), theme.muted_foreground))
-                        .response()
-                        .clicked()
-                    {
+                    let page_clicked = ui.with_theme(
+                        sidebar_theme(&theme, active == SidebarEntry::Settings(page)),
+                        |ui| {
+                            ui.sidebar_item(
+                                &mut active,
+                                SidebarEntry::Settings(page),
+                                t(lang, page.title_key()),
+                            )
+                            .icon(icons::icon_source(page.icon(), theme.muted_foreground))
+                            .response()
+                            .clicked()
+                        },
+                    );
+                    if page_clicked {
                         clicked = Some(SidebarEntry::Settings(page));
                     }
                 }
@@ -83,16 +94,20 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
                 for group in &NavId::GROUPS {
                     ui.sidebar_label(t(lang, group.label_key));
                     for item in group.items {
-                        if ui
-                            .sidebar_item(
-                                &mut active,
-                                SidebarEntry::Home(*item),
-                                t(lang, item.title_key()),
-                            )
-                            .icon(icons::icon_source(item.icon(), theme.muted_foreground))
-                            .response()
-                            .clicked()
-                        {
+                        let item_clicked = ui.with_theme(
+                            sidebar_theme(&theme, active == SidebarEntry::Home(*item)),
+                            |ui| {
+                                ui.sidebar_item(
+                                    &mut active,
+                                    SidebarEntry::Home(*item),
+                                    t(lang, item.title_key()),
+                                )
+                                .icon(icons::icon_source(item.icon(), theme.muted_foreground))
+                                .response()
+                                .clicked()
+                            },
+                        );
+                        if item_clicked {
                             clicked = Some(SidebarEntry::Home(*item));
                         }
                     }
@@ -108,17 +123,21 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
             .pb(12.0)
             .gap(2.0)
             .children(|ui| {
-                if !settings_mode
-                    && ui
-                        .sidebar_item(
-                            &mut active,
-                            SidebarEntry::Settings(last_settings_page),
-                            t(lang, TextKey::NavSettings),
-                        )
-                        .icon(icons::icon_source("Settings", theme.muted_foreground))
-                        .response()
-                        .clicked()
-                {
+                let settings_clicked = !settings_mode
+                    && ui.with_theme(
+                        sidebar_theme(&theme, active == SidebarEntry::Settings(last_settings_page)),
+                        |ui| {
+                            ui.sidebar_item(
+                                &mut active,
+                                SidebarEntry::Settings(last_settings_page),
+                                t(lang, TextKey::NavSettings),
+                            )
+                            .icon(icons::icon_source("Settings", theme.muted_foreground))
+                            .response()
+                            .clicked()
+                        },
+                    );
+                if settings_clicked {
                     clicked = Some(SidebarEntry::Settings(last_settings_page));
                 }
                 gateway_row(ui, props);

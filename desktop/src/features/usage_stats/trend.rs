@@ -74,21 +74,28 @@ pub fn card(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &UsageStatsCont
                 .gap(8.0)
                 .children(|ui| {
                     ui.row().items_center().gap(10.0).children(|ui| {
-                        icon_tile(ui, "ChartNoAxesCombined", theme.accent);
+                        icon_tile(
+                            ui,
+                            "ChartNoAxesCombined",
+                            crate::ui::theme::tone_color(
+                                &theme,
+                                crate::ui::theme::ToneColor::Purple,
+                            ),
+                        );
                         ui.text(t(lang, TextKey::UsageTrend).to_owned())
                             .text_size(15.0)
                             .font_semibold();
                         let mut selected = metric;
                         let aria = t(lang, TextKey::UsageTrend).to_owned();
-                        if ui
-                            .segmented(&mut selected)
-                            .small()
-                            .aria_label(aria)
-                            .children(|group| {
-                                group.item(TrendMetric::Tokens, t(lang, TextKey::Tokens));
-                                group.item(TrendMetric::Requests, t(lang, TextKey::Requests));
-                            })
-                        {
+                        if ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                            ui.segmented(&mut selected)
+                                .small()
+                                .aria_label(aria)
+                                .children(|group| {
+                                    group.item(TrendMetric::Tokens, t(lang, TextKey::Tokens));
+                                    group.item(TrendMetric::Requests, t(lang, TextKey::Requests));
+                                })
+                        }) {
                             state.set_metric(selected);
                         }
                     });
@@ -123,7 +130,7 @@ pub fn card(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &UsageStatsCont
                     Style::row()
                         .w_fill()
                         .min_w(0.0)
-                        .min_h(200.0)
+                        .h(TREND_HEIGHT)
                         .items_center()
                         .justify_center(),
                 )
@@ -155,6 +162,7 @@ pub(crate) fn icon_tile(ui: &mut Ui<'_>, icon: &'static str, tint: cpui::Color) 
             .items_center()
             .justify_center()
             .rounded(theme.radius_sm)
+            .border(1.0, tint.alpha(0.18))
             .bg(tint.alpha(0.12)),
     )
     .children(|ui| {

@@ -545,6 +545,27 @@ fn add_key_dialog_balanced_mode_enables_and_validates_weight() {
 }
 
 #[test]
+fn inline_key_edit_exits_when_clicking_blank_area() {
+    let mut o = open(make_provider(json!({})), Lang::En);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "Backup");
+    h.frame();
+    assert!(h.find(Role::TextInput, "Key name").is_some());
+    let blank = h
+        .find(Role::Label, "Provider name")
+        .expect("供应商名称标签");
+    h.click_at(blank.center());
+    h.frame();
+    h.frame();
+    assert!(
+        h.app.ui_state.providers.detail.inline_key_edit.is_none(),
+        "点击空白区域应退出密钥行内编辑态: {:?}",
+        h.app.ui_state.providers.detail.inline_key_edit
+    );
+    assert_eq!(saved_accounts(h)[1].label.as_deref(), Some("Backup"));
+}
+
+#[test]
 fn inline_edit_commits_when_focus_leaves_input() {
     let mut o = open(make_provider(json!({})), Lang::En);
     let h = &mut o.h;

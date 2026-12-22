@@ -93,58 +93,77 @@ pub fn view(
     let Some(provider_id) = state.selected_id.clone() else {
         return;
     };
-    header(ui, state, kernel, &provider, &provider_id, editable, lang);
-    ui.separator();
     ui.column()
         .w_fill()
+        .fill()
         .min_w(0.0)
-        .gap(14.0)
-        .p(16.0)
+        .min_h(0.0)
         .children(|ui| {
-            name_field(ui, state, kernel, config, editable, lang);
-            endpoints::view(
-                ui,
-                state,
-                kernel,
-                config,
-                &provider,
-                &provider_id,
-                editable,
-                ctx,
-                outcome,
-            );
-            credentials::view(
-                ui,
-                state,
-                kernel,
-                &provider,
-                &provider_id,
-                editable,
-                ctx,
-                outcome,
-            );
-            advanced::view(
-                ui,
-                &mut state.detail,
-                kernel,
-                config,
-                &provider,
-                &provider_id,
-                editable,
-                ctx,
-                outcome,
-            );
-            models::view(
-                ui,
-                state,
-                kernel,
-                clipboard,
-                &provider,
-                &provider_id,
-                editable,
-                ctx,
-                outcome,
-            );
+            header(ui, state, kernel, &provider, &provider_id, editable, lang);
+            ui.separator();
+            let mut body = |ui: &mut Ui<'_>| {
+                ui.column()
+                    .w_fill()
+                    .min_w(0.0)
+                    .gap(14.0)
+                    .p(16.0)
+                    .children(|ui| {
+                        name_field(ui, state, kernel, config, editable, lang);
+                        endpoints::view(
+                            ui,
+                            state,
+                            kernel,
+                            config,
+                            &provider,
+                            &provider_id,
+                            editable,
+                            ctx,
+                            outcome,
+                        );
+                        credentials::view(
+                            ui,
+                            state,
+                            kernel,
+                            &provider,
+                            &provider_id,
+                            editable,
+                            ctx,
+                            outcome,
+                        );
+                        advanced::view(
+                            ui,
+                            &mut state.detail,
+                            kernel,
+                            config,
+                            &provider,
+                            &provider_id,
+                            editable,
+                            ctx,
+                            outcome,
+                        );
+                        models::view(
+                            ui,
+                            state,
+                            kernel,
+                            clipboard,
+                            &provider,
+                            &provider_id,
+                            editable,
+                            ctx,
+                            outcome,
+                        );
+                    });
+            };
+            if ctx.compact {
+                body(ui);
+            } else {
+                ui.scroll()
+                    .w_fill()
+                    .min_w(0.0)
+                    .fill()
+                    .min_h(0.0)
+                    .children(|ui| body(ui));
+            }
         });
     model_form::view(
         ui,

@@ -49,6 +49,29 @@ fn step_cards_navigate_to_address_keys_and_models() {
 }
 
 #[test]
+fn step_card_body_click_switches_tab() {
+    let mut h = harness(app_with_recorder(ready_state(Lang::Zh)).0);
+    let description = h
+        .find(Role::Label, "复制下方路由密钥，作为客户端的 API Key。")
+        .expect("第二步卡片说明");
+    h.click_at(description.center());
+    h.frame();
+    assert!(
+        has_label(&h, "路由密钥 · 1"),
+        "点击卡片说明等留白区域也应切到对应页签"
+    );
+    let description = h
+        .find(
+            Role::Label,
+            "复制下方「供应商/模型」名称填入客户端的模型字段。",
+        )
+        .expect("第三步卡片说明");
+    h.click_at(description.center());
+    h.frame();
+    assert!(has_label(&h, "模型 · 2"));
+}
+
+#[test]
 fn gateway_and_protocol_copy_buttons_copy_expected_values() {
     let (mut h, records) = zh_harness();
     assert!(has_label(&h, "网关地址"));

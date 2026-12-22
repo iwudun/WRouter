@@ -44,26 +44,49 @@ pub fn view(
     let providers = config.providers.clone();
 
     if ctx.compact {
-        ui.column().w_fill().min_w(0.0).children(|ui| {
-            list_pane(ui, state, clipboard, kernel, &groups, editable, lang);
-            ui.separator();
-            panel::view(ui, state, kernel, &groups, &providers, ctx);
-        });
+        ui.scroll()
+            .w_fill()
+            .min_w(0.0)
+            .fill()
+            .min_h(0.0)
+            .children(|ui| {
+                ui.column().w_fill().min_w(0.0).children(|ui| {
+                    list_pane(ui, state, clipboard, kernel, &groups, editable, lang, false);
+                    ui.separator();
+                    panel::view(ui, state, kernel, &groups, &providers, ctx);
+                });
+            });
     } else {
-        ui.row().w_fill().min_w(0.0).items_stretch().children(|ui| {
-            ui.column().w(320.0).min_w(0.0).children(|ui| {
-                list_pane(ui, state, clipboard, kernel, &groups, editable, lang);
-            });
-            ui.container(
-                Style::column()
-                    .w(1.0)
+        ui.row()
+            .w_fill()
+            .fill()
+            .min_w(0.0)
+            .min_h(0.0)
+            .items_stretch()
+            .children(|ui| {
+                ui.column()
+                    .w(320.0)
                     .h_fill()
-                    .bg(ui.theme().border.alpha(0.6)),
-            );
-            ui.column().w_fill().min_w(0.0).children(|ui| {
-                panel::view(ui, state, kernel, &groups, &providers, ctx);
+                    .min_h(0.0)
+                    .min_w(0.0)
+                    .children(|ui| {
+                        list_pane(ui, state, clipboard, kernel, &groups, editable, lang, true);
+                    });
+                ui.container(
+                    Style::column()
+                        .w(1.0)
+                        .h_fill()
+                        .bg(ui.theme().border.alpha(0.6)),
+                );
+                ui.column()
+                    .w_fill()
+                    .fill()
+                    .min_w(0.0)
+                    .min_h(0.0)
+                    .children(|ui| {
+                        panel::view(ui, state, kernel, &groups, &providers, ctx);
+                    });
             });
-        });
     }
     delete_dialog(ui, state, kernel, ctx);
 }
@@ -87,6 +110,7 @@ fn auto_open_first_group(state: &mut ModelGroupsUiState, kernel: &mut ConfigKern
     state.open_group(kernel, &id);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn list_pane(
     ui: &mut Ui<'_>,
     state: &mut ModelGroupsUiState,
@@ -95,26 +119,32 @@ fn list_pane(
     groups: &[ModelGroupConfig],
     editable: bool,
     lang: Lang,
+    scroll_list: bool,
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
     let search_label = t(lang, TextKey::SearchModelGroups).to_owned();
     let add_label = t(lang, TextKey::AddModelGroup).to_owned();
-    let disabled = !editable;
-    let add_disabled = disabled || kernel.has_in_flight_save();
+    let add_disabled = !editable || kernel.has_in_flight_save();
 
-    ui.column().w_fill().min_w(0.0).children(|ui| {
+    let root = ui.column().w_fill().min_w(0.0);
+    let root = if scroll_list {
+        root.h_fill().min_h(0.0)
+    } else {
+        root
+    };
+    root.children(|ui| {
         ui.row()
             .w_fill()
             .min_w(0.0)
+            .h(48.0)
             .items_center()
-            .gap(6.0)
-            .p(8.0)
+            .gap(8.0)
+            .px(12.0)
             .children(|ui| {
                 ui.container(Style::row().w_fill().min_w(0.0))
                     .children(|ui| {
                         ui.text_input(&mut state.query)
-                            .small()
                             .icon(icons::icon_source("Search", muted))
                             .aria_label(search_label.clone())
                             .placeholder(search_label.clone());
@@ -124,7 +154,6 @@ fn list_pane(
                     .icon(icons::icon_source("Plus", theme.accent_foreground))
                     .icon_only()
                     .primary()
-                    .small()
                     .disabled(add_disabled)
                     .tooltip(add_label.clone())
                     .aria_label(add_label)
@@ -135,96 +164,119 @@ fn list_pane(
                 }
             });
         ui.separator();
-
-        if groups.is_empty() {
-            ui.column().w_fill().p(8.0).children(|ui| {
-                surface::dashed_box(ui).children(|ui| {
-                    icons::draw(ui, "Layers3", 24.0, muted.alpha(0.45));
-                    ui.text(t(lang, TextKey::NoModelGroupsConfigured).to_owned())
-                        .text_size(12.5)
-                        .text_color(muted);
-                    ui.text(
-                        t(
-                            lang,
-                            TextKey::CombineModelsFromMultipleProvidersBehindOneCallableName,
-                        )
-                        .to_owned(),
-                    )
-                    .text_size(11.0)
-                    .text_color(muted.alpha(0.8));
-                    if ui
-                        .button(t(lang, TextKey::AddModelGroup))
-                        .ghost()
-                        .small()
-                        .icon(icons::icon_source("Plus", theme.foreground))
-                        .disabled(disabled)
-                        .clicked()
-                    {
-                        state.query.clear();
-                        state.add_model_group(kernel, lang);
-                    }
+        if scroll_list {
+            ui.scroll()
+                .w_fill()
+                .min_w(0.0)
+                .fill()
+                .min_h(0.0)
+                .children(|ui| {
+                    list_body(ui, state, clipboard, kernel, groups, editable, lang);
                 });
-            });
-            return;
+        } else {
+            list_body(ui, state, clipboard, kernel, groups, editable, lang);
         }
+    });
+}
 
-        let normalized = state.query.trim().to_lowercase();
-        let query_active = !normalized.is_empty();
-        let mut visible: Vec<ModelGroupConfig> = groups
-            .iter()
-            .filter(|group| {
-                !query_active
-                    || group.name.to_lowercase().contains(&normalized)
-                    || group
-                        .targets
-                        .iter()
-                        .any(|target| target.model.to_lowercase().contains(&normalized))
-            })
-            .cloned()
-            .collect();
-        if visible.is_empty() {
-            ui.column().w_fill().px(12.0).py(8.0).children(|ui| {
-                ui.text(t(lang, TextKey::NoMatchingModelGroups).to_owned())
-                    .text_size(11.0)
+#[allow(clippy::too_many_arguments)]
+fn list_body(
+    ui: &mut Ui<'_>,
+    state: &mut ModelGroupsUiState,
+    clipboard: &mut ClipboardFn,
+    kernel: &mut ConfigKernel,
+    groups: &[ModelGroupConfig],
+    editable: bool,
+    lang: Lang,
+) {
+    let theme = ui.theme();
+    let muted = theme.muted_foreground;
+    let disabled = !editable;
+
+    if groups.is_empty() {
+        ui.column().w_fill().p(8.0).children(|ui| {
+            surface::dashed_box(ui).children(|ui| {
+                icons::draw(ui, "Layers3", 24.0, muted.alpha(0.45));
+                ui.text(t(lang, TextKey::NoModelGroupsConfigured).to_owned())
+                    .text_size(12.5)
                     .text_color(muted);
-            });
-            return;
-        }
-
-        ui.container(Style::column().w_fill().min_w(0.0).p(6.0))
-            .children(|ui| {
-                if query_active || disabled {
-                    ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
-                        for group in &visible {
-                            model_group_row(
-                                ui, state, clipboard, kernel, group, disabled, false, lang,
-                            );
-                        }
-                    });
-                } else {
-                    let moved = ui
-                        .reorderable(&mut visible, |group| group.id.clone())
-                        .w_fill()
-                        .gap(2.0)
-                        .show(|ui, group, _| {
-                            model_group_row(
-                                ui, state, clipboard, kernel, group, disabled, true, lang,
-                            );
-                        });
-                    if moved.is_some() {
-                        let same = visible.len() == groups.len()
-                            && visible
-                                .iter()
-                                .zip(groups.iter())
-                                .all(|(left, right)| left.id == right.id);
-                        if !same {
-                            let next: Vec<ModelGroupConfig> = visible.to_vec();
-                            state.reorder_groups(kernel, next);
-                        }
-                    }
+                ui.text(
+                    t(
+                        lang,
+                        TextKey::CombineModelsFromMultipleProvidersBehindOneCallableName,
+                    )
+                    .to_owned(),
+                )
+                .text_size(11.0)
+                .text_color(muted.alpha(0.8));
+                if ui
+                    .button(t(lang, TextKey::AddModelGroup))
+                    .ghost()
+                    .small()
+                    .icon(icons::icon_source("Plus", theme.foreground))
+                    .disabled(disabled)
+                    .clicked()
+                {
+                    state.query.clear();
+                    state.add_model_group(kernel, lang);
                 }
             });
-    });
+        });
+        return;
+    }
+
+    let normalized = state.query.trim().to_lowercase();
+    let query_active = !normalized.is_empty();
+    let mut visible: Vec<ModelGroupConfig> = groups
+        .iter()
+        .filter(|group| {
+            !query_active
+                || group.name.to_lowercase().contains(&normalized)
+                || group
+                    .targets
+                    .iter()
+                    .any(|target| target.model.to_lowercase().contains(&normalized))
+        })
+        .cloned()
+        .collect();
+    if visible.is_empty() {
+        ui.column().w_fill().px(12.0).py(8.0).children(|ui| {
+            ui.text(t(lang, TextKey::NoMatchingModelGroups).to_owned())
+                .text_size(11.0)
+                .text_color(muted);
+        });
+        return;
+    }
+
+    ui.container(Style::column().w_fill().min_w(0.0).p(8.0))
+        .children(|ui| {
+            if query_active || disabled {
+                ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
+                    for group in &visible {
+                        model_group_row(ui, state, clipboard, kernel, group, disabled, false, lang);
+                    }
+                });
+            } else {
+                let moved = ui
+                    .reorderable(&mut visible, |group| group.id.clone())
+                    .w_fill()
+                    .gap(2.0)
+                    .show(|ui, group, _| {
+                        model_group_row(ui, state, clipboard, kernel, group, disabled, true, lang);
+                    });
+                if moved.is_some() {
+                    let same = visible.len() == groups.len()
+                        && visible
+                            .iter()
+                            .zip(groups.iter())
+                            .all(|(left, right)| left.id == right.id);
+                    if !same {
+                        let next: Vec<ModelGroupConfig> = visible.to_vec();
+                        state.reorder_groups(kernel, next);
+                    }
+                }
+            }
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -253,13 +305,16 @@ fn model_group_row(
             .py(2.0),
     );
     if selected {
-        row = row.bg(theme.accent.alpha(0.14));
+        row = row.bg(crate::ui::theme::accent_soft(&theme).alpha(0.6));
     } else {
-        row = row.hover(|style| style.bg(theme.muted.alpha(0.4)));
+        row = row.hover(|style| style.bg(theme.muted.alpha(0.6)));
     }
     row.children(|ui| {
         if show_handle {
-            icons::draw(ui, "GripVertical", 14.0, theme.muted_foreground.alpha(0.55));
+            ui.container(Style::row().w(16.0).h(24.0).items_center().justify_center())
+                .children(|ui| {
+                    icons::draw(ui, "GripVertical", 14.0, theme.muted_foreground.alpha(0.5));
+                });
         }
         let state_label = if enabled {
             t(lang, TextKey::Enabled)
@@ -267,7 +322,11 @@ fn model_group_row(
             t(lang, TextKey::Disabled)
         };
         let aria = format!("{callable} · {state_label}");
-        let clicked = {
+        let mut button_theme = theme;
+        if selected {
+            button_theme.foreground = theme.accent;
+        }
+        let clicked = ui.with_theme(button_theme, |ui| {
             ui.button(callable.clone())
                 .icon(icons::icon_source("Blend", theme.accent))
                 .ghost()
@@ -275,7 +334,7 @@ fn model_group_row(
                 .aria_label(aria)
                 .tooltip(callable.clone())
                 .clicked()
-        };
+        });
         if clicked && !disabled {
             state.open_group(kernel, &group.id);
         }

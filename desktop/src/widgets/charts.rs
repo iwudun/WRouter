@@ -117,6 +117,11 @@ impl TrendChartState {
         }
     }
 
+    /// 当前鼠标悬停的时间桶下标（随鼠标移动更新，无需点击）。
+    pub fn hovered_column(&self) -> Option<usize> {
+        self.hover
+    }
+
     /// 在 `ui` 阶段声明自绘区域并更新 hover（pointer 坐标 → 列下标）。
     pub fn view(&mut self, ui: &mut Ui<'_>, height: f32, aria_label: &str) -> Response {
         self.colors = ChartColors::of(&ui.theme());
@@ -128,6 +133,7 @@ impl TrendChartState {
         let response = ui
             .custom_area(TREND_CHART_TAG, Sizing::FILL, height)
             .revision(self.revision)
+            .track_pointer()
             .aria_label(aria_label.to_owned())
             .response();
         self.chart_rect = response.rect();
@@ -279,33 +285,34 @@ impl TrendChartState {
                     break;
                 }
                 let color = series_color(series.color_index);
-                let values: Vec<f64> = self
+                let points: Vec<(f32, f32)> = self
                     .data
                     .columns
                     .iter()
-                    .map(|column| column.values.get(series_index).copied().unwrap_or(0.0))
+                    .enumerate()
+                    .map(|(index, column)| {
+                        point(
+                            column.values.get(series_index).copied().unwrap_or(0.0),
+                            index,
+                        )
+                    })
                     .collect();
-                // 面积：折线闭合到底边后填充（透明度 0.16），再描 2px 实线。
+                // 面积：单调三次曲线（对齐旧版 recharts `type="monotone"`）闭合到底边后
+                // 填充（透明度 0.16），再描 2px 实线。
+                let (first_x, first_y) = points[0];
                 let mut area = Path::new();
-                let (first_x, _) = point(values[0], 0);
                 area.move_to(first_x, plot.bottom());
-                for (index, value) in values.iter().enumerate() {
-                    let (x, y) = point(*value, index);
-                    area.line_to(x, y);
-                }
-                let (last_x, _) = point(values[count - 1], count - 1);
+                area.line_to(first_x, first_y);
+                append_monotone(&mut area, &points);
+                let (last_x, _) = points[count - 1];
                 area.line_to(last_x, plot.bottom());
                 area.close();
                 frame.within(plot, |frame| {
                     frame.fill_path(&area, FillRule::NonZero, color.alpha(0.16), plot);
                 });
                 let mut line = Path::new();
-                let (x, y) = point(values[0], 0);
-                line.move_to(x, y);
-                for (index, value) in values.iter().enumerate().skip(1) {
-                    let (x, y) = point(*value, index);
-                    line.line_to(x, y);
-                }
+                line.move_to(first_x, first_y);
+                append_monotone(&mut line, &points);
                 frame.within(plot, |frame| {
                     frame.stroke_path(&line, StrokeStyle::new(2.0), color, plot);
                 });
@@ -518,6 +525,62 @@ fn series_color(index: usize) -> Color {
     Color::hex(MODEL_PALETTE[index % MODEL_PALETTE.len()])
 }
 
+/// 单调三次插值的节点切线（Fritsch–Carlson 形式，对齐 d3 `curveMonotoneX`）：
+/// 斜率同号时取相邻斜率与均值三者绝对值的最小值，异号或为零时置 0，避免过冲。
+fn monotone_tangents(points: &[(f32, f32)]) -> Vec<f64> {
+    let count = points.len();
+    if count < 2 {
+        return vec![0.0; count];
+    }
+    let slopes: Vec<f64> = points
+        .windows(2)
+        .map(|pair| {
+            let dx = f64::from(pair[1].0 - pair[0].0);
+            if dx.abs() < f64::EPSILON {
+                0.0
+            } else {
+                f64::from(pair[1].1 - pair[0].1) / dx
+            }
+        })
+        .collect();
+    let mut tangents = vec![0.0; count];
+    tangents[0] = slopes[0];
+    tangents[count - 1] = slopes[count - 2];
+    for index in 1..count - 1 {
+        let previous = slopes[index - 1];
+        let next = slopes[index];
+        let average = (previous + next) * 0.5;
+        let sign = |value: f64| {
+            if value > 0.0 {
+                1.0
+            } else if value < 0.0 {
+                -1.0
+            } else {
+                0.0
+            }
+        };
+        tangents[index] =
+            (sign(previous) + sign(next)) * previous.abs().min(next.abs()).min(0.5 * average.abs());
+    }
+    tangents
+}
+
+/// 从首点之后追加平滑的三次贝塞尔段（调用方先 `move_to`/`line_to` 到首点）。
+fn append_monotone(path: &mut Path, points: &[(f32, f32)]) {
+    if points.len() < 2 {
+        return;
+    }
+    let tangents = monotone_tangents(points);
+    for index in 0..points.len() - 1 {
+        let (x0, y0) = points[index];
+        let (x1, y1) = points[index + 1];
+        let dx = (x1 - x0) / 3.0;
+        let t0 = tangents[index] as f32;
+        let t1 = tangents[index + 1] as f32;
+        path.cubic_to(x0 + dx, y0 + dx * t0, x1 - dx, y1 - dx * t1, x1, y1);
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct ChartColors {
     surface: Color,
@@ -544,6 +607,20 @@ impl ChartColors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn monotone_tangents_stay_flat_and_do_not_overshoot() {
+        let flat = monotone_tangents(&[(0.0, 10.0), (10.0, 10.0), (20.0, 10.0)]);
+        assert!(flat.iter().all(|tangent| tangent.abs() < 1e-9));
+        let rising = monotone_tangents(&[(0.0, 30.0), (10.0, 20.0), (20.0, 0.0)]);
+        assert!(
+            rising
+                .iter()
+                .all(|tangent| *tangent <= 0.0 && tangent.is_finite())
+        );
+        let turning = monotone_tangents(&[(0.0, 0.0), (10.0, 10.0), (20.0, 0.0)]);
+        assert_eq!(turning[1], 0.0, "峰顶切线为 0，曲线不过冲");
+    }
 
     #[test]
     fn hit_column_maps_pointer_to_column_inside_plot() {

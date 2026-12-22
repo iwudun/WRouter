@@ -20,6 +20,7 @@ pub struct PasswordFieldResult {
 }
 
 /// 行内密码输入：`text` 为本地缓冲（不在此处提交）。
+#[allow(clippy::too_many_arguments)]
 pub fn password_field(
     ui: &mut Ui<'_>,
     text: &mut String,
@@ -28,6 +29,7 @@ pub fn password_field(
     aria_label: &str,
     placeholder: &str,
     disabled: bool,
+    autofocus: bool,
 ) -> PasswordFieldResult {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
@@ -48,6 +50,11 @@ pub fn password_field(
                 builder
             } else {
                 builder.password()
+            };
+            let builder = if autofocus {
+                builder.autofocus()
+            } else {
+                builder
             };
             let response = builder.response();
             result.submitted = response.submitted();

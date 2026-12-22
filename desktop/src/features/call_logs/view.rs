@@ -145,16 +145,17 @@ fn toolbar(
             let mut status = state.filter.status;
             let counts = state.page.status_counts.clone();
             let status_aria = t(lang, TextKey::FilterCallLogStatus).to_owned();
-            let changed = ui
-                .segmented(&mut status)
-                .aria_label(status_aria)
-                .children(|group| {
-                    for value in CallLogStatusFilter::ALL {
-                        group
-                            .item(value, t(lang, chip_label_key(value)))
-                            .badge(value.count(&counts));
-                    }
-                });
+            let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                ui.segmented(&mut status)
+                    .aria_label(status_aria)
+                    .children(|group| {
+                        for value in CallLogStatusFilter::ALL {
+                            group
+                                .item(value, t(lang, chip_label_key(value)))
+                                .badge(value.count(&counts));
+                        }
+                    })
+            });
             if changed && state.set_status(status) {
                 outcome
                     .actions
@@ -319,11 +320,16 @@ fn table_card(
                     let last = items.len().saturating_sub(1);
                     for (index, item) in items.iter().enumerate() {
                         let expanded = expanded_id == Some(item.id);
-                        table::row_container(ui, content_width, expanded).children(|ui| {
-                            table::row_cells(
-                                ui, ctx, &columns, item, expanded, now_ms, clipboard, state,
-                            );
-                        });
+                        // 整行（除复制等行内控件外）点击切换展开/收起。
+                        let ((), row_response) = table::row_container(ui, content_width, expanded)
+                            .children_with_response(|ui| {
+                                table::row_cells(
+                                    ui, ctx, &columns, item, expanded, now_ms, clipboard, state,
+                                );
+                            });
+                        if row_response.clicked() {
+                            state.toggle_expanded(item.id);
+                        }
                         if expanded {
                             details::expanded(
                                 ui,

@@ -336,6 +336,7 @@ fn account_name_cell(
                     let response = ui
                         .text_input(&mut edit.draft)
                         .w_fill()
+                        .autofocus()
                         .aria_label(t(lang, TextKey::KeyName).to_owned())
                         .disabled(!editable)
                         .response();
@@ -411,6 +412,7 @@ fn account_key_cell(
                         t(lang, TextKey::APIKey),
                         t(lang, TextKey::SetKey),
                         !editable,
+                        true,
                     );
                     if result.submitted {
                         flags.commit_edit = true;
@@ -491,6 +493,7 @@ fn account_weight_cell(
                     let response = ui
                         .text_input(&mut edit.draft)
                         .w(60.0)
+                        .autofocus()
                         .aria_label(t(lang, TextKey::Weight).to_owned())
                         .disabled(!editable)
                         .response();
@@ -827,6 +830,7 @@ fn add_key_dialog(
                     &key_label,
                     t(lang, TextKey::SetKey),
                     !editable,
+                    false,
                 );
             });
             if !fixed_mode {

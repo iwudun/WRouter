@@ -384,7 +384,7 @@ fn route_providers(
             clipboard,
             ..
         } = &mut *ui_state;
-        layout::scroll_page(ui, compact, |ui| {
+        layout::page_frame(ui, compact, |ui| {
             crate::features::shell::model_management::view(
                 ui,
                 model_management_tab,

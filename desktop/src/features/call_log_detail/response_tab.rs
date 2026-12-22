@@ -74,19 +74,20 @@ pub(crate) fn view(
                 .items_center()
                 .gap(8.0)
                 .children(|ui| {
-                    let _ = ui
-                        .segmented(&mut *response_mode)
-                        .small()
-                        .aria_label(t(lang, TextKey::ResponseBody))
-                        .children(|group| {
-                            if preview_available {
-                                group.item(
-                                    ResponseBodyMode::Preview,
-                                    t(lang, TextKey::ContentPreview),
-                                );
-                            }
-                            group.item(ResponseBodyMode::Json, t(lang, TextKey::JSONRaw));
-                        });
+                    let _ = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                        ui.segmented(&mut *response_mode)
+                            .small()
+                            .aria_label(t(lang, TextKey::ResponseBody))
+                            .children(|group| {
+                                if preview_available {
+                                    group.item(
+                                        ResponseBodyMode::Preview,
+                                        t(lang, TextKey::ContentPreview),
+                                    );
+                                }
+                                group.item(ResponseBodyMode::Json, t(lang, TextKey::JSONRaw));
+                            })
+                    });
                     if *response_mode == ResponseBodyMode::Json && derived.response_body.is_some() {
                         let filter_aria = format!(
                             "{} {} JSON",

@@ -1,7 +1,7 @@
 //! 端点表（方案 §10）：聊天 / 决策分组、URL 模式、地址行内编辑、
 //! 模型范围入口、协议检测入口与检测徽标。
 
-use cpui::{Style, Ui};
+use cpui::{Response, Style, Ui, Widget, accesskit::Role};
 use serde_json::Value;
 use wr_viewmodel::dto::config::AppConfig;
 use wr_viewmodel::dto::providers::{
@@ -84,68 +84,81 @@ pub fn view(
                     );
                     let mut tab = state.endpoint_tab;
                     let tab_aria = t(lang, TextKey::ModelEndpoints).to_owned();
-                    let changed = ui.segmented(&mut tab).small().aria_label(tab_aria).children(|group| {
-                        group.item(EndpointTab::Chat, t(lang, TextKey::Chat));
-                        group.item(EndpointTab::Decision, t(lang, TextKey::Decision));
-                    });
+                    let changed = ui.with_theme(
+                        crate::ui::theme::segmented_theme(&ui.theme()),
+                        |ui| {
+                            ui.segmented(&mut tab).small().aria_label(tab_aria).children(|group| {
+                                group.item(EndpointTab::Chat, t(lang, TextKey::Chat));
+                                group.item(EndpointTab::Decision, t(lang, TextKey::Decision));
+                            })
+                        },
+                    );
                     if changed {
                         state.change_endpoint_tab(tab);
                     }
                 });
                 let detecting = state.detecting;
-                let detect_label = if detecting {
-                    t(lang, TextKey::Detecting).to_owned()
-                } else if state.endpoint_tab == EndpointTab::Chat {
-                    t(lang, TextKey::DetectChatProtocols).to_owned()
-                } else {
-                    t(lang, TextKey::DetectDecisionEndpoints).to_owned()
-                };
-                let disabled = detecting
-                    || match state.endpoint_tab {
-                        EndpointTab::Chat => provider
-                            .api_base_url
-                            .as_deref()
-                            .unwrap_or("")
-                            .trim()
-                            .is_empty(),
-                        EndpointTab::Decision => decision_count == 0,
-                    };
-                if ui
-                    .button(detect_label)
-                    .outline()
-                    .small()
-                    .icon(icons::icon_source(
-                        "RefreshCw",
-                        if detecting { theme.accent } else { muted },
-                    ))
-                    .disabled(disabled)
-                    .clicked()
-                {
-                    match state.start_detection(kernel, provider_id, None) {
-                        Ok(Some(request)) => outcome.actions.push(ProvidersAction::DetectEndpoints {
-                            provider_id: request.provider_id,
-                            seq: request.seq,
-                            tab: request.tab,
-                            payload: request.payload,
-                        }),
-                        Ok(None) => {}
-                        Err(key) => {
-                            ui.toast(t(lang, key))
-                                .danger()
-                                .duration(feedback::TOAST_DURATION);
+                ui.row()
+                    .items_center()
+                    .flex_wrap()
+                    .gap(8.0)
+                    .children(|ui| {
+                        let detect_label = if detecting {
+                            t(lang, TextKey::Detecting).to_owned()
+                        } else if state.endpoint_tab == EndpointTab::Chat {
+                            t(lang, TextKey::DetectChatProtocols).to_owned()
+                        } else {
+                            t(lang, TextKey::DetectDecisionEndpoints).to_owned()
+                        };
+                        let disabled = detecting
+                            || match state.endpoint_tab {
+                                EndpointTab::Chat => provider
+                                    .api_base_url
+                                    .as_deref()
+                                    .unwrap_or("")
+                                    .trim()
+                                    .is_empty(),
+                                EndpointTab::Decision => decision_count == 0,
+                            };
+                        if ui
+                            .button(detect_label)
+                            .outline()
+                            .small()
+                            .icon(icons::icon_source(
+                                "RefreshCw",
+                                if detecting { theme.accent } else { muted },
+                            ))
+                            .disabled(disabled)
+                            .clicked()
+                        {
+                            match state.start_detection(kernel, provider_id, None) {
+                                Ok(Some(request)) => {
+                                    outcome.actions.push(ProvidersAction::DetectEndpoints {
+                                        provider_id: request.provider_id,
+                                        seq: request.seq,
+                                        tab: request.tab,
+                                        payload: request.payload,
+                                    });
+                                }
+                                Ok(None) => {}
+                                Err(key) => {
+                                    ui.toast(t(lang, key))
+                                        .danger()
+                                        .duration(feedback::TOAST_DURATION);
+                                }
+                            }
                         }
-                    }
-                }
-                let speed_label = t(lang, TextKey::ManageSpeedTest).to_owned();
-                if ui
-                    .button(speed_label)
-                    .outline()
-                    .small()
-                    .icon(icons::icon_source("Zap", muted))
-                    .clicked()
-                {
-                    state.detail.open_speed_test(provider_id, provider);
-                }
+                        let speed_label = t(lang, TextKey::ManageSpeedTest).to_owned();
+                        if ui
+                            .button(speed_label)
+                            .outline()
+                            .small()
+                            .icon(icons::icon_source("Zap", muted))
+                            .clicked()
+                        {
+                            state.detail.open_speed_test(provider_id, provider);
+                        }
+                    });
             });
 
         if legacy_read_only {
@@ -652,8 +665,10 @@ fn endpoint_address(
                     let widget = ui
                         .text_input(&mut edit.draft)
                         .small()
+                        .h(28.0)
                         .mono()
                         .w_fill()
+                        .autofocus()
                         .aria_label(aria_label.to_owned());
                     response = Some(widget.response());
                 }
@@ -703,21 +718,61 @@ fn endpoint_address(
     } else {
         value.to_owned()
     };
-    if ui
-        .button(display.clone())
-        .ghost()
-        .small()
-        .w_fill()
-        .disabled(read_only)
-        .tooltip(if value.is_empty() {
-            display.clone()
-        } else {
-            value.to_owned()
+    let tooltip = if value.is_empty() {
+        display.clone()
+    } else {
+        value.to_owned()
+    };
+    let clicked = ui
+        .add(EndpointAddressDisplay {
+            display,
+            muted: value.is_empty(),
         })
+        .disabled(read_only)
+        .aria_role(Role::Button)
         .aria_label(aria_label.to_owned())
-        .clicked()
-    {
+        .tooltip(tooltip)
+        .clicked();
+    if clicked {
         state.start_endpoint_edit(provider_id, target, value.to_owned());
+    }
+}
+
+/// 端点地址展示（非编辑态）：左对齐等宽文本（旧版 `pl-[30px] text-left font-mono
+/// text-body`），整块可点进入编辑。
+struct EndpointAddressDisplay {
+    display: String,
+    muted: bool,
+}
+
+impl Widget for EndpointAddressDisplay {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let theme = ui.theme();
+        let color = if self.muted {
+            theme.muted_foreground.alpha(0.7)
+        } else {
+            theme.foreground.alpha(0.9)
+        };
+        let ((), response) = ui
+            .container(
+                Style::row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .pl(30.0)
+                    .py(2.0)
+                    .rounded(theme.radius_sm),
+            )
+            .hover(move |style| style.bg(theme.muted.alpha(0.25)))
+            .children_with_response(|ui| {
+                ui.text(self.display)
+                    .mono()
+                    .text_size(12.5)
+                    .text_color(color)
+                    .truncate()
+                    .w_fill();
+            });
+        response
     }
 }
 

@@ -213,7 +213,7 @@ fn calendar_tooltip(ui: &mut Ui<'_>, data: &CalendarData, hovered: Option<(usize
                     .rounded(6.0)
                     .border(1.0, theme.border)
                     .bg(theme.surface)
-                    .shadow(8.0, 2.0, crate::ui::theme::card_shadow_color(&theme)),
+                    .shadow(16.0, 4.0, crate::ui::theme::elevated_shadow_color(&theme)),
             )
             .children(|ui| {
                 ui.text(cell_data.tooltip_title.clone())

@@ -312,7 +312,7 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
         card_header(
             ui,
             "LayoutDashboard",
-            theme.accent,
+            crate::ui::theme::tone_color(&theme, crate::ui::theme::ToneColor::Blue),
             t(lang, TextKey::DataOverview),
             Some(range_badge),
             |_| {},
@@ -321,14 +321,23 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
             .w_fill()
             .min_w(0.0)
             .fill()
-            .gap(8.0)
+            .gap(0.0)
             .children(|ui| {
+                let divider = theme.border.alpha(0.7);
                 ui.row()
                     .w_fill()
                     .min_w(0.0)
                     .fill()
-                    .gap(8.0)
+                    .gap(0.0)
                     .children(|ui| {
+                        ui.container(
+                            Style::column()
+                                .w_fill()
+                                .min_w(0.0)
+                                .fill()
+                                .pr(20.0),
+                        )
+                        .children(|ui| {
                         // Token
                         stat_block(
                             ui,
@@ -357,6 +366,16 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
                                 .w_fill();
                             },
                         );
+                        });
+                        ui.container(Style::row().w(1.0).h_fill().bg(divider));
+                        ui.container(
+                            Style::column()
+                                .w_fill()
+                                .min_w(0.0)
+                                .fill()
+                                .pl(20.0),
+                        )
+                        .children(|ui| {
                         // 请求数（失败为红色语义）
                         stat_block(
                             ui,
@@ -387,13 +406,24 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
                                 });
                             },
                         );
+                        });
                     });
+                ui.container(Style::row().w_fill().h(1.0).bg(divider));
                 ui.row()
                     .w_fill()
                     .min_w(0.0)
                     .fill()
-                    .gap(8.0)
+                    .gap(0.0)
                     .children(|ui| {
+                        ui.container(
+                            Style::column()
+                                .w_fill()
+                                .min_w(0.0)
+                                .fill()
+                                .pr(20.0)
+                                .pt(14.0),
+                        )
+                        .children(|ui| {
                         // 费用
                         let unpriced = totals.unpriced_requests.unwrap_or(0);
                         let priced = (totals.request_count - unpriced).max(0);
@@ -414,6 +444,17 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
                                 .text_color(muted);
                             },
                         );
+                        });
+                        ui.container(Style::row().w(1.0).h_fill().bg(divider));
+                        ui.container(
+                            Style::column()
+                                .w_fill()
+                                .min_w(0.0)
+                                .fill()
+                                .pl(20.0)
+                                .pt(14.0),
+                        )
+                        .children(|ui| {
                         // 缓存命中率（后端协议感知口径；进度条）
                         let ratio = if totals.cache_ratio.is_finite() {
                             totals.cache_ratio.clamp(0.0, 1.0)
@@ -447,6 +488,7 @@ fn overview_card(ui: &mut Ui<'_>, state: &UsageStatsUiState, ctx: &UsageStatsCon
                                 });
                             },
                         );
+                        });
                     });
             });
     });
@@ -510,7 +552,7 @@ fn ranking_card(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &UsageStats
         card_header(
             ui,
             "Trophy",
-            theme.warning,
+            crate::ui::theme::tone_color(&theme, crate::ui::theme::ToneColor::Amber),
             t(lang, TextKey::Rankings),
             Some(active_badge),
             |ui| {
@@ -520,16 +562,17 @@ fn ranking_card(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &UsageStats
                     TextKey::ClientsAreIdentifiedByTheUserAgentProductNameSoDifferentVersions,
                 )
                 .to_owned();
-                let changed = ui
-                    .segmented(&mut dimension)
-                    .small()
-                    .aria_label(aria)
-                    .children(|group| {
-                        group.item(RankingDimension::Models, t(lang, TextKey::Models));
-                        group
-                            .item(RankingDimension::Clients, t(lang, TextKey::Clients))
-                            .tooltip(clients_tip);
-                    });
+                let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                    ui.segmented(&mut dimension)
+                        .small()
+                        .aria_label(aria)
+                        .children(|group| {
+                            group.item(RankingDimension::Models, t(lang, TextKey::Models));
+                            group
+                                .item(RankingDimension::Clients, t(lang, TextKey::Clients))
+                                .tooltip(clients_tip);
+                        })
+                });
                 if changed {
                     state.set_ranking_dimension(dimension);
                 }
@@ -733,7 +776,7 @@ fn activity_card(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &UsageStat
             card_header(
                 ui,
                 "CalendarDays",
-                theme.success,
+                crate::ui::theme::tone_color(&theme, crate::ui::theme::ToneColor::Green),
                 t(lang, TextKey::Activity),
                 Some(t(lang, TextKey::Last30Days).to_owned()),
                 |_| {},

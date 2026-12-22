@@ -12,7 +12,7 @@ pub fn card<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
             .bg(theme.surface)
             .border(1.0, theme.border)
             .rounded(theme.radius_lg)
-            .shadow(10.0, 2.0, card_shadow_color(&theme)),
+            .shadow(3.0, 1.0, card_shadow_color(&theme)),
     )
 }
 

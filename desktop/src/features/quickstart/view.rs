@@ -203,7 +203,7 @@ fn step_cards(
             } else {
                 cell = cell.hover(|style| style.bg(theme.muted.alpha(0.4)));
             }
-            cell.children(|ui| {
+            let ((), response) = cell.children_with_response(|ui| {
                 let title = format!("{}、{}", def.step, t(lang, def.title));
                 if ui
                     .button(title)
@@ -238,6 +238,10 @@ fn step_cards(
                     });
                 }
             });
+            // 整张卡片（标题、说明与留白）都是切页签的有效区域；操作按钮导航时不切页签。
+            if response.clicked() {
+                state.tab = def.tab;
+            }
         }
     });
 }

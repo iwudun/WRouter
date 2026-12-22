@@ -59,40 +59,63 @@ pub fn view(
     };
     let editable = kernel.can_edit();
     if ctx.compact {
-        ui.column().w_fill().min_w(0.0).children(|ui| {
-            list::view(ui, state, kernel, &config, editable, lang);
-            ui.separator();
-            detail::view(
-                ui,
-                state,
-                kernel,
-                &config,
-                editable,
-                ctx,
-                clipboard,
-                &mut outcome,
-            );
-        });
+        ui.scroll()
+            .w_fill()
+            .min_w(0.0)
+            .fill()
+            .min_h(0.0)
+            .children(|ui| {
+                ui.column().w_fill().min_w(0.0).children(|ui| {
+                    list::view(ui, state, kernel, &config, editable, lang, false);
+                    ui.separator();
+                    detail::view(
+                        ui,
+                        state,
+                        kernel,
+                        &config,
+                        editable,
+                        ctx,
+                        clipboard,
+                        &mut outcome,
+                    );
+                });
+            });
     } else {
         let theme = ui.theme();
-        ui.row().w_fill().min_w(0.0).items_stretch().children(|ui| {
-            ui.column().w(320.0).min_w(0.0).children(|ui| {
-                list::view(ui, state, kernel, &config, editable, lang);
+        ui.row()
+            .w_fill()
+            .fill()
+            .min_w(0.0)
+            .min_h(0.0)
+            .items_stretch()
+            .children(|ui| {
+                ui.column()
+                    .w(320.0)
+                    .h_fill()
+                    .min_h(0.0)
+                    .min_w(0.0)
+                    .children(|ui| {
+                        list::view(ui, state, kernel, &config, editable, lang, true);
+                    });
+                ui.container(Style::column().w(1.0).h_fill().bg(theme.border.alpha(0.6)));
+                ui.column()
+                    .w_fill()
+                    .fill()
+                    .min_w(0.0)
+                    .min_h(0.0)
+                    .children(|ui| {
+                        detail::view(
+                            ui,
+                            state,
+                            kernel,
+                            &config,
+                            editable,
+                            ctx,
+                            clipboard,
+                            &mut outcome,
+                        );
+                    });
             });
-            ui.container(Style::column().w(1.0).h_fill().bg(theme.border.alpha(0.6)));
-            ui.column().w_fill().min_w(0.0).children(|ui| {
-                detail::view(
-                    ui,
-                    state,
-                    kernel,
-                    &config,
-                    editable,
-                    ctx,
-                    clipboard,
-                    &mut outcome,
-                );
-            });
-        });
     }
     dialogs::render_all(ui, state, kernel, &config, editable, ctx, &mut outcome);
     outcome

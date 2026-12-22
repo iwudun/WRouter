@@ -50,18 +50,19 @@ pub fn view(ui: &mut Ui<'_>, state: &mut UsageStatsUiState, ctx: &RangePickerCon
         };
         let options = usage_range_options();
         let aria = t(lang, TextKey::UsageOverTime).to_owned();
-        let changed = ui
-            .segmented(&mut selected)
-            .small()
-            .aria_label(aria)
-            .children(|group| {
-                for option in &options {
-                    let Some(key) = preset_label_key(&option.value) else {
-                        continue;
-                    };
-                    group.item(option.value.clone(), t(lang, key));
-                }
-            });
+        let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+            ui.segmented(&mut selected)
+                .small()
+                .aria_label(aria)
+                .children(|group| {
+                    for option in &options {
+                        let Some(key) = preset_label_key(&option.value) else {
+                            continue;
+                        };
+                        group.item(option.value.clone(), t(lang, key));
+                    }
+                })
+        });
         if changed && selected != "__custom__" {
             plan = plan.merge(state.set_range(selected));
         }

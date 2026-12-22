@@ -378,6 +378,31 @@ fn trend_card_has_metric_and_kind_tabs_and_ranking_is_separate() {
 }
 
 #[test]
+fn trend_chart_hover_follows_pointer_without_click() {
+    let mut opened = open_default();
+    let h = &mut opened.h;
+    let chart = h
+        .all(Role::Image)
+        .into_iter()
+        .find(|element| element.name() == Some("用量趋势 Token"))
+        .expect("趋势图无障碍节点");
+    let rect = chart.rect();
+    h.move_to((rect.x + rect.w * 0.5, rect.y + rect.h * 0.5));
+    h.frame();
+    assert!(
+        h.app.ui_state.usage_stats.chart.hovered_column().is_some(),
+        "鼠标移到图内即应命中数据点（无需点击）"
+    );
+    h.move_to((rect.x + rect.w + 80.0, rect.y));
+    h.frame();
+    assert_eq!(
+        h.app.ui_state.usage_stats.chart.hovered_column(),
+        None,
+        "移出图表后不再显示数据点信息"
+    );
+}
+
+#[test]
 fn empty_snapshot_shows_empty_states() {
     let opened = open_stats(empty_stats(), empty_stats(), |_| {});
     let labels = labels(&opened.h);

@@ -494,20 +494,21 @@ fn api_key_expiration(
             Some(TextKey::PresetsCountFromCreationTheKeyStopsWorkingAtTheExpiryTime),
         );
         let mut preset = draft.expiration_preset;
-        let changed = ui
-            .segmented(&mut preset)
-            .aria_label(t(lang, TextKey::Expiration))
-            .children(|group| {
-                for (value, label) in [
-                    (ApiKeyExpirationPreset::Never, TextKey::Never),
-                    (ApiKeyExpirationPreset::Days7, TextKey::K7Days),
-                    (ApiKeyExpirationPreset::Days30, TextKey::K30Days),
-                    (ApiKeyExpirationPreset::Days90, TextKey::K90Days),
-                    (ApiKeyExpirationPreset::Custom, TextKey::Custom),
-                ] {
-                    group.item(value, t(lang, label));
-                }
-            });
+        let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+            ui.segmented(&mut preset)
+                .aria_label(t(lang, TextKey::Expiration))
+                .children(|group| {
+                    for (value, label) in [
+                        (ApiKeyExpirationPreset::Never, TextKey::Never),
+                        (ApiKeyExpirationPreset::Days7, TextKey::K7Days),
+                        (ApiKeyExpirationPreset::Days30, TextKey::K30Days),
+                        (ApiKeyExpirationPreset::Days90, TextKey::K90Days),
+                        (ApiKeyExpirationPreset::Custom, TextKey::Custom),
+                    ] {
+                        group.item(value, t(lang, label));
+                    }
+                })
+        });
         if changed {
             draft.expiration_preset = preset;
         }
@@ -634,14 +635,18 @@ fn api_key_quota(
                                             .placeholder(t(lang, TextKey::Unlimited).to_owned());
                                     });
                                 let mut currency = draft.quota_cost_currency;
-                                let currency_changed = ui
-                                    .segmented(&mut currency)
-                                    .small()
-                                    .aria_label(t(lang, TextKey::Currency))
-                                    .children(|group| {
-                                        group.item(DisplayCurrency::Cny, "CNY");
-                                        group.item(DisplayCurrency::Usd, "USD");
-                                    });
+                                let currency_changed = ui.with_theme(
+                                    crate::ui::theme::segmented_theme(&ui.theme()),
+                                    |ui| {
+                                        ui.segmented(&mut currency)
+                                            .small()
+                                            .aria_label(t(lang, TextKey::Currency))
+                                            .children(|group| {
+                                                group.item(DisplayCurrency::Cny, "CNY");
+                                                group.item(DisplayCurrency::Usd, "USD");
+                                            })
+                                    },
+                                );
                                 if currency_changed && !disabled {
                                     switch_cost_currency(draft, currency, usd_cny_rate);
                                 }

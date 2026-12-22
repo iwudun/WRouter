@@ -151,7 +151,9 @@ pub fn view(
     let Some(group) = state.active_group(kernel) else {
         ui.column()
             .w_fill()
-            .min_h(240.0)
+            .fill()
+            .min_w(0.0)
+            .min_h(0.0)
             .items_center()
             .justify_center()
             .gap(8.0)
@@ -170,9 +172,6 @@ pub fn view(
         state.name_draft = group.name.clone();
     }
 
-    panel_header(ui, state, kernel, &group, disabled, lang);
-    ui.separator();
-
     let panel_error = state
         .group_error
         .map(|key| t(lang, key).to_owned())
@@ -180,100 +179,128 @@ pub fn view(
 
     ui.column()
         .w_fill()
+        .fill()
         .min_w(0.0)
-        .gap(14.0)
-        .p(16.0)
+        .min_h(0.0)
         .children(|ui| {
-            if let Some(error) = panel_error.as_deref() {
-                ui.alert(error.to_owned()).danger();
-            }
+            panel_header(ui, state, kernel, &group, disabled, lang);
+            ui.separator();
+            let mut body = |ui: &mut Ui<'_>| {
+                ui.column()
+                    .w_fill()
+                    .min_w(0.0)
+                    .gap(14.0)
+                    .p(16.0)
+                    .children(|ui| {
+                        if let Some(error) = panel_error.as_deref() {
+                            ui.alert(error.to_owned()).danger();
+                        }
 
-            // ---- 聚合名：只读 WRouter 前缀 + 可输入名称（失焦 / 回车提交） ----
-            ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
-                section_label(
+                        // ---- 聚合名：只读 WRouter 前缀 + 可输入名称（失焦 / 回车提交） ----
+                        ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
+                            section_label(
                     ui,
                     lang,
                     TextKey::GroupName,
                     Some(TextKey::ClientsCallThisAggregateAsWRouterNameItResolvesToTheTargetModels),
                 );
-                ui.row()
+                            ui.row()
+                                .w_fill()
+                                .min_w(0.0)
+                                .items_center()
+                                .gap(8.0)
+                                .children(|ui| {
+                                    ui.container(
+                                        Style::row()
+                                            .w(92.0)
+                                            .h(30.0)
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(theme.radius)
+                                            .border(1.0, theme.border)
+                                            .bg(theme.muted.alpha(0.5)),
+                                    )
+                                    .children(|ui| {
+                                        ui.text("WRouter")
+                                            .text_size(12.5)
+                                            .text_color(theme.muted_foreground);
+                                    });
+                                    ui.text("/")
+                                        .text_size(12.5)
+                                        .text_color(theme.muted_foreground);
+                                    let response = {
+                                        ui.text_input(&mut state.name_draft)
+                                            .w_fill()
+                                            .disabled(disabled)
+                                            .aria_label(t(lang, TextKey::GroupName).to_owned())
+                                            .placeholder(t(lang, TextKey::EGSmartRouter).to_owned())
+                                            .response()
+                                    };
+                                    if !disabled && (response.submitted() || response.lost_focus())
+                                    {
+                                        let value = state.name_draft.clone();
+                                        state.rename_active(kernel, &value);
+                                    }
+                                });
+                            if model_group_name_conflict(&state.name_draft, groups, Some(&group.id))
+                                .is_some()
+                            {
+                                ui.row().items_center().gap(6.0).children(|ui| {
+                                    icons::draw(ui, "TriangleAlert", 14.0, theme.danger);
+                                    ui.text(
+                                        t(lang, TextKey::ModelGroupNameAlreadyExists).to_owned(),
+                                    )
+                                    .text_size(11.0)
+                                    .text_color(theme.danger);
+                                });
+                            }
+                        });
+
+                        // ---- 路由策略 ----
+                        let strategy = group
+                            .strategy
+                            .as_deref()
+                            .filter(|value| matches!(*value, "first" | "weighted" | "sticky"))
+                            .unwrap_or("first");
+                        ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
+                            section_label(
+                                ui,
+                                lang,
+                                TextKey::RoutingStrategy,
+                                Some(strategy_hint_key(strategy)),
+                            );
+                            let options: Vec<(String, String)> = STRATEGY_LABELS
+                                .iter()
+                                .map(|(value, label)| {
+                                    ((*value).to_owned(), t(lang, *label).to_owned())
+                                })
+                                .collect();
+                            let mut selected = strategy.to_owned();
+                            let changed = ui
+                                .select(&mut selected, &options)
+                                .w(240.0)
+                                .disabled(disabled)
+                                .aria_label(t(lang, TextKey::RoutingStrategy).to_owned())
+                                .changed();
+                            if changed && !disabled {
+                                state.set_strategy(kernel, &selected);
+                            }
+                        });
+
+                        // ---- 目标模型池 ----
+                        target_pool(ui, state, kernel, &group, groups, providers, disabled, ctx);
+                    });
+            };
+            if ctx.compact {
+                body(ui);
+            } else {
+                ui.scroll()
                     .w_fill()
                     .min_w(0.0)
-                    .items_center()
-                    .gap(8.0)
-                    .children(|ui| {
-                        ui.container(
-                            Style::row()
-                                .w(92.0)
-                                .h(30.0)
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme.radius)
-                                .border(1.0, theme.border)
-                                .bg(theme.muted.alpha(0.5)),
-                        )
-                        .children(|ui| {
-                            ui.text("WRouter")
-                                .text_size(12.5)
-                                .text_color(theme.muted_foreground);
-                        });
-                        ui.text("/")
-                            .text_size(12.5)
-                            .text_color(theme.muted_foreground);
-                        let response = {
-                            ui.text_input(&mut state.name_draft)
-                                .w_fill()
-                                .disabled(disabled)
-                                .aria_label(t(lang, TextKey::GroupName).to_owned())
-                                .placeholder(t(lang, TextKey::EGSmartRouter).to_owned())
-                                .response()
-                        };
-                        if !disabled && (response.submitted() || response.lost_focus()) {
-                            let value = state.name_draft.clone();
-                            state.rename_active(kernel, &value);
-                        }
-                    });
-                if model_group_name_conflict(&state.name_draft, groups, Some(&group.id)).is_some() {
-                    ui.row().items_center().gap(6.0).children(|ui| {
-                        icons::draw(ui, "TriangleAlert", 14.0, theme.danger);
-                        ui.text(t(lang, TextKey::ModelGroupNameAlreadyExists).to_owned())
-                            .text_size(11.0)
-                            .text_color(theme.danger);
-                    });
-                }
-            });
-
-            // ---- 路由策略 ----
-            let strategy = group
-                .strategy
-                .as_deref()
-                .filter(|value| matches!(*value, "first" | "weighted" | "sticky"))
-                .unwrap_or("first");
-            ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
-                section_label(
-                    ui,
-                    lang,
-                    TextKey::RoutingStrategy,
-                    Some(strategy_hint_key(strategy)),
-                );
-                let options: Vec<(String, String)> = STRATEGY_LABELS
-                    .iter()
-                    .map(|(value, label)| ((*value).to_owned(), t(lang, *label).to_owned()))
-                    .collect();
-                let mut selected = strategy.to_owned();
-                let changed = ui
-                    .select(&mut selected, &options)
-                    .w(240.0)
-                    .disabled(disabled)
-                    .aria_label(t(lang, TextKey::RoutingStrategy).to_owned())
-                    .changed();
-                if changed && !disabled {
-                    state.set_strategy(kernel, &selected);
-                }
-            });
-
-            // ---- 目标模型池 ----
-            target_pool(ui, state, kernel, &group, groups, providers, disabled, ctx);
+                    .fill()
+                    .min_h(0.0)
+                    .children(|ui| body(ui));
+            }
         });
 
     quick_add_dialog(ui, state, kernel, providers, ctx);

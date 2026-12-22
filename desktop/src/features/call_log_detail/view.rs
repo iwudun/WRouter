@@ -312,15 +312,16 @@ fn detail_card(
         )
         .children(|ui| {
             let mut tab = state.active_tab;
-            let changed = ui
-                .segmented(&mut tab)
-                .w_fill()
-                .aria_label(t(lang, TextKey::RequestDetailSections))
-                .children(|group| {
-                    group.item(DetailTab::Request, t(lang, TextKey::Request));
-                    group.item(DetailTab::Response, t(lang, TextKey::Response));
-                    group.item(DetailTab::Attempts, t(lang, TextKey::RequestAttempts));
-                });
+            let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                ui.segmented(&mut tab)
+                    .w_fill()
+                    .aria_label(t(lang, TextKey::RequestDetailSections))
+                    .children(|group| {
+                        group.item(DetailTab::Request, t(lang, TextKey::Request));
+                        group.item(DetailTab::Response, t(lang, TextKey::Response));
+                        group.item(DetailTab::Attempts, t(lang, TextKey::RequestAttempts));
+                    })
+            });
             if changed {
                 state.select_tab(tab);
             }

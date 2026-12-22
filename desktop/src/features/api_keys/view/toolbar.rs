@@ -29,16 +29,17 @@ pub(super) fn toolbar(
                 });
 
             let mut filter = state.status_filter;
-            let changed = ui
-                .segmented(&mut filter)
-                .aria_label(t(lang, TextKey::Status))
-                .children(|group| {
-                    for value in ApiKeyStatusFilter::ALL {
-                        group
-                            .item(value, t(lang, value.label_key()))
-                            .badge(counts.of(value));
-                    }
-                });
+            let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                ui.segmented(&mut filter)
+                    .aria_label(t(lang, TextKey::Status))
+                    .children(|group| {
+                        for value in ApiKeyStatusFilter::ALL {
+                            group
+                                .item(value, t(lang, value.label_key()))
+                                .badge(counts.of(value));
+                        }
+                    })
+            });
             if changed {
                 state.status_filter = filter;
             }

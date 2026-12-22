@@ -187,7 +187,7 @@ fn speedtest_entry_row(
         theme.border.alpha(0.6)
     };
     let background = if is_selected {
-        theme.accent.alpha(0.08)
+        crate::ui::theme::accent_soft(&theme)
     } else {
         theme.background.alpha(0.6)
     };

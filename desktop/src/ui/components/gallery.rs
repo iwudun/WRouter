@@ -107,9 +107,11 @@ pub fn gallery(ui: &mut Ui<'_>, state: &mut GalleryState) {
                     .w(160.0);
             });
             ui.row().gap(12.0).items_center().children(|ui| {
-                ui.segmented(&mut state.segment).children(|group| {
-                    group.item("one", "One");
-                    group.item("two", "Two");
+                ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                    ui.segmented(&mut state.segment).children(|group| {
+                        group.item("one", "One");
+                        group.item("two", "Two");
+                    });
                 });
                 ui.tabs(
                     &mut state.tab,
