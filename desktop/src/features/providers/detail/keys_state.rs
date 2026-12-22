@@ -204,10 +204,12 @@ impl ProviderDetailState {
             draft,
             revealed: false,
         });
+        self.inline_key_pending_blur = false;
     }
 
     pub fn cancel_inline_key_edit(&mut self) {
         self.inline_key_edit = None;
+        self.inline_key_pending_blur = false;
     }
 
     pub fn toggle_inline_reveal(&mut self) {
@@ -249,6 +251,7 @@ impl ProviderDetailState {
         provider_id: &str,
         accounts: &[ProviderCredentialConfig],
     ) -> bool {
+        self.inline_key_pending_blur = false;
         let Some(edit) = self.inline_key_edit.clone() else {
             return false;
         };

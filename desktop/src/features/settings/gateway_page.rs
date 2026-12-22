@@ -414,7 +414,7 @@ fn listen_address_notices(
     paused: bool,
     apply_error: Option<&str>,
 ) {
-    if !is_loopback_host(normalized_host) && !lan_enabled {
+    if !normalized_host.is_empty() && !is_loopback_host(normalized_host) && !lan_enabled {
         widgets::warning_box(
             ui,
             t(
@@ -475,6 +475,7 @@ fn listen_address_actions(
                 state.port_draft = cfg_port.to_string();
                 state.address_draft_dirty = false;
                 state.address_synced = cfg_key.clone();
+                outcome.actions.push(SettingsAction::ClearAddressError);
             }
             let mut apply_button = ui
                 .button(if busy {
@@ -490,18 +491,18 @@ fn listen_address_actions(
                 apply_button =
                     apply_button.icon(icons::icon_source("LoaderCircle", theme.accent_foreground));
             }
-            if apply_button.clicked() && apply_enabled {
-                state.address_draft_dirty = false;
-                if let Some(port) = parsed_port {
-                    outcome.actions.push(SettingsAction::ApplyGatewayAddress {
-                        host: normalized_host.to_owned(),
-                        port,
-                    });
-                    // 保存同步标记：刷新回包到达前保留刚应用的值。
-                    state.host_draft = normalized_host.to_owned();
-                    state.port_draft = port.to_string();
-                    state.address_synced = cfg_key.clone();
-                }
+            if apply_button.clicked()
+                && apply_enabled
+                && let Some(port) = parsed_port
+            {
+                outcome.actions.push(SettingsAction::ApplyGatewayAddress {
+                    host: normalized_host.to_owned(),
+                    port,
+                });
+                // 保存同步标记：刷新回包到达前保留刚应用的值。
+                state.host_draft = normalized_host.to_owned();
+                state.port_draft = port.to_string();
+                state.address_synced = cfg_key.clone();
             }
         });
 }

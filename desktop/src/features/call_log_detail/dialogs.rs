@@ -274,13 +274,13 @@ fn render_trace_dialog(
                         state.page = 1;
                         state.page_input = "1".to_owned();
                     }
-                    if ui
+                    let page_response = ui
                         .text_input(&mut state.page_input)
                         .w(56.0)
                         .small()
                         .aria_label(t(lang, TextKey::PageNumber).to_owned())
-                        .submitted()
-                    {
+                        .response();
+                    if page_response.submitted() || page_response.lost_focus() {
                         commit_page_input(state, total_pages);
                     }
                     ui.text(format!("/ {total_pages}"))

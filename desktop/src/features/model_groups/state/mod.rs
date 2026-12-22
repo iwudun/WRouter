@@ -59,6 +59,8 @@ pub struct ModelGroupsUiState {
     pub auto_opened: Option<String>,
     /// 当前显示「已复制」的分组调用名。
     pub copied: Option<CopiedFeedback>,
+    /// 等待保存回包成功后再弹出的成功提示（S5：失败回滚不提示成功）。
+    pub pending_success: Option<TextKey>,
 }
 
 impl Default for ModelGroupsUiState {
@@ -93,7 +95,18 @@ impl ModelGroupsUiState {
             delete_group_id: None,
             auto_opened: None,
             copied: None,
+            pending_success: None,
         }
+    }
+
+    /// 保存回包成功：取走等待中的成功提示（如删除分组）。
+    pub fn on_save_success(&mut self) -> Option<TextKey> {
+        self.pending_success.take()
+    }
+
+    /// 保存回包失败：内核已回滚并报错，丢弃等待中的成功提示。
+    pub fn on_save_failure(&mut self) {
+        self.pending_success = None;
     }
 
     fn next_draft_key(&mut self) -> u64 {
@@ -160,6 +173,9 @@ impl ModelGroupsUiState {
 
     /// 「点击添加」：立即生成默认名与稳定 id、空目标落库并打开编辑。
     pub fn add_model_group(&mut self, kernel: &mut ConfigKernel, lang: Lang) -> Option<String> {
+        if kernel.has_in_flight_save() {
+            return None;
+        }
         let config = kernel.draft()?;
         let groups = groups_of(config);
         let base = t(lang, TextKey::NewModelGroup);

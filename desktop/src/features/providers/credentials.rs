@@ -112,21 +112,13 @@ pub fn view(
                     }
                     if !accounts.is_empty() {
                         let refresh_label = t(lang, TextKey::RefreshKeyStatus).to_owned();
-                        let loading = detail.stats_loading;
-                        if ui
-                            .button("")
-                            .icon(icons::icon_source(
-                                if loading { "LoaderCircle" } else { "RefreshCw" },
-                                muted,
-                            ))
-                            .icon_only()
-                            .ghost()
-                            .small()
-                            .disabled(loading)
-                            .tooltip(refresh_label.clone())
-                            .aria_label(refresh_label)
-                            .clicked()
-                            && let Some(action) = detail.refresh_stats(provider_id)
+                        if crate::ui::components::refresh_button::refresh_button(
+                            ui,
+                            &mut detail.refresh_feedback,
+                            detail.stats_loading,
+                            refresh_label.clone(),
+                            refresh_label,
+                        ) && let Some(action) = detail.refresh_stats(provider_id)
                         {
                             outcome.actions.push(action);
                         }
@@ -297,6 +289,8 @@ struct AccountRowFlags {
     save_edit: bool,
     cancel_edit: bool,
     commit_edit: bool,
+    lost_focus: bool,
+    toggled_reveal: bool,
     clear_clicked: bool,
     remove_clicked: bool,
     toggle_value: bool,
@@ -310,6 +304,8 @@ impl AccountRowFlags {
             save_edit: false,
             cancel_edit: false,
             commit_edit: false,
+            lost_focus: false,
+            toggled_reveal: false,
             clear_clicked: false,
             remove_clicked: false,
             toggle_value: enabled,
@@ -345,6 +341,9 @@ fn account_name_cell(
                         .response();
                     if response.submitted() {
                         submitted = true;
+                    }
+                    if response.lost_focus() {
+                        flags.lost_focus = true;
                     }
                 }
                 if submitted {
@@ -404,7 +403,7 @@ fn account_key_cell(
         .children(|ui| {
             if editing_field == Some(InlineKeyField::ApiKey) {
                 if let Some(edit) = detail.inline_key_edit.as_mut() {
-                    let submitted = password_field(
+                    let result = password_field(
                         ui,
                         &mut edit.draft,
                         &mut edit.revealed,
@@ -413,8 +412,14 @@ fn account_key_cell(
                         t(lang, TextKey::SetKey),
                         !editable,
                     );
-                    if submitted {
+                    if result.submitted {
                         flags.commit_edit = true;
+                    }
+                    if result.lost_focus {
+                        flags.lost_focus = true;
+                    }
+                    if result.toggled {
+                        flags.toggled_reveal = true;
                     }
                 }
                 if row_action_button(ui, lang, "Check", theme.success, TextKey::Save, !editable) {
@@ -487,6 +492,9 @@ fn account_weight_cell(
                         .response();
                     if response.submitted() {
                         submitted = true;
+                    }
+                    if response.lost_focus() {
+                        flags.lost_focus = true;
                     }
                 }
                 if row_action_button(
@@ -694,6 +702,25 @@ fn account_row(
             detail.cancel_inline_key_edit();
         } else if flags.save_edit || flags.commit_edit {
             detail.commit_inline_key_edit(kernel, provider_id, accounts);
+        } else if flags.toggled_reveal {
+            detail.inline_key_pending_blur = false;
+        } else if flags.lost_focus {
+            detail.inline_key_pending_blur = true;
+        }
+        // 失焦提交：等鼠标抬起再提交。点击保存/取消按钮时按下帧会先触发
+        // 失焦，若当场切换布局，抬起帧会落到新控件上（L-042）；延迟到释放
+        // 帧后按真实动作提交，点击行内其它区域也能像旧版一样自动提交。
+        if editing.is_some()
+            && detail.inline_key_edit.is_some()
+            && detail.inline_key_pending_blur
+            && !ui.input().down
+            && !flags.save_edit
+            && !flags.cancel_edit
+            && !flags.commit_edit
+            && !flags.toggled_reveal
+            && flags.start_edit.is_none()
+        {
+            detail.commit_inline_key_edit(kernel, provider_id, accounts);
         }
     }
     if flags.toggle_changed {
@@ -788,7 +815,7 @@ fn add_key_dialog(
                 });
             let key_label = t(lang, TextKey::APIKey).to_owned();
             ui.field(key_label.clone()).children(|ui| {
-                password_field(
+                let _ = password_field(
                     ui,
                     &mut dialog.api_key,
                     &mut dialog.revealed,

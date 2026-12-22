@@ -59,13 +59,18 @@ impl DesktopApp {
                 Ok(()) => {
                     self.state.export = ExportState::Written(path.display().to_string());
                 }
-                Err(error) => self.state.export = ExportState::Failed(error),
+                Err(error) => {
+                    let prefix = t(self.state.lang, TextKey::ExportFailed);
+                    self.state.export = ExportState::Failed(format!("{prefix}: {error}"));
+                }
             },
             ExportDialogResult::Chosen(None) | ExportDialogResult::Canceled => {
                 self.state.export = ExportState::Canceled;
             }
             ExportDialogResult::Unavailable => {
-                self.state.export = ExportState::Failed("file dialog unavailable".to_owned());
+                self.state.export = ExportState::Failed(
+                    t(self.state.lang, TextKey::FileDialogUnavailable).to_owned(),
+                );
             }
         }
     }

@@ -49,8 +49,8 @@ impl DesktopApp {
                         self.state.export = ExportState::Choosing;
                     }
                     Err(error) => {
-                        self.state.export =
-                            ExportState::Failed(format!("导出内容序列化失败: {error}"));
+                        let prefix = t(self.state.lang, TextKey::ExportFailed);
+                        self.state.export = ExportState::Failed(format!("{prefix}: {error}"));
                     }
                 },
                 Err(error) => {

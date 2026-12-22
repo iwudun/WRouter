@@ -104,7 +104,7 @@ pub fn view(
                                     } else if state.detail_loading && state.detail.is_none() {
                                         loading_card(ui, lang, muted);
                                     } else if let Some(error) = state.detail_error.clone() {
-                                        error_card(ui, error, &theme);
+                                        error_card(ui, lang, error, item, &theme, &mut outcome);
                                     } else if state.detail.is_none() {
                                         info_card(
                                             ui,
@@ -252,12 +252,19 @@ fn loading_card(ui: &mut Ui<'_>, lang: crate::ui::i18n::Lang, muted: cpui::Color
         });
 }
 
-fn error_card(ui: &mut Ui<'_>, error: String, theme: &cpui::Theme) {
+fn error_card(
+    ui: &mut Ui<'_>,
+    lang: crate::ui::i18n::Lang,
+    error: String,
+    item: &CallLogEntry,
+    theme: &cpui::Theme,
+    outcome: &mut CallLogDetailOutcome,
+) {
     ui.container(
         Style::row()
             .w_fill()
             .min_w(0.0)
-            .items_start()
+            .items_center()
             .gap(8.0)
             .p(14.0)
             .rounded(theme.radius_lg)
@@ -271,6 +278,16 @@ fn error_card(ui: &mut Ui<'_>, error: String, theme: &cpui::Theme) {
             .text_color(theme.danger)
             .w_fill()
             .selectable();
+        if ui
+            .button(t(lang, TextKey::Retry).to_owned())
+            .outline()
+            .small()
+            .clicked()
+        {
+            outcome.actions.push(CallLogDetailAction::FetchDetail {
+                request_id: item.request_id.clone(),
+            });
+        }
     });
 }
 

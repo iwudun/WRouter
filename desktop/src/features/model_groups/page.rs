@@ -101,6 +101,7 @@ fn list_pane(
     let search_label = t(lang, TextKey::SearchModelGroups).to_owned();
     let add_label = t(lang, TextKey::AddModelGroup).to_owned();
     let disabled = !editable;
+    let add_disabled = disabled || kernel.has_in_flight_save();
 
     ui.column().w_fill().min_w(0.0).children(|ui| {
         ui.row()
@@ -124,7 +125,7 @@ fn list_pane(
                     .icon_only()
                     .primary()
                     .small()
-                    .disabled(disabled)
+                    .disabled(add_disabled)
                     .tooltip(add_label.clone())
                     .aria_label(add_label)
                     .clicked()
@@ -192,28 +193,41 @@ fn list_pane(
 
         ui.container(Style::column().w_fill().min_w(0.0).p(6.0))
             .children(|ui| {
-                let moved = ui
-                    .reorderable(&mut visible, |group| group.id.clone())
-                    .w_fill()
-                    .gap(2.0)
-                    .show(|ui, group, _| {
-                        model_group_row(ui, state, clipboard, kernel, group, disabled, lang);
+                if query_active || disabled {
+                    ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
+                        for group in &visible {
+                            model_group_row(
+                                ui, state, clipboard, kernel, group, disabled, false, lang,
+                            );
+                        }
                     });
-                if moved.is_some() && !query_active && !disabled {
-                    let same = visible.len() == groups.len()
-                        && visible
-                            .iter()
-                            .zip(groups.iter())
-                            .all(|(left, right)| left.id == right.id);
-                    if !same {
-                        let next: Vec<ModelGroupConfig> = visible.to_vec();
-                        state.reorder_groups(kernel, next);
+                } else {
+                    let moved = ui
+                        .reorderable(&mut visible, |group| group.id.clone())
+                        .w_fill()
+                        .gap(2.0)
+                        .show(|ui, group, _| {
+                            model_group_row(
+                                ui, state, clipboard, kernel, group, disabled, true, lang,
+                            );
+                        });
+                    if moved.is_some() {
+                        let same = visible.len() == groups.len()
+                            && visible
+                                .iter()
+                                .zip(groups.iter())
+                                .all(|(left, right)| left.id == right.id);
+                        if !same {
+                            let next: Vec<ModelGroupConfig> = visible.to_vec();
+                            state.reorder_groups(kernel, next);
+                        }
                     }
                 }
             });
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn model_group_row(
     ui: &mut Ui<'_>,
     state: &mut ModelGroupsUiState,
@@ -221,6 +235,7 @@ fn model_group_row(
     kernel: &mut ConfigKernel,
     group: &ModelGroupConfig,
     disabled: bool,
+    show_handle: bool,
     lang: Lang,
 ) {
     let theme = ui.theme();
@@ -243,7 +258,9 @@ fn model_group_row(
         row = row.hover(|style| style.bg(theme.muted.alpha(0.4)));
     }
     row.children(|ui| {
-        icons::draw(ui, "GripVertical", 14.0, theme.muted_foreground.alpha(0.55));
+        if show_handle {
+            icons::draw(ui, "GripVertical", 14.0, theme.muted_foreground.alpha(0.55));
+        }
         let state_label = if enabled {
             t(lang, TextKey::Enabled)
         } else {
@@ -352,9 +369,7 @@ fn delete_dialog(
     if confirmed {
         state.delete_group_id = None;
         if state.remove_group(kernel, &group_id) {
-            ui.toast(t(lang, TextKey::ModelGroupDeleted))
-                .success()
-                .duration(feedback::TOAST_DURATION);
+            state.pending_success = Some(TextKey::ModelGroupDeleted);
         }
     } else if dismissed {
         state.delete_group_id = None;

@@ -108,7 +108,31 @@ pub(crate) fn view(
                 .text_size(11.0)
                 .text_color(muted);
         } else if let Some(error) = trace_error.clone() {
-            ui.text(error).text_size(11.0).text_color(theme.danger);
+            ui.row()
+                .w_fill()
+                .min_w(0.0)
+                .items_center()
+                .gap(8.0)
+                .children(|ui| {
+                    ui.text(error)
+                        .text_size(11.0)
+                        .text_color(theme.danger)
+                        .w_fill();
+                    if ui
+                        .button(t(lang, TextKey::Retry).to_owned())
+                        .outline()
+                        .small()
+                        .clicked()
+                    {
+                        *trace_loading = true;
+                        *trace_error = None;
+                        outcome.actions.push(CallLogDetailAction::FetchTrace {
+                            request_id: item.request_id.clone(),
+                            offset: trace_next_offset.unwrap_or(0),
+                            limit: TRACE_PAGE_LIMIT,
+                        });
+                    }
+                });
         } else if trace_items.is_empty() {
             ui.container(
                 Style::row()

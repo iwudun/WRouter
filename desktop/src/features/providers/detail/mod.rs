@@ -326,8 +326,11 @@ pub struct ProviderDetailState {
     pub stats_fetched_at_ms: f64,
     pub stats_loading: bool,
     pub stats_error: Option<String>,
+    pub refresh_feedback: crate::ui::components::refresh_button::RefreshButtonState,
     stats_force_refresh: bool,
     pub inline_key_edit: Option<InlineKeyEdit>,
+    /// 行内编辑输入框已失焦、等待鼠标抬起或动作帧后提交（L-042 安全失焦提交）。
+    pub inline_key_pending_blur: bool,
     pub add_key_dialog: Option<AddKeyState>,
     pub delete_key_id: Option<String>,
     pub clearing_account: Option<String>,
@@ -391,8 +394,10 @@ impl ProviderDetailState {
         self.stats_fetched_at_ms = 0.0;
         self.stats_loading = false;
         self.stats_error = None;
+        self.refresh_feedback.reset();
         self.stats_force_refresh = false;
         self.inline_key_edit = None;
+        self.inline_key_pending_blur = false;
         self.add_key_dialog = None;
         self.delete_key_id = None;
         self.clearing_account = None;

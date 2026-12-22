@@ -565,12 +565,15 @@ fn check_targets_card(
         .p(12.0)
         .gap(10.0)
         .children(|ui| {
-            ui.row()
+            let open = state.proxy_targets_open;
+            let mut toggle_requested = false;
+            let ((), header) = ui
+                .row()
                 .w_fill()
                 .min_w(0.0)
                 .items_center()
                 .gap(8.0)
-                .children(|ui| {
+                .children_with_response(|ui| {
                     widgets::icon_tile(ui, "ListChecks", theme.accent);
                     ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
                         ui.text(t(lang, TextKey::CheckTargets))
@@ -584,7 +587,7 @@ fn check_targets_card(
                         .line_height(16.0)
                         .text_color(theme.muted_foreground);
                     });
-                    let label = if state.proxy_targets_open {
+                    let label = if open {
                         t(lang, TextKey::Hide)
                     } else {
                         t(lang, TextKey::Show)
@@ -603,9 +606,12 @@ fn check_targets_card(
                         ))
                         .clicked()
                     {
-                        state.proxy_targets_open = !state.proxy_targets_open;
+                        toggle_requested = true;
                     }
                 });
+            if toggle_requested || header.clicked() {
+                state.proxy_targets_open = !open;
+            }
             if state.proxy_targets_open {
                 ui.column().w_fill().gap(6.0).children(|ui| {
                     for url in all_targets {

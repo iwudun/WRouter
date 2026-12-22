@@ -74,6 +74,8 @@ pub struct AppState {
     pub lang: Lang,
     /// 系统区域语言（「跟随系统」选项展示与偏好解析用）。
     pub system_lang: Lang,
+    /// 系统外观（「跟随系统」主题选项括注用；不随显式主题偏好改变）。
+    pub system_theme_dark: bool,
     pub prefs: UiPrefs,
     /// 首次配置加载成功后是否还需要把 `AppConfig.theme` 作为一次迁移种子。
     pub prefs_seed_pending: bool,
@@ -108,6 +110,7 @@ impl AppState {
         Self {
             lang: Lang::default(),
             system_lang: Lang::default(),
+            system_theme_dark: false,
             prefs: UiPrefs::default(),
             prefs_seed_pending: false,
             prefs_error: None,

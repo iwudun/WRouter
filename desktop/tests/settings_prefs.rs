@@ -134,3 +134,30 @@ fn app_config_theme_is_read_once_as_migration_seed() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn system_theme_option_label_uses_system_theme_not_active_theme() {
+    let mut state = ready_state(Lang::Zh);
+    state.prefs = UiPrefs {
+        theme: ThemePreference::Light,
+        ..UiPrefs::default()
+    };
+    state.system_theme_dark = true;
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let mut h = harness(DesktopApp::for_harness_with_client(state, client));
+    h.app.ui_state.open_settings(SettingsPage::Interface);
+    h.frame();
+    h.click(Role::ComboBox, "主题");
+    let options: Vec<String> = h
+        .all(Role::ListBoxOption)
+        .iter()
+        .filter_map(|element| element.name().map(str::to_owned))
+        .collect();
+    assert!(
+        options
+            .iter()
+            .any(|label| label.contains("跟随系统 (暗色)")),
+        "显式亮色主题下系统项仍按系统暗色显示，options={options:?}"
+    );
+}

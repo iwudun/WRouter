@@ -755,3 +755,29 @@ fn hidden_call_logs_view_marks_dirty_without_fetch_and_catches_up() {
     h.app.fetch_dirty(vec![&["callLogs"]]);
     assert!(client.count(ApiMethod::GetCallLogs) > visible_before);
 }
+
+#[test]
+fn refresh_button_keeps_spinner_minimum_then_finishes() {
+    let (mut h, client) = open_page(page_with(vec![ok_entry()], json!({})), Lang::Zh);
+    let before = client.count(ApiMethod::GetCallLogs);
+    click_button(&mut h, "刷新调用日志");
+    h.frame();
+    assert_eq!(client.count(ApiMethod::GetCallLogs), before + 1);
+    assert!(
+        h.get(Role::Button, "刷新调用日志").node.is_disabled(),
+        "最短旋转期间按钮禁用"
+    );
+    click_button(&mut h, "刷新调用日志");
+    h.frame();
+    assert_eq!(
+        client.count(ApiMethod::GetCallLogs),
+        before + 1,
+        "旋转期间点击不重复发请求"
+    );
+    h.advance(Duration::from_millis(500));
+    h.frame();
+    assert!(
+        !h.get(Role::Button, "刷新调用日志").node.is_disabled(),
+        "最短旋转结束后恢复可用（短暂对勾反馈）"
+    );
+}

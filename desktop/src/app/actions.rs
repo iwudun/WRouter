@@ -4,6 +4,9 @@ impl DesktopApp {
     /// 应用设置域产出的意图（地址应用 / 服务控制 / 偏好 / 导出 / 代理测试）。
     pub(super) fn apply_settings_action(&mut self, action: SettingsAction) {
         match action {
+            SettingsAction::ClearAddressError => {
+                self.state.gateway_control.apply_error = None;
+            }
             SettingsAction::ApplyGatewayAddress { host, port } => {
                 if self.state.gateway_control.apply_in_flight.is_some() {
                     return;

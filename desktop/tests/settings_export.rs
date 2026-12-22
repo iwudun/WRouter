@@ -131,3 +131,26 @@ fn export_rpc_failure_shows_reason() {
     );
     assert!(h.find(Role::Button, "导出").is_some());
 }
+
+#[test]
+fn export_dialog_unavailable_error_is_localized() {
+    let state = ready_state(Lang::En);
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let mut h = open_about(state, client);
+
+    h.click(Role::Button, "Export");
+    h.frame();
+    assert_eq!(h.app.state.export, ExportState::Choosing);
+    h.app.complete_export(ExportDialogResult::Unavailable);
+    h.frame();
+    assert_eq!(
+        h.app.state.export,
+        ExportState::Failed("File dialog unavailable".to_owned())
+    );
+    assert!(
+        has_label(&h, "File dialog unavailable"),
+        "英文界面不混入中文错误，labels={:?}",
+        support::labels(&h)
+    );
+}

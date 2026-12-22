@@ -499,3 +499,20 @@ fn speed_test_auto_select_failure_and_empty_states() {
     h.frame();
     assert!(h.find(Role::Dialog, "Manage & speed test").is_none());
 }
+
+#[test]
+fn check_mode_whole_card_click_toggles_model_selection() {
+    let mut h = open(make_provider(json!({"models": ["m1", "m2"]})), Lang::En);
+    click_named(&mut h, Role::Button, "Check Availability");
+    h.frame();
+    assert!(
+        h.app.ui_state.providers.detail.is_check_selected("m1"),
+        "进入检测态默认全选"
+    );
+    click_named(&mut h, Role::Label, "Alpha/m1");
+    h.frame();
+    assert!(
+        !h.app.ui_state.providers.detail.is_check_selected("m1"),
+        "点击模型卡片整行即可取消勾选"
+    );
+}

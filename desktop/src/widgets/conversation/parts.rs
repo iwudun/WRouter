@@ -1,6 +1,6 @@
 use super::*;
 
-const SKIP_PART_TYPES: [&str; 8] = [
+const SKIP_PART_TYPES: [&str; 7] = [
     "thinking",
     "redacted_thinking",
     "tool_use",
@@ -8,7 +8,6 @@ const SKIP_PART_TYPES: [&str; 8] = [
     "functionCall",
     "functionResponse",
     "reasoning",
-    "refusal",
 ];
 
 /// 长文本块：超过 1000 字符折叠，可单块展开；受全局「全部展开」控制。

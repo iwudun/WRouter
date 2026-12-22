@@ -268,12 +268,37 @@ impl CallLogDetailUiState {
         self.bound_request_id = Some(request_id.to_owned());
     }
 
-    /// 离开详情页（返回列表）：关掉弹窗与全屏态；数据缓存保留。
+    /// 离开详情页（返回列表）：视图态复位到默认（对齐旧版重新挂载），保留
+    /// detail / trace 数据缓存；失败或未完成的取数清掉错误与闩锁，重开即重试。
     pub fn on_leave(&mut self) {
         self.curl_dialog = None;
         self.trace_dialog = None;
-        self.request_body_panel.fullscreen_open = false;
-        self.response_body_panel.fullscreen_open = false;
+        self.active_tab = DetailTab::Request;
+        self.request_mode = RequestBodyMode::Conversation;
+        self.response_mode = ResponseBodyMode::Preview;
+        self.mode_synced_version = 0;
+        self.conversation.reset();
+        self.request_body_panel.reset();
+        self.response_body_panel.reset();
+        self.request_headers_open = false;
+        self.response_headers_open = false;
+        self.flow_reasoning_open = false;
+        for card in &mut self.attempt_cards {
+            *card = AttemptCardUiState::default();
+        }
+        self.trace_open.clear();
+        self.copied = None;
+        if self.detail.is_none() {
+            self.detail_requested = false;
+            self.detail_loading = false;
+        }
+        self.detail_error = None;
+        if self.trace_error.is_some() || self.trace_items.is_empty() {
+            self.trace_requested = false;
+            self.trace_loading = false;
+            self.trace_loading_more = false;
+        }
+        self.trace_error = None;
     }
 
     /// 发起 detail 取数（返回本次世代）。

@@ -57,8 +57,12 @@ impl DesktopApp {
                     {
                         self.ui_state.pending_toast = Some((self.state.lang, key));
                     }
+                    if let Some(key) = self.ui_state.model_groups.on_save_success() {
+                        self.ui_state.pending_toast = Some((self.state.lang, key));
+                    }
                 } else {
                     self.ui_state.providers.on_save_failure();
+                    self.ui_state.model_groups.on_save_failure();
                     if let Some(error) = self.state.config.error() {
                         log::save_failed("config", error, false);
                     }

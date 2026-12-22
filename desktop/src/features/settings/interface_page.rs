@@ -13,7 +13,6 @@ use crate::features::settings::widgets;
 use crate::features::settings::{SettingsContext, SettingsOutcome};
 use crate::ui::components::surface;
 use crate::ui::i18n::{Lang, TextKey, t};
-use crate::ui::theme::is_dark;
 
 pub fn view(
     ui: &mut Ui<'_>,
@@ -26,8 +25,7 @@ pub fn view(
     ui.column().w_fill().min_w(0.0).gap(20.0).children(|ui| {
         // ---- 主题 ----
         preferences_section(ui, lang, t(lang, TextKey::SettingsTheme), |ui| {
-            let dark_now = is_dark(&ui.theme());
-            let system_value = if dark_now {
+            let system_value = if ctx.system_theme_dark {
                 t(lang, TextKey::SettingsThemeDark)
             } else {
                 t(lang, TextKey::SettingsThemeLight)

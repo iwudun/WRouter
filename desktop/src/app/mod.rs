@@ -147,6 +147,7 @@ impl DesktopApp {
             runtime.data_dir.display().to_string(),
         );
         state.system_lang = system_lang;
+        state.system_theme_dark = crate::platform::theme::system_theme_is_dark();
         state.prefs = prefs;
         state.lang = prefs.effective_lang(system_lang);
         state.prefs_seed_pending = prefs_seed_pending;

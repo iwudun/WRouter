@@ -347,6 +347,13 @@ fn refresh_button_refetches_usage_and_last_used() {
         "刷新按钮重拉"
     );
     assert_eq!(client.count(ApiMethod::GetApiKeyLastUsed), 2);
+
+    h.app.ui_state.api_keys.usage_loading = true;
+    h.frame();
+    assert!(
+        h.get(Role::Button, "Refresh usage").node.is_disabled(),
+        "用量刷新在途时禁用按钮，避免连点作废在途回包"
+    );
 }
 
 // ---------------------------------------------------------------------------

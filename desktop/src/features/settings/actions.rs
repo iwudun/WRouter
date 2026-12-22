@@ -8,6 +8,8 @@ use crate::features::prefs::UiPrefs;
 pub enum SettingsAction {
     /// 应用网关监听地址（`applyGatewayAddress`）。
     ApplyGatewayAddress { host: String, port: u16 },
+    /// 清除上一次监听地址应用失败的错误提示（放弃修改时）。
+    ClearAddressError,
     /// 暂停 / 恢复网关（`setGatewayEnabled`）。
     SetGatewayEnabled(bool),
     /// 停止服务（非内嵌形态，`stopService`）。

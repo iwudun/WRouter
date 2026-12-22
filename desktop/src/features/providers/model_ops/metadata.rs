@@ -332,25 +332,12 @@ pub fn model_modalities(
 
 /// 模型行是否带决策端点范围 / 绑定（返回 (绑定 wire, 是否在决策范围))。
 pub fn model_decision_flags(provider: &GatewayProviderConfig, model: &str) -> (Option<Wire>, bool) {
-    let bound = provider
-        .decision_model_wires
-        .as_ref()
-        .and_then(|value| value.get(model))
-        .and_then(Value::as_str)
-        .and_then(Wire::parse);
-    let in_scope =
-        wr_viewmodel::provider_endpoints::provider_decision_scope(provider, model).explicit;
-    (bound, in_scope)
+    wr_viewmodel::providers::provider_model_decision_flags(provider, model)
 }
 
 /// 模型行的聊天协议绑定（`modelWires[model]`）。
 pub fn model_chat_wire(provider: &GatewayProviderConfig, model: &str) -> Option<Wire> {
-    provider
-        .model_wires
-        .as_ref()
-        .and_then(|value| value.get(model))
-        .and_then(Value::as_str)
-        .and_then(Wire::parse)
+    wr_viewmodel::providers::provider_model_chat_wire(provider, model)
 }
 
 /// 模型名去 `Value` 帮助（测试与视图共用）。

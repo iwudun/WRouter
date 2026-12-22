@@ -8,9 +8,18 @@ use cpui::Ui;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-/// 行内密码输入：`text` 为本地缓冲（不在此处提交）；返回 `true` 表示本次
-/// 回车提交（调用方据此提交编辑；失焦不提交，避免点击本行保存按钮时
-/// 按下即越过编辑态导致布局切换的竞态）。
+/// 密码输入框的本帧交互结果。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PasswordFieldResult {
+    /// 回车提交。
+    pub submitted: bool,
+    /// 输入框失去焦点（调用方按场景决定是否延迟提交）。
+    pub lost_focus: bool,
+    /// 点击了显示/隐藏切换（不应视为编辑提交）。
+    pub toggled: bool,
+}
+
+/// 行内密码输入：`text` 为本地缓冲（不在此处提交）。
 pub fn password_field(
     ui: &mut Ui<'_>,
     text: &mut String,
@@ -19,10 +28,10 @@ pub fn password_field(
     aria_label: &str,
     placeholder: &str,
     disabled: bool,
-) -> bool {
+) -> PasswordFieldResult {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    let mut submitted = false;
+    let mut result = PasswordFieldResult::default();
     ui.row()
         .w_fill()
         .min_w(0.0)
@@ -41,9 +50,8 @@ pub fn password_field(
                 builder.password()
             };
             let response = builder.response();
-            if response.submitted() {
-                submitted = true;
-            }
+            result.submitted = response.submitted();
+            result.lost_focus = response.lost_focus();
             let toggle_label = if *revealed {
                 t(lang, TextKey::Hide).to_owned()
             } else {
@@ -62,7 +70,8 @@ pub fn password_field(
                 .clicked()
             {
                 *revealed = !*revealed;
+                result.toggled = true;
             }
         });
-    submitted
+    result
 }

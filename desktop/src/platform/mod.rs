@@ -9,6 +9,7 @@ pub mod export;
 pub mod locale;
 pub mod opener;
 pub mod single_instance;
+pub mod theme;
 
 /// 系统模态消息框（窗口尚未创建时的启动失败提示）。
 pub fn system_error_box(title: &str, message: &str) {

@@ -290,3 +290,31 @@ pub fn model_max_output_tokens_for_models(
     }
     (!out.is_empty()).then_some(Value::Object(out))
 }
+
+/// 模型行的聊天协议绑定（`modelWires[model]`）。
+pub fn provider_model_chat_wire(
+    provider: &GatewayProviderConfig,
+    model: &str,
+) -> Option<ProviderEndpointProtocol> {
+    provider
+        .model_wires
+        .as_ref()
+        .and_then(|value| value.get(model))
+        .and_then(Value::as_str)
+        .and_then(ProviderEndpointProtocol::parse)
+}
+
+/// 模型行的决策端点绑定与范围：`(绑定 wire, 是否被决策端点显式包含)`。
+pub fn provider_model_decision_flags(
+    provider: &GatewayProviderConfig,
+    model: &str,
+) -> (Option<ProviderEndpointProtocol>, bool) {
+    let bound = provider
+        .decision_model_wires
+        .as_ref()
+        .and_then(|value| value.get(model))
+        .and_then(Value::as_str)
+        .and_then(ProviderEndpointProtocol::parse);
+    let in_scope = crate::provider_endpoints::provider_decision_scope(provider, model).explicit;
+    (bound, in_scope)
+}

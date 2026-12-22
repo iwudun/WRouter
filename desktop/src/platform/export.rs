@@ -10,7 +10,7 @@ pub const EXPORT_FILE_NAME: &str = "wrouter-export.json";
 
 /// 把导出 JSON 文本写入用户选择的路径。
 pub fn write_export(path: &Path, payload: &str) -> Result<(), String> {
-    std::fs::write(path, payload).map_err(|error| format!("写入导出文件失败: {error}"))
+    std::fs::write(path, payload).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

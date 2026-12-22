@@ -2,7 +2,7 @@
 
 /// 主内容最大宽度（`max-w-[1500px]`）。
 pub const CONTENT_MAX_WIDTH: f32 = 1500.0;
-/// 紧凑布局断点（`available_width() < 720`）。
+/// 紧凑布局断点（`available_width() <= 720`，对齐旧版 `max-width: 720px`）。
 pub const COMPACT_BREAKPOINT: f32 = 720.0;
 /// 统计面板高度（`USAGE_PANEL_HEIGHT_PX = 284`）。
 pub const USAGE_PANEL_HEIGHT: f32 = 284.0;

@@ -5,9 +5,9 @@ use cpui::Ui;
 
 use crate::ui::tokens::{COMPACT_BREAKPOINT, CONTENT_MAX_WIDTH};
 
-/// 紧凑布局判定：窗口可用宽度小于 720。
+/// 紧凑布局判定：窗口可用宽度不超过 720（对齐旧版 `max-width: 720px`）。
 pub fn is_compact(ui: &mut Ui<'_>) -> bool {
-    ui.available_width() < COMPACT_BREAKPOINT
+    ui.available_width() <= COMPACT_BREAKPOINT
 }
 
 /// 页面横向内边距（宽版 20、紧凑 12，对齐现版 `px-5` / `max-[720px]:px-3`）。

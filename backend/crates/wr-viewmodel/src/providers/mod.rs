@@ -66,7 +66,8 @@ pub use metadata::{
     model_descriptions_for_models, model_display_names_for_models, model_input_types_for_models,
     model_max_output_tokens_for_models, model_metadata_for_models, normalize_model_capabilities,
     normalize_model_input_types, normalize_model_output_types, provider_model_capabilities,
-    provider_model_input_types, provider_model_output_types,
+    provider_model_chat_wire, provider_model_decision_flags, provider_model_input_types,
+    provider_model_output_types,
 };
 pub use pricing::{
     convert_price_value, is_valid_model_price_entry, model_prices_for_models, provider_model_price,

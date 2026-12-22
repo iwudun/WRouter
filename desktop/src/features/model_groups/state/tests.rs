@@ -400,3 +400,17 @@ fn unrelated_config_edits_are_preserved_across_group_saves() {
         .collect();
     assert_eq!(priorities, vec![Some(0), Some(0)], "weighted 全体同层");
 }
+
+#[test]
+fn add_model_group_ignored_while_previous_save_is_in_flight() {
+    let mut state = ModelGroupsUiState::new();
+    let mut kernel = ready(Vec::new());
+    assert!(state.add_model_group(&mut kernel, Lang::En).is_some());
+    let _ = take_save(&mut kernel).expect("建组立即落库");
+    assert!(kernel.has_in_flight_save());
+    assert!(
+        state.add_model_group(&mut kernel, Lang::En).is_none(),
+        "保存回包前拒绝再次建组，避免连点生成两个空分组"
+    );
+    assert_eq!(saved_groups(&kernel).len(), 1);
+}

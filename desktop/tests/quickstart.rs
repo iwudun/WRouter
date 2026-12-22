@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cpui_test::{Harness, Role};
+use serde_json::json;
 use wr_viewmodel::dto::GatewayNetworkEndpoint;
 
 use support::{
@@ -266,5 +267,43 @@ fn quickstart_renders_unavailable_config_state() {
     assert!(
         has_label(&h, "配置加载失败"),
         "配置未加载时面板提示不可用（错误与重试由外壳横幅承担）"
+    );
+}
+
+#[test]
+fn manage_address_deep_link_remembers_settings_page() {
+    let mut h = harness(DesktopApp::for_harness(ready_state(Lang::Zh)));
+    h.app.ui_state.last_settings_page = SettingsPage::About;
+    h.click(Role::Button, "管理地址");
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Gateway));
+    assert_eq!(
+        h.app.ui_state.last_settings_page,
+        SettingsPage::Gateway,
+        "深链打开设置也要更新侧栏设置入口记住的子页"
+    );
+    h.click(Role::Link, "返回应用");
+    assert_eq!(h.app.route(), &Route::Quickstart);
+    h.click(Role::Link, "设置");
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Gateway));
+}
+
+#[test]
+fn models_tab_shows_protocol_and_decision_badges() {
+    let mut state = ready_state(Lang::En);
+    let mut config = support::sample_config();
+    config.providers[0].model_wires = Some(json!({"model-a": "gemini_generate_content"}));
+    config.providers[0].decision_model_wires = Some(json!({"model-a": "systemone"}));
+    state.config = wrouter_desktop::features::config::ConfigKernel::ready(config);
+    let mut h = harness(DesktopApp::for_harness(state));
+    h.click(Role::Tab, "3、Get models");
+    assert!(
+        has_label(&h, "Gemini"),
+        "快速开始模型卡应显示聊天协议绑定徽标，labels={:?}",
+        support::labels(&h)
+    );
+    assert!(
+        has_label(&h, "System One"),
+        "快速开始模型卡应显示决策协议绑定徽标，labels={:?}",
+        support::labels(&h)
     );
 }

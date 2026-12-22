@@ -99,8 +99,11 @@ fn translate_gateway_error(lang: Lang, raw: Option<&str>) -> String {
 }
 
 /// 把界面偏好（主题、语言框架文案）同步到 CPUI 运行时。
-fn apply_runtime_prefs(ui: &mut Ui<'_>, app: &AppState) {
+fn apply_runtime_prefs(ui: &mut Ui<'_>, app: &mut AppState) {
     ui.set_appearance(app.prefs.theme.appearance());
+    if app.prefs.theme == crate::features::prefs::ThemePreference::System {
+        app.system_theme_dark = crate::ui::theme::is_dark(&ui.theme());
+    }
     let locale = if app.lang.is_zh() {
         Locale::zh_cn()
     } else {
@@ -278,7 +281,10 @@ fn route_quickstart(
         })
     };
     if let Some(next) = outcome.navigate {
-        ui_state.navigate(next);
+        match next {
+            Route::Settings(page) => ui_state.open_settings(page),
+            other => ui_state.navigate(other),
+        }
     }
 }
 
@@ -304,11 +310,13 @@ fn route_settings(
             prefs,
             prefs_error,
             system_lang,
+            system_theme_dark,
             ..
         } = &mut *app;
         let ctx = SettingsContext {
             lang,
             system_lang: *system_lang,
+            system_theme_dark: *system_theme_dark,
             compact,
             runtime_control,
             app_info,

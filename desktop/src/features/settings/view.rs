@@ -20,6 +20,7 @@ use crate::ui::i18n::Lang;
 pub struct SettingsContext<'a> {
     pub lang: Lang,
     pub system_lang: Lang,
+    pub system_theme_dark: bool,
     pub compact: bool,
     pub runtime_control: &'a FetchSlot<RuntimeControl>,
     pub app_info: &'a FetchSlot<AppInfo>,

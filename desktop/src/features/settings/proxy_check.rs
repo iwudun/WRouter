@@ -197,52 +197,58 @@ fn proxies_box(ui: &mut Ui<'_>, lang: Lang, check: &mut ProxyCheckState, presets
                     let is_checked = check.selection.contains(&preset.id);
                     let mut checked = is_checked;
                     let mut toggled = false;
-                    ui.container(
-                        Style::row()
-                            .w_fill()
-                            .min_w(0.0)
-                            .min_h(32.0)
-                            .px(8.0)
-                            .py(4.0)
-                            .items_center()
-                            .gap(8.0)
-                            .rounded(theme.radius_sm)
-                            .border(
-                                1.0,
-                                if is_checked {
-                                    theme.accent.alpha(0.6)
+                    let ((), row_response) = ui
+                        .container(
+                            Style::row()
+                                .w_fill()
+                                .min_w(0.0)
+                                .min_h(32.0)
+                                .px(8.0)
+                                .py(4.0)
+                                .items_center()
+                                .gap(8.0)
+                                .rounded(theme.radius_sm)
+                                .border(
+                                    1.0,
+                                    if is_checked {
+                                        theme.accent.alpha(0.6)
+                                    } else {
+                                        theme.border
+                                    },
+                                )
+                                .bg(if is_checked {
+                                    theme.accent.alpha(0.06)
                                 } else {
-                                    theme.border
-                                },
-                            )
-                            .bg(if is_checked {
-                                theme.accent.alpha(0.06)
-                            } else {
-                                theme.surface
-                            }),
-                    )
-                    .children(|ui| {
-                        if ui
-                            .checkbox(&mut checked, "")
-                            .aria_label(preset.name.clone())
-                            .disabled(check.busy)
-                            .changed()
-                            && !check.busy
-                        {
-                            toggled = true;
-                        }
-                        ui.text(preset.name.clone())
-                            .text_size(12.5)
-                            .font_medium()
-                            .truncate()
-                            .w_fill()
-                            .tooltip(preset.name.clone());
-                        ui.text(preset_address(preset))
-                            .text_size(11.0)
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .tooltip(preset_address(preset));
-                    });
+                                    theme.surface
+                                }),
+                        )
+                        .hover(|style| style.bg(theme.muted.alpha(0.25)))
+                        .children_with_response(|ui| {
+                            if ui
+                                .checkbox(&mut checked, "")
+                                .aria_label(preset.name.clone())
+                                .disabled(check.busy)
+                                .changed()
+                                && !check.busy
+                            {
+                                toggled = true;
+                            }
+                            ui.text(preset.name.clone())
+                                .text_size(12.5)
+                                .font_medium()
+                                .truncate()
+                                .w_fill()
+                                .tooltip(preset.name.clone());
+                            ui.text(preset_address(preset))
+                                .text_size(11.0)
+                                .text_color(theme.muted_foreground)
+                                .truncate()
+                                .tooltip(preset_address(preset));
+                        });
+                    if !toggled && !check.busy && row_response.clicked() {
+                        checked = !is_checked;
+                        toggled = true;
+                    }
                     if toggled {
                         if checked {
                             if !check.selection.contains(&preset.id) {
@@ -298,50 +304,56 @@ fn targets_box(ui: &mut Ui<'_>, lang: Lang, check: &mut ProxyCheckState, targets
                     let is_checked = check.target_selection.contains(url);
                     let mut checked = is_checked;
                     let mut toggled = false;
-                    ui.container(
-                        Style::row()
-                            .w_fill()
-                            .min_w(0.0)
-                            .min_h(32.0)
-                            .px(8.0)
-                            .py(4.0)
-                            .items_center()
-                            .gap(8.0)
-                            .rounded(theme.radius_sm)
-                            .border(
-                                1.0,
-                                if is_checked {
-                                    theme.accent.alpha(0.6)
+                    let ((), row_response) = ui
+                        .container(
+                            Style::row()
+                                .w_fill()
+                                .min_w(0.0)
+                                .min_h(32.0)
+                                .px(8.0)
+                                .py(4.0)
+                                .items_center()
+                                .gap(8.0)
+                                .rounded(theme.radius_sm)
+                                .border(
+                                    1.0,
+                                    if is_checked {
+                                        theme.accent.alpha(0.6)
+                                    } else {
+                                        theme.border
+                                    },
+                                )
+                                .bg(if is_checked {
+                                    theme.accent.alpha(0.06)
                                 } else {
-                                    theme.border
-                                },
-                            )
-                            .bg(if is_checked {
-                                theme.accent.alpha(0.06)
-                            } else {
-                                theme.surface
-                            }),
-                    )
-                    .children(|ui| {
-                        if ui
-                            .checkbox(&mut checked, "")
-                            .aria_label(url.clone())
-                            .disabled(check.busy)
-                            .changed()
-                            && !check.busy
-                        {
-                            toggled = true;
-                        }
-                        ui.text(url.clone())
-                            .mono()
-                            .text_size(11.0)
-                            .truncate()
-                            .w_fill()
-                            .tooltip(url.clone());
-                        if PROXY_TEST_TARGETS.contains(&url.as_str()) {
-                            ui.badge(t(lang, TextKey::BuiltIn).to_owned());
-                        }
-                    });
+                                    theme.surface
+                                }),
+                        )
+                        .hover(|style| style.bg(theme.muted.alpha(0.25)))
+                        .children_with_response(|ui| {
+                            if ui
+                                .checkbox(&mut checked, "")
+                                .aria_label(url.clone())
+                                .disabled(check.busy)
+                                .changed()
+                                && !check.busy
+                            {
+                                toggled = true;
+                            }
+                            ui.text(url.clone())
+                                .mono()
+                                .text_size(11.0)
+                                .truncate()
+                                .w_fill()
+                                .tooltip(url.clone());
+                            if PROXY_TEST_TARGETS.contains(&url.as_str()) {
+                                ui.badge(t(lang, TextKey::BuiltIn).to_owned());
+                            }
+                        });
+                    if !toggled && !check.busy && row_response.clicked() {
+                        checked = !is_checked;
+                        toggled = true;
+                    }
                     if toggled {
                         if checked {
                             if !check.target_selection.contains(url) {

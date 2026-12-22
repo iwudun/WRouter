@@ -518,8 +518,17 @@ fn model_row_shows_modality_and_token_limits() {
         Lang::En,
     );
     let h = &o.h;
-    assert!(has_text(h, "Text, Image → Text, Audio"));
-    assert!(has_text(h, "512K → 65.5K"));
+    assert!(
+        h.find(Role::Image, "Input: Text, Image; Output: Text, Audio")
+            .is_some()
+    );
+    assert!(
+        h.find(
+            Role::Image,
+            "Context window: 512K; Max output tokens: 65.5K"
+        )
+        .is_some()
+    );
     assert!(support::labels(h).iter().any(|label| label == "Alpha/m1"));
 }
 
@@ -542,20 +551,23 @@ fn model_row_shows_full_name_not_display_name_or_description() {
 fn model_row_defaults_to_text_to_text() {
     let o = open(make_provider(json!({})), Lang::En);
     let h = &o.h;
-    assert!(has_text(h, "Text → Text"));
+    assert!(h.find(Role::Image, "Input: Text; Output: Text").is_some());
 }
 
 #[test]
 fn model_row_reflects_metadata_updates() {
     let mut o = open(make_provider(json!({})), Lang::En);
     let h = &mut o.h;
-    assert!(has_text(h, "Text → Text"));
+    assert!(h.find(Role::Image, "Input: Text; Output: Text").is_some());
     // 外部刷新把输出类型改为 text + image。
     let mut config = h.app.state.config.draft().cloned().expect("草稿存在");
     config.providers[0].model_metadata = Some(json!({"m1": {"outputTypes": ["text", "image"]}}));
     h.app.state.config.apply_server_config(config);
     h.frame();
-    assert!(has_text(h, "Text → Text, Image"));
+    assert!(
+        h.find(Role::Image, "Input: Text; Output: Text, Image")
+            .is_some()
+    );
 }
 
 #[test]
@@ -565,7 +577,7 @@ fn model_row_context_only_hides_missing_max_output() {
         Lang::En,
     );
     let h = &o.h;
-    assert!(has_text(h, "512K"));
+    assert!(h.find(Role::Image, "Context window: 512K").is_some());
     assert!(!has_text(h, "→ 512K"));
 }
 

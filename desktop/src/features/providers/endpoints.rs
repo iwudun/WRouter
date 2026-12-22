@@ -23,23 +23,7 @@ use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-pub fn wire_label(lang: Lang, wire: Wire) -> String {
-    let raw = provider_protocol_short_label(wire.as_str());
-    let key = match raw.as_str() {
-        "OpenAI Chat" => Some(TextKey::OpenAIChat),
-        "Responses" => Some(TextKey::Responses),
-        "Anthropic" => Some(TextKey::Anthropic),
-        "Gemini" => Some(TextKey::Gemini),
-        "Gemini Interactions" => Some(TextKey::GeminiInteractions),
-        "OpenAI Decisions" => Some(TextKey::OpenAIDecisions),
-        "System One" => Some(TextKey::SystemOne),
-        _ => None,
-    };
-    match key {
-        Some(key) => t(lang, key).to_owned(),
-        None => raw,
-    }
-}
+pub use crate::widgets::model_meta::wire_label;
 
 fn wire_title(lang: Lang, wire: Wire) -> String {
     let label = wire_label(lang, wire);

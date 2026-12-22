@@ -50,6 +50,7 @@ pub(super) fn toolbar(
                 .icon_only()
                 .outline()
                 .small()
+                .disabled(state.usage_loading)
                 .loading(state.usage_loading)
                 .tooltip(refresh_aria.clone())
                 .aria_label(refresh_aria)

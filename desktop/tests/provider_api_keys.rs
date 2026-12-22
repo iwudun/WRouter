@@ -519,3 +519,21 @@ fn add_key_dialog_balanced_mode_enables_and_validates_weight() {
     assert_eq!(accounts[3].enabled, Some(true));
     assert_eq!(accounts[3].weight, Some(5.0));
 }
+
+#[test]
+fn inline_edit_commits_when_focus_leaves_input() {
+    let mut o = open(make_provider(json!({})), Lang::En);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "Backup");
+    h.frame();
+    fill_input(h, "Key name", "Blurred");
+    h.key(cpui::Key::Tab);
+    h.frame();
+    h.frame();
+    assert_eq!(
+        saved_accounts(h)[1].label.as_deref(),
+        Some("Blurred"),
+        "焦点离开行内编辑输入框即提交（Tab / 点开别处）"
+    );
+    assert!(h.app.ui_state.providers.detail.inline_key_edit.is_none());
+}

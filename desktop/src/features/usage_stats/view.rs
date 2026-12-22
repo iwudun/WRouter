@@ -160,8 +160,6 @@ fn toolbar(
     outcome: &mut UsageStatsOutcome,
 ) {
     let lang = ctx.lang;
-    let theme = ui.theme();
-    let muted = theme.muted_foreground;
 
     ui.row()
         .w_fill()
@@ -244,17 +242,13 @@ fn toolbar(
             ui.row().items_center().gap(8.0).children(|ui| {
                 let loading = state.stats_loading || state.activity_loading;
                 let refresh_aria = t(lang, TextKey::RefreshUsageStats).to_owned();
-                if ui
-                    .button("")
-                    .icon(icons::icon_source("RefreshCw", muted))
-                    .icon_only()
-                    .outline()
-                    .small()
-                    .loading(loading)
-                    .tooltip(refresh_aria.clone())
-                    .aria_label(refresh_aria)
-                    .clicked()
-                {
+                if crate::ui::components::refresh_button::refresh_button(
+                    ui,
+                    &mut state.refresh_feedback,
+                    loading,
+                    refresh_aria.clone(),
+                    refresh_aria,
+                ) {
                     outcome
                         .actions
                         .push(UsageStatsAction::Fetch(FetchPlan::both()));

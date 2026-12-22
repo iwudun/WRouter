@@ -125,6 +125,7 @@ pub struct CallLogsUiState {
     pub error: Option<String>,
     pub expanded_id: Option<i64>,
     pub copied: Option<crate::ui::feedback::CopiedFeedback>,
+    pub refresh_feedback: crate::ui::components::refresh_button::RefreshButtonState,
     seq: u64,
     /// 时钟基准（epoch 毫秒）：默认取首帧系统时间；测试可注入固定基准，
     /// 之后随 `ui.elapsed()` 虚拟时钟推进（在途耗时插值可测、可复现）。
@@ -151,6 +152,7 @@ impl CallLogsUiState {
             error: None,
             expanded_id: None,
             copied: None,
+            refresh_feedback: Default::default(),
             seq: 0,
             clock_base_ms: None,
             clock_anchor_elapsed: None,

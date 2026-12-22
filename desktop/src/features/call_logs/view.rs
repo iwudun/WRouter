@@ -219,19 +219,15 @@ fn toolbar(
                     .push(CallLogsAction::Fetch { manual: false });
             }
 
-            // 刷新（手动刷新旋转反馈）。
+            // 刷新（最短旋转 + 绿色对勾反馈，对齐旧版 RefreshButton）。
             let refresh_aria = t(lang, TextKey::RefreshCallLogs).to_owned();
-            if ui
-                .button("")
-                .icon(icons::icon_source("RefreshCw", muted))
-                .icon_only()
-                .outline()
-                .small()
-                .loading(state.manual_loading)
-                .tooltip(refresh_aria.clone())
-                .aria_label(refresh_aria)
-                .clicked()
-            {
+            if crate::ui::components::refresh_button::refresh_button(
+                ui,
+                &mut state.refresh_feedback,
+                state.loading,
+                refresh_aria.clone(),
+                refresh_aria,
+            ) {
                 outcome.actions.push(CallLogsAction::Fetch { manual: true });
             }
         });

@@ -39,13 +39,20 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
     let settings_mode = state.route.is_settings();
     let initial = current_entry(state);
     let mut active = initial;
+    let mut clicked: Option<SidebarEntry> = None;
     let last_settings_page = state.last_settings_page;
 
     ui.column().w(SIDEBAR_WIDTH).h_fill().children(|ui| {
         if settings_mode {
             ui.column().w_fill().px(8.0).pt(8.0).children(|ui| {
-                ui.sidebar_item(&mut active, SidebarEntry::Back, t(lang, TextKey::BackToApp))
-                    .icon(icons::icon_source("ArrowLeft", theme.muted_foreground));
+                if ui
+                    .sidebar_item(&mut active, SidebarEntry::Back, t(lang, TextKey::BackToApp))
+                    .icon(icons::icon_source("ArrowLeft", theme.muted_foreground))
+                    .response()
+                    .clicked()
+                {
+                    clicked = Some(SidebarEntry::Back);
+                }
             });
         } else {
             ui.column()
@@ -59,23 +66,35 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
             if settings_mode {
                 ui.sidebar_label(t(lang, TextKey::SettingsTitle));
                 for page in SettingsPage::ALL {
-                    ui.sidebar_item(
-                        &mut active,
-                        SidebarEntry::Settings(page),
-                        t(lang, page.title_key()),
-                    )
-                    .icon(icons::icon_source(page.icon(), theme.muted_foreground));
+                    if ui
+                        .sidebar_item(
+                            &mut active,
+                            SidebarEntry::Settings(page),
+                            t(lang, page.title_key()),
+                        )
+                        .icon(icons::icon_source(page.icon(), theme.muted_foreground))
+                        .response()
+                        .clicked()
+                    {
+                        clicked = Some(SidebarEntry::Settings(page));
+                    }
                 }
             } else {
                 for group in &NavId::GROUPS {
                     ui.sidebar_label(t(lang, group.label_key));
                     for item in group.items {
-                        ui.sidebar_item(
-                            &mut active,
-                            SidebarEntry::Home(*item),
-                            t(lang, item.title_key()),
-                        )
-                        .icon(icons::icon_source(item.icon(), theme.muted_foreground));
+                        if ui
+                            .sidebar_item(
+                                &mut active,
+                                SidebarEntry::Home(*item),
+                                t(lang, item.title_key()),
+                            )
+                            .icon(icons::icon_source(item.icon(), theme.muted_foreground))
+                            .response()
+                            .clicked()
+                        {
+                            clicked = Some(SidebarEntry::Home(*item));
+                        }
                     }
                 }
             }
@@ -89,19 +108,30 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
             .pb(12.0)
             .gap(2.0)
             .children(|ui| {
-                if !settings_mode {
-                    ui.sidebar_item(
-                        &mut active,
-                        SidebarEntry::Settings(last_settings_page),
-                        t(lang, TextKey::NavSettings),
-                    )
-                    .icon(icons::icon_source("Settings", theme.muted_foreground));
+                if !settings_mode
+                    && ui
+                        .sidebar_item(
+                            &mut active,
+                            SidebarEntry::Settings(last_settings_page),
+                            t(lang, TextKey::NavSettings),
+                        )
+                        .icon(icons::icon_source("Settings", theme.muted_foreground))
+                        .response()
+                        .clicked()
+                {
+                    clicked = Some(SidebarEntry::Settings(last_settings_page));
                 }
                 gateway_row(ui, props);
             });
     });
 
-    apply_selection(state, initial, active);
+    // 详情路由也高亮「调用日志」，但点击该高亮项仍需回到列表（旧版行为）：
+    // 以显式点击为准，其次处理键盘激活导致的选中值变化。
+    if let Some(entry) = clicked {
+        apply_selection(state, entry);
+    } else if active != initial {
+        apply_selection(state, active);
+    }
 }
 
 /// 紧凑侧栏（顶部横排，内容区在下方）。
@@ -217,11 +247,8 @@ fn current_entry(state: &UiState) -> SidebarEntry {
     }
 }
 
-fn apply_selection(state: &mut UiState, initial: SidebarEntry, active: SidebarEntry) {
-    if active == initial {
-        return;
-    }
-    match active {
+fn apply_selection(state: &mut UiState, entry: SidebarEntry) {
+    match entry {
         SidebarEntry::Home(id) => state.navigate(id.route()),
         SidebarEntry::Settings(page) => state.open_settings(page),
         SidebarEntry::Back => state.exit_settings(),

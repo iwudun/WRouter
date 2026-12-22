@@ -3,11 +3,9 @@
 //! 编辑 / 删除、模态、Token 限制、协议与决策徽标、价格徽标）。
 
 use cpui::{Style, Ui};
-use serde_json::Value;
 use wr_viewmodel::dto::providers::GatewayProviderConfig;
 use wr_viewmodel::providers::{
-    format_context_window, provider_model_price, translate_probe_protocol_message,
-    translate_probe_warning,
+    format_context_window, translate_probe_protocol_message, translate_probe_warning,
 };
 
 use crate::features::config::ConfigKernel;
@@ -20,153 +18,9 @@ use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-/// 价格徽标（`Unpriced` 或 `¥x / ¥y` + 悬停明细）。
-#[derive(Clone, Debug, PartialEq)]
-pub struct PriceBadge {
-    pub priced: bool,
-    pub text: String,
-    pub title: String,
-}
-
-/// 金额格式化：`symbol + Number(value.toFixed(2))`（去尾零）。
-pub fn format_price_amount(symbol: &str, value: f64) -> String {
-    if !value.is_finite() {
-        return format!("{symbol}0");
-    }
-    let rounded = (value * 100.0).round() / 100.0;
-    let mut text = format!("{rounded:.2}");
-    while text.contains('.') && text.ends_with('0') {
-        text.pop();
-    }
-    if text.ends_with('.') {
-        text.pop();
-    }
-    if text == "-0" {
-        text = "0".to_owned();
-    }
-    format!("{symbol}{text}")
-}
-
-fn tier_above_text(value: f64) -> String {
-    if value.fract() == 0.0 && value.abs() < 1e15 {
-        format!("{}", value as i64)
-    } else {
-        format!("{value}")
-    }
-}
-
-pub fn model_price_badge(provider: &GatewayProviderConfig, model: &str, lang: Lang) -> PriceBadge {
-    let Some(price) = provider_model_price(provider, model).and_then(Value::as_object) else {
-        return PriceBadge {
-            priced: false,
-            text: t(lang, TextKey::Unpriced).to_owned(),
-            title: String::new(),
-        };
-    };
-    let symbol = if price.get("currency").and_then(Value::as_str) == Some("USD") {
-        "$"
-    } else {
-        "¥"
-    };
-    let (Some(input), Some(output)) = (
-        price.get("inputPerMillion").and_then(Value::as_f64),
-        price.get("outputPerMillion").and_then(Value::as_f64),
-    ) else {
-        return PriceBadge {
-            priced: false,
-            text: t(lang, TextKey::Unpriced).to_owned(),
-            title: String::new(),
-        };
-    };
-    let amount = |value: f64| format_price_amount(symbol, value);
-    let cache_read = price.get("cacheReadPerMillion").and_then(Value::as_f64);
-    let cache_write = price.get("cacheWritePerMillion").and_then(Value::as_f64);
-    let tier_hint = price
-        .get("tiers")
-        .and_then(Value::as_array)
-        .map(|tiers| {
-            tiers
-                .iter()
-                .filter_map(Value::as_object)
-                .filter_map(|tier| {
-                    let above = tier.get("aboveTokens").and_then(Value::as_f64)?;
-                    let tier_input = tier
-                        .get("inputPerMillion")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(input);
-                    let tier_output = tier
-                        .get("outputPerMillion")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(output);
-                    Some(format!(
-                        ">{}: {} / {}",
-                        tier_above_text(above),
-                        amount(tier_input),
-                        amount(tier_output)
-                    ))
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default();
-    let mut lines = vec![
-        format!("{} {}", t(lang, TextKey::InputPrice), amount(input)),
-        format!("{} {}", t(lang, TextKey::OutputPrice), amount(output)),
-        match cache_read {
-            Some(value) => format!("{} {}", t(lang, TextKey::CacheReadPrice), amount(value)),
-            None => format!(
-                "{} {}",
-                t(lang, TextKey::CacheReadPrice),
-                t(lang, TextKey::InputPricePlaceholder)
-            ),
-        },
-        match cache_write {
-            Some(value) => format!("{} {}", t(lang, TextKey::CacheWritePrice), amount(value)),
-            None => format!(
-                "{} {}",
-                t(lang, TextKey::CacheWritePrice),
-                t(lang, TextKey::InputPricePlaceholder)
-            ),
-        },
-    ];
-    if !tier_hint.is_empty() {
-        lines.push(tier_hint);
-    }
-    PriceBadge {
-        priced: true,
-        text: format!("{} / {}", amount(input), amount(output)),
-        title: lines.join("\n"),
-    }
-}
-
-fn modality_label(lang: Lang, value: &str) -> String {
-    let key = match value {
-        "text" => Some(TextKey::Text),
-        "image" => Some(TextKey::Image),
-        "audio" => Some(TextKey::Audio),
-        "video" => Some(TextKey::Video),
-        "vector" => Some(TextKey::Vector),
-        _ => None,
-    };
-    match key {
-        Some(key) => t(lang, key).to_owned(),
-        None => value.to_owned(),
-    }
-}
-
-fn modality_list(lang: Lang, types: &[String]) -> String {
-    types
-        .iter()
-        .map(|value| modality_label(lang, value))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn value_f64(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(|value| value.as_f64())
-        .filter(|value| value.is_finite() && *value > 0.0)
-}
+pub use crate::widgets::model_meta::{
+    PriceBadge, format_price_amount, model_metadata_row, model_price_badge,
+};
 
 pub(crate) fn translate_probe_message(message: Option<&str>) -> String {
     translate_probe_protocol_message(message, &|text| text.to_owned())
@@ -418,25 +272,20 @@ fn models_grid(
                     }
                 });
             } else {
-                let half = models.len().div_ceil(2);
-                ui.row().w_fill().min_w(0.0).gap(8.0).children(|ui| {
-                    for chunk in [&models[..half], &models[half..]] {
-                        ui.column().w_fill().min_w(0.0).gap(8.0).children(|ui| {
-                            for model in chunk {
-                                model_card(
-                                    ui,
-                                    detail,
-                                    kernel,
-                                    clipboard,
-                                    provider,
-                                    provider_id,
-                                    model,
-                                    editable,
-                                    ctx,
-                                    outcome,
-                                );
-                            }
-                        });
+                ui.grid_cols(2).w_fill().min_w(0.0).gap(8.0).children(|ui| {
+                    for model in models {
+                        model_card(
+                            ui,
+                            detail,
+                            kernel,
+                            clipboard,
+                            provider,
+                            provider_id,
+                            model,
+                            editable,
+                            ctx,
+                            outcome,
+                        );
                     }
                 });
             }
@@ -547,7 +396,8 @@ fn model_card(
     } else {
         theme.background.alpha(0.7)
     };
-    ui.container(
+    let mut checkbox_changed = false;
+    let mut card = ui.container(
         Style::column()
             .w_fill()
             .min_w(0.0)
@@ -557,8 +407,11 @@ fn model_card(
             .rounded(theme.radius)
             .border(1.0, border_color)
             .bg(background),
-    )
-    .children(|ui| {
+    );
+    if check_mode {
+        card = card.hover(|style| style.bg(theme.accent.alpha(0.04)));
+    }
+    let ((), card_response) = card.children_with_response(|ui| {
         ui.row()
             .w_fill()
             .min_w(0.0)
@@ -568,6 +421,7 @@ fn model_card(
                 if check_mode {
                     let mut toggle = checked;
                     if ui.checkbox(&mut toggle, "").changed() {
+                        checkbox_changed = true;
                         detail.toggle_check_model(model);
                     }
                 }
@@ -653,6 +507,9 @@ fn model_card(
             });
         metadata_row(ui, provider, model, lang, ctx, !check_mode);
     });
+    if check_mode && !checkbox_changed && card_response.clicked() {
+        detail.toggle_check_model(model);
+    }
 }
 
 fn metadata_row(
@@ -663,150 +520,17 @@ fn metadata_row(
     ctx: &ProvidersContext,
     show_routing: bool,
 ) {
-    let theme = ui.theme();
-    let muted = theme.muted_foreground;
-    let (input_types, output_types) = model_ops::model_modalities(provider, model);
-    let input_text = modality_list(lang, &input_types);
-    let output_text = modality_list(lang, &output_types);
-    let modality_aria = format!(
-        "{}: {input_text}; {}: {output_text}",
-        t(lang, TextKey::Input),
-        t(lang, TextKey::Output)
+    crate::widgets::model_meta::model_metadata_row(
+        ui,
+        lang,
+        ctx.number_locale,
+        provider,
+        model,
+        show_routing,
     );
-    ui.row()
-        .w_fill()
-        .min_w(0.0)
-        .flex_wrap()
-        .items_center()
-        .gap(6.0)
-        .children(|ui| {
-            ui.text(format!("{input_text} → {output_text}"))
-                .text_size(10.5)
-                .text_color(muted)
-                .tooltip(modality_aria);
-            let context_window = value_f64(
-                provider
-                    .model_context_window
-                    .as_ref()
-                    .and_then(|value| value.get(model)),
-            );
-            let max_output = value_f64(
-                provider
-                    .model_max_output_tokens
-                    .as_ref()
-                    .and_then(|value| value.get(model)),
-            );
-            if context_window.is_some() || max_output.is_some() {
-                let context_text = context_window
-                    .map(|value| format_context_window(value, ctx.number_locale))
-                    .unwrap_or_default();
-                let output_limit_text = max_output
-                    .map(|value| format_context_window(value, ctx.number_locale))
-                    .unwrap_or_default();
-                let mut parts: Vec<String> = Vec::new();
-                if !context_text.is_empty() {
-                    parts.push(format!(
-                        "{}: {context_text}",
-                        t(lang, TextKey::ContextWindow)
-                    ));
-                }
-                if !output_limit_text.is_empty() {
-                    parts.push(format!(
-                        "{}: {output_limit_text}",
-                        t(lang, TextKey::MaxOutputTokens)
-                    ));
-                }
-                let title = parts.join("; ");
-                let text = match (context_text.is_empty(), output_limit_text.is_empty()) {
-                    (false, false) => format!("{context_text} → {output_limit_text}"),
-                    (false, true) => context_text,
-                    (true, false) => output_limit_text,
-                    (true, true) => String::new(),
-                };
-                if !text.is_empty() {
-                    ui.text(text)
-                        .text_size(10.5)
-                        .text_color(muted)
-                        .tooltip(title);
-                }
-            }
-            if show_routing && let Some(wire) = model_ops::model_chat_wire(provider, model) {
-                let label = crate::features::providers::endpoints::wire_label(lang, wire);
-                ui.badge(label);
-            }
-            if show_routing {
-                let (bound_decision, in_scope) = model_ops::model_decision_flags(provider, model);
-                if let Some(wire) = bound_decision {
-                    let label = crate::features::providers::endpoints::wire_label(lang, wire);
-                    let badge = ui.badge(label);
-                    let _ = badge.tooltip(t(lang, TextKey::DecisionProtocolBinding).to_owned());
-                } else if in_scope {
-                    let badge = ui.badge(t(lang, TextKey::Decision));
-                    let _ = badge.tooltip(
-                        t(lang, TextKey::IncludedInADecisionEndpointModelScope).to_owned(),
-                    );
-                }
-            }
-            let price = model_price_badge(provider, model, lang);
-            let badge = ui.badge(price.text);
-            if price.priced {
-                let _ = badge.tooltip(price.title);
-            }
-        });
 }
 
 /// 模型表单的即时校验与视图共用：金额显示（测试与视图共用）。
 pub fn format_token_limit(value: f64, locale: wr_viewmodel::format::NumberUnitLocale) -> String {
     format_context_window(value, locale)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn provider(value: Value) -> GatewayProviderConfig {
-        serde_json::from_value(value).expect("测试供应商可反序列化")
-    }
-
-    #[test]
-    fn price_amount_trims_trailing_zeros() {
-        assert_eq!(format_price_amount("¥", 9.0), "¥9");
-        assert_eq!(format_price_amount("¥", 1.25), "¥1.25");
-        assert_eq!(format_price_amount("$", 0.1), "$0.1");
-        assert_eq!(format_price_amount("¥", 0.0), "¥0");
-        // 与 JS `Number((1.005).toFixed(2))` 同口径（浮点截断为 1）。
-        assert_eq!(format_price_amount("¥", 1.005), "¥1");
-    }
-
-    #[test]
-    fn price_badge_reads_currency_and_tiers() {
-        let lang = Lang::En;
-        let provider = provider(json!({
-            "models": ["m1", "m2"],
-            "modelPrices": {
-                "m1": {
-                    "currency": "CNY",
-                    "inputPerMillion": 9,
-                    "outputPerMillion": 72,
-                    "tiers": [{"aboveTokens": 272000, "inputPerMillion": 18, "outputPerMillion": 108}]
-                },
-                "m2": {"currency": "USD", "inputPerMillion": 0.5, "outputPerMillion": 2, "cacheReadPerMillion": 0.1}
-            }
-        }));
-        let badge = model_price_badge(&provider, "m1", lang);
-        assert!(badge.priced);
-        assert_eq!(badge.text, "¥9 / ¥72");
-        assert_eq!(
-            badge.title,
-            "Input price ¥9\nOutput price ¥72\nCache read price = input price\nCache write price = input price\n>272000: ¥18 / ¥108"
-        );
-        let badge = model_price_badge(&provider, "m2", lang);
-        assert!(badge.priced);
-        assert_eq!(badge.text, "$0.5 / $2");
-        assert!(badge.title.contains("Cache read price $0.1"));
-        let badge = model_price_badge(&provider, "missing", lang);
-        assert!(!badge.priced);
-        assert_eq!(badge.text, "Unpriced");
-    }
 }

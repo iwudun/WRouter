@@ -340,3 +340,43 @@ fn proxy_check_dialog_runs_queue_and_shows_results() {
             == 1
     );
 }
+
+#[test]
+fn check_targets_header_and_proxy_check_rows_are_clickable() {
+    let state = state_with_preset();
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let mut h = network_harness(state, client);
+
+    assert!(!h.app.ui_state.settings.proxy_targets_open);
+    let header = h
+        .all(Role::Label)
+        .into_iter()
+        .find(|element| element.name() == Some("检测目标"))
+        .expect("检测目标标题");
+    h.click_at(header.center());
+    h.frame();
+    assert!(
+        h.app.ui_state.settings.proxy_targets_open,
+        "点击检测目标卡标题行即可展开"
+    );
+
+    h.click(Role::Button, "检测可用性");
+    h.frame();
+    assert!(
+        !h.app.ui_state.settings.proxy_check.selection.is_empty(),
+        "弹窗默认全选代理"
+    );
+    let clash = h
+        .all(Role::Label)
+        .into_iter()
+        .rfind(|element| element.name() == Some("Clash"))
+        .expect("弹窗内预设名称");
+    h.click_at(clash.center());
+    h.frame();
+    assert!(
+        h.app.ui_state.settings.proxy_check.selection.is_empty(),
+        "点击代理名称整行即取消勾选"
+    );
+    assert!(h.get(Role::Button, "开始检测").node.is_disabled());
+}

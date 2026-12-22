@@ -1099,3 +1099,146 @@ fn detail_rpc_failure_shows_error_card() {
         Some("boom detail")
     );
 }
+
+#[test]
+fn sidebar_call_logs_link_returns_to_list_from_detail() {
+    let (mut h, _) = open_detail(
+        Some(json!({"request_body_text": "{}"})),
+        json!({"items": [], "nextOffset": null, "total": 0}),
+        entry_json(json!({})),
+        Lang::Zh,
+    );
+    click_named(&mut h, "调用日志");
+    frames(&mut h, 2);
+    assert_eq!(h.app.ui_state.route, Route::CallLogs);
+}
+
+#[test]
+fn detail_error_retry_refetches_detail() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let state = ready_state(Lang::Zh);
+    let rpc = shared_rpc(&state);
+    {
+        let mut rpc = rpc.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        rpc.request_log_detail = Some(json!({"request_body_text": "{}"}));
+        rpc.call_logs = page_json(vec![entry_json(json!({}))]);
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let fallback = rpc.clone();
+    let client = support::FakeClient::new(move |method, args| {
+        if method == ApiMethod::GetRequestLogDetail {
+            counter.fetch_add(1, Ordering::SeqCst);
+            return Err(wrouter_desktop::client::error::ManagementError::Rejected {
+                method,
+                reason: "boom detail".to_owned(),
+            });
+        }
+        fallback
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .handle(method, args)
+    });
+    let mut app = DesktopApp::for_harness_with_client(state, client);
+    app.ui_state.call_logs.page =
+        serde_json::from_value(page_json(vec![entry_json(json!({}))])).unwrap();
+    app.ui_state.navigate(Route::CallLogDetail {
+        request_id: "req_e7a7cdce".to_owned(),
+    });
+    let mut h = harness_sized(app, 1600.0, 1200.0, false);
+    frames(&mut h, 4);
+    assert!(has_text(&h, "boom detail"));
+    let before = calls.load(Ordering::SeqCst);
+    click_named(&mut h, "重试");
+    frames(&mut h, 2);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        before + 1,
+        "失败卡片的重新取数按钮会重发详情请求"
+    );
+}
+
+#[test]
+fn reopening_detail_resets_tab_and_panel_state() {
+    let (mut h, _) = open_detail(
+        Some(json!({
+            "request_body_text": "{}",
+            "response_body_text": "{}"
+        })),
+        json!({"items": [], "nextOffset": null, "total": 0}),
+        entry_json(json!({})),
+        Lang::Zh,
+    );
+    open_response_tab(&mut h);
+    assert_eq!(
+        h.app.ui_state.call_log_detail.active_tab,
+        wrouter_desktop::features::call_log_detail::DetailTab::Response
+    );
+    h.app.ui_state.call_log_detail.response_body_panel.query = "stale".to_owned();
+    click_named(&mut h, "返回调用日志");
+    frames(&mut h, 2);
+    h.app.ui_state.navigate(Route::CallLogDetail {
+        request_id: "req_e7a7cdce".to_owned(),
+    });
+    frames(&mut h, 4);
+    let state = &h.app.ui_state.call_log_detail;
+    assert_eq!(
+        state.active_tab,
+        wrouter_desktop::features::call_log_detail::DetailTab::Request,
+        "重新进入回到请求标签页"
+    );
+    assert!(
+        state.response_body_panel.query.is_empty(),
+        "重新进入清掉上次的正文筛选词"
+    );
+}
+
+#[test]
+fn trace_dialog_page_input_commits_on_blur() {
+    let items: Vec<Value> = (0..25)
+        .map(|i| json!({"createdAt": "2026-08-15T15:42:23Z", "kind": "sse_event", "payload": {"ordinal": i}}))
+        .collect();
+    let (mut h, _) = open_detail(
+        Some(json!({"request_body_text": "{}"})),
+        json!({"items": items, "nextOffset": null, "total": 25}),
+        entry_json(json!({})),
+        Lang::Zh,
+    );
+    open_response_tab(&mut h);
+    click_named(&mut h, "流事件 (25)");
+    h.frame();
+    type_into(&mut h, "页码", "2");
+    h.key(Key::Tab);
+    h.frame();
+    assert!(
+        has_text(&h, "显示 21-25 / 25"),
+        "页码输入后失焦即提交，text={}",
+        all_text(&h)
+    );
+}
+
+#[test]
+fn conversation_view_keeps_refusal_part_visible() {
+    let request = json!({
+        "messages": [{
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "前置说明"},
+                {"type": "refusal", "refusal": "拒绝原因"}
+            ]
+        }]
+    });
+    let detail = json!({"request_body_text": request.to_string()});
+    let (h, _) = open_detail(
+        Some(detail),
+        json!({"items": [], "nextOffset": null, "total": 0}),
+        entry_json(json!({})),
+        Lang::Zh,
+    );
+    let text = all_text(&h);
+    assert!(text.contains("前置说明"));
+    assert!(
+        text.contains("拒绝原因"),
+        "refusal 片段不应被静默隐藏，text={text}"
+    );
+}

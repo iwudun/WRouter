@@ -204,6 +204,38 @@ fn apply_failure_keeps_input_and_shows_reason() {
         !h.get(Role::Button, "应用地址").node.is_disabled(),
         "失败后可直接重试（保留输入、按钮恢复可用）"
     );
+    assert!(
+        !h.get(Role::Button, "放弃修改").node.is_disabled(),
+        "失败后草稿仍是脏值，可一键放弃更改"
+    );
+    h.click(Role::Button, "放弃修改");
+    h.frame();
+    assert_eq!(h.get(Role::TextInput, "端口").node.value(), Some("3460"));
+    assert!(h.app.state.gateway_control.apply_error.is_none());
+    assert!(
+        !has_label(&h, "port in use"),
+        "放弃修改同时清除上一次应用失败提示"
+    );
+}
+
+#[test]
+fn empty_host_does_not_show_non_loopback_warning() {
+    let state = ready_state(Lang::Zh);
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let mut h = gateway_harness(state, client);
+    h.click(Role::TextInput, "主机");
+    h.shortcut(Shortcut::command('a'));
+    h.key(cpui::Key::Backspace);
+    h.frame();
+    assert!(
+        h.get(Role::Button, "应用地址").node.is_disabled(),
+        "空主机不可应用"
+    );
+    assert!(
+        !has_label(&h, "网关将监听非回环地址"),
+        "空主机不应出现非回环监听警告"
+    );
 }
 
 #[test]
