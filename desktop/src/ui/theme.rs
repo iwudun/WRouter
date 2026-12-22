@@ -107,9 +107,9 @@ pub fn theme(dark: bool) -> (Theme, Tokens) {
     theme.danger_foreground = Color::hex(p.danger_foreground);
     theme.success = Color::hex(p.success);
     theme.warning = Color::hex(p.warning);
-    // CPUI 的焦点环宽度固定 3px，透明度来自 theme.ring 自带 alpha；旧版是
-    // `ring-2 ring-ring/25`，实色会导致一圈过亮的光晕。
-    theme.ring = Color::hex(p.ring).alpha(0.25);
+    // CPUI 的焦点环宽度固定 3px，旧版是 `ring-2 ring-ring/25`（2px / 25%）；
+    // 按 3px 宽度折算透明度到 0.16，避免形成过亮的光晕。
+    theme.ring = Color::hex(p.ring).alpha(0.16);
     theme.shadow =
         Color::hex(if dark { 0x000000 } else { 0x0f172a }).alpha(if dark { 0.32 } else { 0.12 });
     // 旧版对话框遮罩：`bg-[#1a0f06]/45`。
@@ -186,13 +186,24 @@ pub fn segmented_theme(theme: &Theme) -> Theme {
 }
 
 /// 侧栏导航项作用域主题：选中底用旧版柔和的 `--accent`（深色 #2b2c47 / 亮色
-/// #eeedfd），非选中项文字与图标回到 muted-foreground（旧版未选中态更克制）。
+/// #eeedfd）；非选中项文字与图标回到 muted-foreground（旧版未选中态更克制）；
+/// 导航项字号对齐旧版 `text-body-lg`（13.5，与网关状态行一致）。
 pub fn sidebar_theme(theme: &Theme, selected: bool) -> Theme {
     let mut scoped = *theme;
     scoped.muted = accent_soft(theme);
+    scoped.font_size = 13.5;
     if !selected {
         scoped.foreground = theme.muted_foreground;
     }
+    scoped
+}
+
+/// 旧版日志条目灰底胶囊：`--network-panel-muted` 底 + `--network-text-muted` 文本
+/// （CPUI 中性徽章固定用 muted 底 + foreground 字，这里单独作用域对齐）。
+pub fn muted_pill_theme(theme: &Theme) -> Theme {
+    let mut scoped = *theme;
+    scoped.muted = Color::hex(if is_dark(theme) { 0x2c2c32 } else { 0xececf0 });
+    scoped.foreground = Color::hex(if is_dark(theme) { 0xb9b9c1 } else { 0x4b4b53 });
     scoped
 }
 
@@ -244,9 +255,24 @@ mod tests {
     fn ring_and_selection_use_alpha_not_solid_fills() {
         for dark in [false, true] {
             let (theme, _) = theme(dark);
-            assert!(theme.ring.a <= 0.3, "焦点环应是柔和半透明色");
+            assert!(
+                (theme.ring.a - 0.16).abs() < 0.001,
+                "焦点环 3px 需按宽环折算透明度"
+            );
             assert!(theme.selection.a <= 0.3, "文本选中底色应是半透明主色");
         }
+    }
+
+    #[test]
+    fn muted_pill_uses_old_network_muted_tokens() {
+        let (light, _) = theme(false);
+        let light = muted_pill_theme(&light);
+        assert_eq!(light.muted, Color::hex(0xececf0));
+        assert_eq!(light.foreground, Color::hex(0x4b4b53));
+        let (dark, _) = theme(true);
+        let dark = muted_pill_theme(&dark);
+        assert_eq!(dark.muted, Color::hex(0x2c2c32));
+        assert_eq!(dark.foreground, Color::hex(0xb9b9c1));
     }
 
     #[test]
@@ -260,7 +286,9 @@ mod tests {
         assert_eq!(scoped.shadow.a, 0.45);
         let sidebar = sidebar_theme(&dark, false);
         assert_eq!(sidebar.foreground, dark.muted_foreground);
+        assert_eq!(sidebar.font_size, 13.5, "侧栏字号对齐旧版 text-body-lg");
         let active = sidebar_theme(&dark, true);
         assert_eq!(active.foreground, dark.foreground);
+        assert_eq!(active.font_size, 13.5);
     }
 }

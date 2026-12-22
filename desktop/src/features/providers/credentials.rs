@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use cpui::{Key, Style, Ui};
+use cpui::{Key, Response, Style, Ui, Widget, accesskit::Role};
 use wr_viewmodel::dto::providers::{GatewayProviderConfig, ProviderCredentialConfig};
 use wr_viewmodel::providers::{
     ProviderKeyMode, format_cooldown_remaining, provider_credential_accounts,
@@ -20,6 +20,7 @@ use crate::ui::icons;
 
 pub const ADD_KEY_DIALOG_KEY: &str = "provider-add-key";
 pub const DELETE_KEY_DIALOG_KEY: &str = "provider-delete-key";
+const ACCOUNT_NAME_WIDTH: f32 = 200.0;
 
 #[derive(Clone, Debug, PartialEq)]
 struct AccountRow {
@@ -328,59 +329,66 @@ fn account_name_cell(
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    ui.container(Style::row().w(136.0).min_w(0.0).items_center().gap(4.0))
-        .children(|ui| {
-            if editing_field == Some(InlineKeyField::Label) {
-                let mut submitted = false;
-                if let Some(edit) = detail.inline_key_edit.as_mut() {
-                    let response = ui
-                        .text_input(&mut edit.draft)
-                        .w_fill()
-                        .autofocus()
-                        .aria_label(t(lang, TextKey::KeyName).to_owned())
-                        .disabled(!editable)
-                        .response();
-                    if response.submitted() {
-                        submitted = true;
-                    }
-                    if response.lost_focus() {
-                        flags.lost_focus = true;
-                    }
-                }
-                if submitted {
-                    flags.commit_edit = true;
-                }
-                if row_action_button(
-                    ui,
-                    lang,
-                    "Check",
-                    theme.success,
-                    TextKey::Save,
-                    !can_save || !editable,
-                ) {
-                    flags.save_edit = true;
-                }
-                if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
-                    flags.cancel_edit = true;
-                }
-            } else {
-                let label = account
-                    .label
-                    .clone()
-                    .filter(|label| !label.trim().is_empty())
-                    .unwrap_or_else(|| account_id.to_owned());
-                if ui
-                    .button(label)
-                    .ghost()
+    ui.container(
+        Style::row()
+            .w(ACCOUNT_NAME_WIDTH)
+            .min_w(0.0)
+            .items_center()
+            .gap(4.0),
+    )
+    .children(|ui| {
+        if editing_field == Some(InlineKeyField::Label) {
+            let mut submitted = false;
+            if let Some(edit) = detail.inline_key_edit.as_mut() {
+                let response = ui
+                    .text_input(&mut edit.draft)
+                    .w_fill()
                     .small()
+                    .autofocus()
+                    .aria_label(t(lang, TextKey::KeyName).to_owned())
                     .disabled(!editable)
-                    .tooltip(t(lang, TextKey::KeyName).to_owned())
-                    .clicked()
-                {
-                    flags.start_edit = Some(InlineKeyField::Label);
+                    .response();
+                if response.submitted() {
+                    submitted = true;
+                }
+                if response.lost_focus() {
+                    flags.lost_focus = true;
                 }
             }
-        });
+            if submitted {
+                flags.commit_edit = true;
+            }
+            if row_action_button(
+                ui,
+                lang,
+                "Check",
+                theme.success,
+                TextKey::Save,
+                !can_save || !editable,
+            ) {
+                flags.save_edit = true;
+            }
+            if row_action_button(ui, lang, "X", muted, TextKey::Cancel, false) {
+                flags.cancel_edit = true;
+            }
+        } else {
+            let label = account
+                .label
+                .clone()
+                .filter(|label| !label.trim().is_empty())
+                .unwrap_or_else(|| account_id.to_owned());
+            if ui
+                .button(label)
+                .ghost()
+                .small()
+                .disabled(!editable)
+                .tooltip(t(lang, TextKey::KeyName).to_owned())
+                .clicked()
+            {
+                flags.start_edit = Some(InlineKeyField::Label);
+            }
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -413,6 +421,7 @@ fn account_key_cell(
                         t(lang, TextKey::SetKey),
                         !editable,
                         true,
+                        true,
                     );
                     if result.submitted {
                         flags.commit_edit = true;
@@ -441,13 +450,14 @@ fn account_key_cell(
                 let (clicked, _) = ui
                     .container(Style::row().w_fill().min_w(0.0).overflow_hidden())
                     .children_with_response(|ui| {
-                        ui.button(label)
-                            .ghost()
-                            .small()
-                            .w_fill()
-                            .disabled(!editable)
-                            .tooltip(t(lang, TextKey::EditAPIKey).to_owned())
-                            .clicked()
+                        ui.add(CredentialKeyDisplay {
+                            text: label.clone(),
+                        })
+                        .disabled(!editable)
+                        .aria_role(Role::Button)
+                        .aria_label(label.clone())
+                        .tooltip(t(lang, TextKey::EditAPIKey).to_owned())
+                        .clicked()
                     });
                 if clicked {
                     flags.start_edit = Some(InlineKeyField::ApiKey);
@@ -464,6 +474,38 @@ fn account_key_cell(
             }
             let _ = badge;
         });
+}
+
+/// 密钥展示（非编辑态）：左对齐等宽文本，整块可点进入编辑。
+struct CredentialKeyDisplay {
+    text: String,
+}
+
+impl Widget for CredentialKeyDisplay {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let theme = ui.theme();
+        let color = theme.muted_foreground;
+        let ((), response) = ui
+            .container(
+                Style::row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .h(24.0)
+                    .px(8.0)
+                    .rounded(theme.radius_sm),
+            )
+            .hover(move |style| style.bg(theme.muted.alpha(0.6)))
+            .children_with_response(|ui| {
+                ui.text(self.text)
+                    .mono()
+                    .text_size(12.5)
+                    .text_color(color)
+                    .truncate()
+                    .w_fill();
+            });
+        response
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -493,6 +535,7 @@ fn account_weight_cell(
                     let response = ui
                         .text_input(&mut edit.draft)
                         .w(60.0)
+                        .small()
                         .autofocus()
                         .aria_label(t(lang, TextKey::Weight).to_owned())
                         .disabled(!editable)
@@ -830,6 +873,7 @@ fn add_key_dialog(
                     &key_label,
                     t(lang, TextKey::SetKey),
                     !editable,
+                    false,
                     false,
                 );
             });

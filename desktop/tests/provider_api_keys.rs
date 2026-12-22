@@ -566,6 +566,68 @@ fn inline_key_edit_exits_when_clicking_blank_area() {
 }
 
 #[test]
+fn inline_key_edit_keeps_row_height_and_balances_field_widths() {
+    let mut o = open(make_provider(json!({})), Lang::En);
+    let h = &mut o.h;
+    let main_y = h
+        .find(Role::Button, "Main")
+        .expect("Main 名称按钮")
+        .center()
+        .1;
+    let backup_y = h
+        .find(Role::Button, "Backup")
+        .expect("Backup 名称按钮")
+        .center()
+        .1;
+    let row_pitch = backup_y - main_y;
+    click_named(h, Role::Button, "Backup");
+    h.frame();
+    let name = h
+        .find(Role::TextInput, "Key name")
+        .expect("Key name 输入框");
+    let name_rect = name.rect();
+    assert!(
+        (name_rect.h - 24.0).abs() <= 1.0,
+        "名称编辑框应为紧凑高度: {name_rect:?}"
+    );
+    assert!(name_rect.w >= 130.0, "名称输入框已加宽: {name_rect:?}");
+    let cancel = h
+        .find(Role::Button, "Cancel")
+        .expect("行内取消按钮")
+        .center();
+    assert!(
+        (cancel.1 - backup_y).abs() <= 1.0,
+        "进入名称编辑态不应撑高行: row_pitch={row_pitch}, cancel_y={}, backup_y={backup_y}",
+        cancel.1
+    );
+    click_named(h, Role::Button, "Cancel");
+    h.frame();
+    click_named(h, Role::Button, "•••••••••••••text");
+    h.frame();
+    let key = h
+        .find(Role::PasswordInput, "API key")
+        .expect("API key 输入框");
+    let key_rect = key.rect();
+    assert!(
+        (key_rect.h - 24.0).abs() <= 1.0,
+        "密钥编辑框应为紧凑高度: {key_rect:?}"
+    );
+    assert!(
+        key_rect.w < name_rect.w,
+        "密钥输入框应短于名称输入框: key={key_rect:?}, name={name_rect:?}"
+    );
+    let cancel = h
+        .find(Role::Button, "Cancel")
+        .expect("行内取消按钮")
+        .center();
+    assert!(
+        (cancel.1 - main_y).abs() <= 1.0,
+        "进入密钥编辑态不应撑高行: row_pitch={row_pitch}, cancel_y={}, main_y={main_y}",
+        cancel.1
+    );
+}
+
+#[test]
 fn inline_edit_commits_when_focus_leaves_input() {
     let mut o = open(make_provider(json!({})), Lang::En);
     let h = &mut o.h;

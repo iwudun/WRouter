@@ -98,6 +98,7 @@ fn log_cell_model(
     state: &mut CallLogsUiState,
 ) {
     let lang = ctx.lang;
+    let theme = ui.theme();
     wide_table::cell(ui, columns[3], |ui| {
         let badge_max = columns[3].width - 16.0;
         ui.column()
@@ -147,21 +148,31 @@ fn log_cell_model(
                         } else {
                             t(lang, TextKey::NonStreaming)
                         };
-                        let mut badge = ui.badge(stream_label);
                         if item.is_stream {
-                            badge = badge.primary();
+                            // 旧版流式胶囊取 `--network-active-bg`（与 warning 同值）。
+                            ui.badge(stream_label)
+                                .warning()
+                                .tooltip(stream_label.to_owned());
+                        } else {
+                            // 旧版非流式胶囊：`--network-panel-muted` 底 + muted 文字。
+                            let pill_theme = crate::ui::theme::muted_pill_theme(&theme);
+                            ui.with_theme(pill_theme, |ui| {
+                                ui.badge(stream_label).tooltip(stream_label.to_owned());
+                            });
                         }
-                        badge.tooltip(stream_label.to_owned());
                         if let Some(effort) = item
                             .reasoning_effort
                             .as_deref()
                             .filter(|value| !value.is_empty())
                         {
                             let effort_text = reasoning_effort_label(lang, effort);
-                            ui.badge(effort_text).primary().tooltip(format!(
-                                "{}: {effort}",
-                                t(lang, TextKey::ReasoningEffort)
-                            ));
+                            ui.badge(effort_text)
+                                .primary()
+                                .icon(icons::icon_source("Brain", theme.accent))
+                                .tooltip(format!(
+                                    "{}: {effort}",
+                                    t(lang, TextKey::ReasoningEffort)
+                                ));
                         }
                     });
             });

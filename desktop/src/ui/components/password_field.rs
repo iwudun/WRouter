@@ -19,7 +19,8 @@ pub struct PasswordFieldResult {
     pub toggled: bool,
 }
 
-/// 行内密码输入：`text` 为本地缓冲（不在此处提交）。
+/// 行内密码输入：`text` 为本地缓冲（不在此处提交）。`small` 使用紧凑控件高度
+/// （行内编辑对齐旧版 `h-6`，弹窗保持默认高度）。
 #[allow(clippy::too_many_arguments)]
 pub fn password_field(
     ui: &mut Ui<'_>,
@@ -30,6 +31,7 @@ pub fn password_field(
     placeholder: &str,
     disabled: bool,
     autofocus: bool,
+    small: bool,
 ) -> PasswordFieldResult {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
@@ -56,6 +58,7 @@ pub fn password_field(
             } else {
                 builder
             };
+            let builder = if small { builder.small() } else { builder };
             let response = builder.response();
             result.submitted = response.submitted();
             result.lost_focus = response.lost_focus();
