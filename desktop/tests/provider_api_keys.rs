@@ -236,6 +236,30 @@ fn key_masking_shows_last_four_and_not_set() {
 }
 
 #[test]
+fn long_masked_key_keeps_detail_controls_inside_window() {
+    let long_key = format!("sk-{}", "x".repeat(180));
+    let provider = make_provider(json!({
+        "accounts": [
+            {"id": "a1", "api_key": long_key, "enabled": true, "label": "Main", "priority": 0, "weight": 1}
+        ]
+    }));
+    let o = open(provider, Lang::En);
+    let h = &o.h;
+    for name in ["Disabled", "Add key", "Remove Alpha"] {
+        let element = h
+            .all(Role::Button)
+            .into_iter()
+            .find(|element| element.name() == Some(name))
+            .unwrap_or_else(|| panic!("找不到 Button {name}"));
+        let rect = element.rect();
+        assert!(
+            rect.x >= 0.0 && rect.x + rect.w <= 1280.0 + 0.5,
+            "{name} 超出默认窗口: rect={rect:?}"
+        );
+    }
+}
+
+#[test]
 fn clear_cooldown_calls_rpc_refreshes_stats_and_toasts() {
     let mut o = open_with(make_provider(json!({})), Lang::En, |rpc| {
         rpc.credential_stats = cooling_stats();

@@ -111,6 +111,7 @@ pub(crate) fn empty_body_hint(
             .w_fill()
             .min_w(0.0)
             .min_h(120.0)
+            .fill()
             .items_center()
             .justify_center()
             .rounded(theme.radius)

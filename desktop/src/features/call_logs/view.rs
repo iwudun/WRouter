@@ -329,6 +329,7 @@ fn table_card(
                                 ui,
                                 ctx,
                                 content_width,
+                                available,
                                 item,
                                 now_ms,
                                 clipboard,

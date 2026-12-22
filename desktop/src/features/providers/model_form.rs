@@ -69,6 +69,47 @@ fn model_form_basics(
     });
 }
 
+/// 带边框的复选芯片：视觉对齐旧版大号可点选项，内部仍是可访问 checkbox。
+fn check_chip(ui: &mut Ui<'_>, checked: &mut bool, label: String, editable: bool) -> bool {
+    let theme = ui.theme();
+    let active = *checked;
+    let mut container = ui.container(
+        Style::row()
+            .items_center()
+            .px(9.0)
+            .py(4.0)
+            .rounded(theme.radius)
+            .border(
+                1.0,
+                if active {
+                    theme.accent.alpha(0.5)
+                } else {
+                    theme.border.alpha(0.8)
+                },
+            )
+            .bg(if active {
+                theme.accent.alpha(0.12)
+            } else {
+                theme.muted.alpha(0.15)
+            }),
+    );
+    if editable {
+        container = container.hover(move |style| style.bg(theme.muted.alpha(0.35)));
+    }
+    let mut next = *checked;
+    let (inner_changed, response) = container
+        .children_with_response(|ui| ui.checkbox(&mut next, label).disabled(!editable).changed());
+    let mut changed = inner_changed;
+    if !changed && editable && response.clicked() {
+        next = !next;
+        changed = true;
+    }
+    if changed {
+        *checked = next;
+    }
+    changed
+}
+
 fn model_form_types(
     ui: &mut Ui<'_>,
     form: &mut ModelFormState,
@@ -81,15 +122,15 @@ fn model_form_types(
     section_header(ui, t(lang, TextKey::InputTypes), None, lang);
     ui.row().w_fill().flex_wrap().gap(8.0).children(|ui| {
         let mut text_checked = true;
-        ui.checkbox(&mut text_checked, t(lang, TextKey::Text))
-            .disabled(true);
-        for (value, label) in [("image", TextKey::Image), ("video", TextKey::Video)] {
+        let _ = check_chip(
+            ui,
+            &mut text_checked,
+            t(lang, TextKey::Text).to_owned(),
+            false,
+        );
+        for (value, label_key) in [("image", TextKey::Image), ("video", TextKey::Video)] {
             let mut checked = form.input_types.iter().any(|item| item == value);
-            if ui
-                .checkbox(&mut checked, t(lang, label))
-                .disabled(!editable)
-                .changed()
-            {
+            if check_chip(ui, &mut checked, t(lang, label_key).to_owned(), editable) {
                 form.toggle_input_type(value, checked);
             }
         }
@@ -111,7 +152,7 @@ fn model_form_types(
             .text_color(theme.danger);
     }
     ui.row().w_fill().flex_wrap().gap(8.0).children(|ui| {
-        for (value, label) in [
+        for (value, label_key) in [
             ("text", TextKey::Text),
             ("image", TextKey::Image),
             ("video", TextKey::Video),
@@ -119,11 +160,7 @@ fn model_form_types(
             ("vector", TextKey::Vector),
         ] {
             let mut checked = form.output_types.iter().any(|item| item == value);
-            if ui
-                .checkbox(&mut checked, t(lang, label))
-                .disabled(!editable)
-                .changed()
-            {
+            if check_chip(ui, &mut checked, t(lang, label_key).to_owned(), editable) {
                 form.toggle_output_type(value, checked);
             }
         }
@@ -140,18 +177,14 @@ fn model_form_types(
         lang,
     );
     ui.row().w_fill().flex_wrap().gap(8.0).children(|ui| {
-        for (value, label) in [
+        for (value, label_key) in [
             ("toolCall", TextKey::ToolCalling),
             ("reasoning", TextKey::Reasoning),
             ("structuredOutput", TextKey::StructuredOutput),
             ("streaming", TextKey::StreamingOutput),
         ] {
             let mut checked = form.capabilities.iter().any(|item| item == value);
-            if ui
-                .checkbox(&mut checked, t(lang, label))
-                .disabled(!editable)
-                .changed()
-            {
+            if check_chip(ui, &mut checked, t(lang, label_key).to_owned(), editable) {
                 form.toggle_capability(value, checked);
             }
         }
@@ -231,7 +264,7 @@ pub fn view(
             let Some(form) = state.model_form.as_mut() else {
                 return;
             };
-            ui.scroll().w_fill().max_h(520.0).children(|ui| {
+            ui.scroll().w_fill().max_h(560.0).children(|ui| {
                 ui.column().w_fill().min_w(0.0).gap(10.0).children(|ui| {
                     model_form_basics(ui, form, &validation, editable, lang);
                     model_form_types(ui, form, &validation, editable, lang);
@@ -631,14 +664,19 @@ fn price_input_cell(
         ui.text(label_text.clone())
             .text_size(10.5)
             .text_color(muted);
-        ui.row().items_center().gap(4.0).children(|ui| {
-            ui.text_input(value)
-                .w_fill()
-                .disabled(!editable)
-                .aria_label(label_text)
-                .placeholder(placeholder.to_owned())
-                .response();
-            ui.text(unit.to_owned()).text_size(10.0).text_color(muted);
-        });
+        ui.row()
+            .w_fill()
+            .min_w(0.0)
+            .items_center()
+            .gap(4.0)
+            .children(|ui| {
+                ui.text_input(value)
+                    .w_fill()
+                    .disabled(!editable)
+                    .aria_label(label_text)
+                    .placeholder(placeholder.to_owned())
+                    .response();
+                ui.text(unit.to_owned()).text_size(10.0).text_color(muted);
+            });
     });
 }

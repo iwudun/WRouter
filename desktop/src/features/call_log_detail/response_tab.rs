@@ -60,145 +60,152 @@ pub(crate) fn view(
         }
     );
     let trace_count = trace_items.len();
-    ui.column().w_fill().min_w(0.0).gap(10.0).children(|ui| {
-        // 工具栏。
-        ui.row()
-            .w_fill()
-            .min_w(0.0)
-            .flex_wrap()
-            .items_center()
-            .gap(8.0)
-            .children(|ui| {
-                let _ = ui
-                    .segmented(&mut *response_mode)
-                    .small()
-                    .aria_label(t(lang, TextKey::ResponseBody))
-                    .children(|group| {
-                        if preview_available {
-                            group.item(ResponseBodyMode::Preview, t(lang, TextKey::ContentPreview));
-                        }
-                        group.item(ResponseBodyMode::Json, t(lang, TextKey::JSONRaw));
-                    });
-                if *response_mode == ResponseBodyMode::Json && derived.response_body.is_some() {
-                    let filter_aria = format!(
-                        "{} {} JSON",
-                        t(lang, TextKey::Filter),
-                        t(lang, TextKey::ResponseBody)
-                    );
-                    ui.text_input(&mut response_body_panel.query)
-                        .icon(icons::icon_source("Search", muted))
-                        .placeholder(t(lang, TextKey::FilterJSON).to_owned())
-                        .aria_label(filter_aria)
-                        .w(190.0)
-                        .small();
-                }
-                ui.spacer();
-                let trace_label = if trace_count > 0 {
-                    format!("{} ({trace_count})", t(lang, TextKey::StreamEvents))
-                } else {
-                    t(lang, TextKey::StreamEvents).to_owned()
-                };
-                if ui
-                    .button(trace_label)
-                    .outline()
-                    .small()
-                    .icon(icons::icon_source("Layers", muted))
-                    .disabled(trace_count == 0)
-                    .clicked()
-                {
-                    *trace_dialog = Some(TraceDialogState::default());
-                }
-                ui.text(status_text.clone())
-                    .text_size(11.0)
-                    .font_semibold()
-                    .text_color(if item.ok { muted } else { theme.danger });
-                let body = derived.response_body.as_ref();
-                let body_text = body.map(|body| body.text.as_str()).unwrap_or("");
-                let disabled = body.is_none();
-                copy_text_button(
-                    ui,
-                    lang,
-                    copied,
-                    clipboard,
-                    "response-body-copy",
-                    body_text,
-                    "Copy",
-                    disabled,
-                );
-                save_button(
-                    ui,
-                    lang,
-                    "response-body",
-                    "json",
-                    body_text,
-                    disabled,
-                    outcome,
-                );
-            });
+    ui.column()
+        .w_fill()
+        .min_w(0.0)
+        .gap(10.0)
+        .fill()
+        .children(|ui| {
+            // 工具栏。
+            ui.row()
+                .w_fill()
+                .min_w(0.0)
+                .flex_wrap()
+                .items_center()
+                .gap(8.0)
+                .children(|ui| {
+                    let _ = ui
+                        .segmented(&mut *response_mode)
+                        .small()
+                        .aria_label(t(lang, TextKey::ResponseBody))
+                        .children(|group| {
+                            if preview_available {
+                                group.item(
+                                    ResponseBodyMode::Preview,
+                                    t(lang, TextKey::ContentPreview),
+                                );
+                            }
+                            group.item(ResponseBodyMode::Json, t(lang, TextKey::JSONRaw));
+                        });
+                    if *response_mode == ResponseBodyMode::Json && derived.response_body.is_some() {
+                        let filter_aria = format!(
+                            "{} {} JSON",
+                            t(lang, TextKey::Filter),
+                            t(lang, TextKey::ResponseBody)
+                        );
+                        ui.text_input(&mut response_body_panel.query)
+                            .icon(icons::icon_source("Search", muted))
+                            .placeholder(t(lang, TextKey::FilterJSON).to_owned())
+                            .aria_label(filter_aria)
+                            .w(190.0)
+                            .small();
+                    }
+                    ui.spacer();
+                    let trace_label = if trace_count > 0 {
+                        format!("{} ({trace_count})", t(lang, TextKey::StreamEvents))
+                    } else {
+                        t(lang, TextKey::StreamEvents).to_owned()
+                    };
+                    if ui
+                        .button(trace_label)
+                        .outline()
+                        .small()
+                        .icon(icons::icon_source("Layers", muted))
+                        .disabled(trace_count == 0)
+                        .clicked()
+                    {
+                        *trace_dialog = Some(TraceDialogState::default());
+                    }
+                    ui.text(status_text.clone())
+                        .text_size(11.0)
+                        .font_semibold()
+                        .text_color(if item.ok { muted } else { theme.danger });
+                    if let Some(body) = derived.response_body.as_ref() {
+                        copy_text_button(
+                            ui,
+                            lang,
+                            copied,
+                            clipboard,
+                            "response-body-copy",
+                            body.text.as_str(),
+                            "Copy",
+                            false,
+                        );
+                        save_button(
+                            ui,
+                            lang,
+                            "response-body",
+                            "json",
+                            body.text.as_str(),
+                            false,
+                            outcome,
+                        );
+                    }
+                });
 
-        // 终端态 + usage 摘要条（没有任何证据时整行不渲染）。
-        let summary = &derived.summary;
-        if summary.terminal != ResponseTerminal::Unknown
-            || summary.finish_reason.is_some()
-            || summary.usage.is_some()
-        {
-            summary_bar(ui, summary, lang, ctx.number_locale);
-        }
-
-        // 内容区。
-        let response_active = *response_mode == ResponseBodyMode::Preview && preview_available;
-        if response_active {
-            if derived.flow.content.is_empty()
-                && derived.flow.reasoning.is_empty()
-                && derived.flow.refusal.is_empty()
-                && derived.flow.tools.is_empty()
+            // 终端态 + usage 摘要条（没有任何证据时整行不渲染）。
+            let summary = &derived.summary;
+            if summary.terminal != ResponseTerminal::Unknown
+                || summary.finish_reason.is_some()
+                || summary.usage.is_some()
             {
-                empty_body_hint(ui, lang, None, TextKey::NoResponseBody);
-            } else {
-                flow_view(
-                    ui,
-                    &derived.flow,
-                    derived.response_preview.protocol,
-                    flow_reasoning_open,
-                    copied,
-                    clipboard,
+                summary_bar(ui, summary, lang, ctx.number_locale);
+            }
+
+            // 内容区。
+            let response_active = *response_mode == ResponseBodyMode::Preview && preview_available;
+            if response_active {
+                if derived.flow.content.is_empty()
+                    && derived.flow.reasoning.is_empty()
+                    && derived.flow.refusal.is_empty()
+                    && derived.flow.tools.is_empty()
+                {
+                    empty_body_hint(ui, lang, None, TextKey::NoResponseBody);
+                } else {
+                    flow_view(
+                        ui,
+                        &derived.flow,
+                        derived.response_preview.protocol,
+                        flow_reasoning_open,
+                        copied,
+                        clipboard,
+                        lang,
+                        outcome,
+                    );
+                }
+            } else if let Some(body) = derived.response_body.as_ref() {
+                let props = LogBodyProps {
                     lang,
-                    outcome,
+                    number_locale: ctx.number_locale,
+                    title: t(lang, TextKey::ResponseBody),
+                    subtitle: Some(&status_text),
+                    subtitle_error: !item.ok,
+                    hide_toolbar_search: true,
+                };
+                response_body_panel.view(ui, log_body_service, Some(body), &props, clipboard);
+            } else {
+                empty_body_hint(
+                    ui,
+                    lang,
+                    detail.response_body_capture_status.as_deref(),
+                    TextKey::NoResponseBody,
                 );
             }
-        } else if let Some(body) = derived.response_body.as_ref() {
-            let props = LogBodyProps {
-                lang,
-                number_locale: ctx.number_locale,
-                title: t(lang, TextKey::ResponseBody),
-                subtitle: Some(&status_text),
-                subtitle_error: !item.ok,
-                hide_toolbar_search: true,
-            };
-            response_body_panel.view(ui, log_body_service, Some(body), &props, clipboard);
-        } else {
-            empty_body_hint(
+
+            // 响应头折叠块。
+            headers_block(
                 ui,
                 lang,
-                detail.response_body_capture_status.as_deref(),
-                TextKey::NoResponseBody,
+                t(lang, TextKey::ResponseHeaders),
+                t(lang, TextKey::NoResponseHeaders),
+                detail.response_headers.as_ref(),
+                response_headers_open,
+                copied,
+                "response-headers-copy",
+                clipboard,
+                outcome,
             );
-        }
-
-        // 响应头折叠块。
-        headers_block(
-            ui,
-            lang,
-            t(lang, TextKey::ResponseHeaders),
-            t(lang, TextKey::NoResponseHeaders),
-            detail.response_headers.as_ref(),
-            response_headers_open,
-            copied,
-            "response-headers-copy",
-            clipboard,
-            outcome,
-        );
-    });
+        });
 }
 
 /// 终端态 + finish/incomplete 原因 + usage（只来自实际捕获，缺失显示 `-`）。

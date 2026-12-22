@@ -15,8 +15,7 @@ use crate::ui::components::surface;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
-const STAT_WIDTH: f32 = 176.0;
-const STAT_HEIGHT: f32 = 40.0;
+const STAT_HEIGHT: f32 = 38.0;
 
 /// 概览卡。
 fn overview_title_row(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
@@ -67,6 +66,7 @@ fn overview_routing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
     stat(
         ui,
         lang,
+        176.0,
         t(lang, TextKey::RequestedModel),
         &item.model_label,
         None,
@@ -82,6 +82,7 @@ fn overview_routing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
     stat(
         ui,
         lang,
+        112.0,
         t(lang, TextKey::Provider),
         &provider,
         None,
@@ -92,6 +93,7 @@ fn overview_routing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
     stat(
         ui,
         lang,
+        78.0,
         t(lang, TextKey::Key),
         item.api_key_name
             .as_deref()
@@ -112,6 +114,7 @@ fn overview_routing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
     stat(
         ui,
         lang,
+        170.0,
         t(lang, TextKey::RequestEndpoint),
         endpoint,
         None,
@@ -126,6 +129,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
     stat(
         ui,
         lang,
+        86.0,
         t(lang, TextKey::RequestDuration),
         &format_duration(display_duration_ms(item, now_ms)),
         None,
@@ -137,6 +141,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::SentOffset),
             &format_duration(sent),
             None,
@@ -155,6 +160,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::QueueWait),
             &format_duration(queued),
             None,
@@ -167,6 +173,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::RetryTotal),
             &format_duration(retried),
             None,
@@ -179,6 +186,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::ContentSpan),
             &format_duration(flow),
             None,
@@ -197,6 +205,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::AnswerTTFT),
             &format_duration(answer),
             None,
@@ -209,6 +218,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::ThinkingTime),
             &format_duration(reasoning),
             None,
@@ -227,6 +237,7 @@ fn overview_timing_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry, now_m
         stat(
             ui,
             lang,
+            86.0,
             t(lang, TextKey::TailDrain),
             &format_duration(tail),
             None,
@@ -250,6 +261,7 @@ fn overview_speed_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
     stat(
         ui,
         lang,
+        84.0,
         t(lang, TextKey::DecodeSpeed),
         &decode_text,
         None,
@@ -269,6 +281,7 @@ fn overview_speed_stats(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
     stat(
         ui,
         lang,
+        86.0,
         t(lang, TextKey::OutputSpeed),
         &output_text,
         None,
@@ -302,6 +315,7 @@ fn overview_token_stats(
     stat(
         ui,
         lang,
+        156.0,
         t(lang, TextKey::Input),
         &exact(item.input_tokens),
         input_sub.as_deref(),
@@ -319,6 +333,7 @@ fn overview_token_stats(
     stat(
         ui,
         lang,
+        132.0,
         t(lang, TextKey::Output),
         &exact(item.output_tokens),
         output_sub.as_deref(),
@@ -337,6 +352,7 @@ fn overview_token_stats(
     stat(
         ui,
         lang,
+        156.0,
         t(lang, TextKey::CacheRead),
         &exact(item.cache_read_tokens),
         cache_sub.as_deref(),
@@ -353,6 +369,7 @@ fn overview_token_stats(
     stat(
         ui,
         lang,
+        96.0,
         t(lang, TextKey::Total),
         &exact(item.total_tokens),
         total_sub.as_deref(),
@@ -391,11 +408,13 @@ pub(crate) fn card(
         });
 }
 
-/// 迷你统计格：标签（上，灰小字）/ 值（下，半粗，可带内联徽标与子值）。
+/// 迷你统计格：标签（上，灰小字）/ 值（下，半粗，徽标与子值紧随其后）；
+/// 宽度按字段分配，默认 1280 窗口下与旧版一样压成两行。
 #[allow(clippy::too_many_arguments)]
 fn stat(
     ui: &mut Ui<'_>,
     _lang: Lang,
+    width: f32,
     label: &str,
     value: &str,
     sub: Option<&str>,
@@ -405,9 +424,11 @@ fn stat(
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
+    let trailing = badge.is_some() || sub.is_some();
     ui.column()
-        .w(STAT_WIDTH)
-        .min_w(STAT_WIDTH)
+        .w(width)
+        .min_w(width)
+        .max_w(width)
         .h(STAT_HEIGHT)
         .justify_center()
         .gap(1.0)
@@ -416,6 +437,8 @@ fn stat(
                 .text_size(9.5)
                 .font_medium()
                 .text_color(muted)
+                .truncate()
+                .w_fill()
                 .when_some(tooltip, |text, tip| text.tooltip(tip));
             ui.row()
                 .w_fill()
@@ -423,18 +446,27 @@ fn stat(
                 .items_center()
                 .gap(4.0)
                 .children(|ui| {
-                    ui.text(value.to_owned())
-                        .text_size(12.5)
-                        .font_semibold()
-                        .when(mono, |text| text.mono())
-                        .truncate()
-                        .w_fill()
-                        .tooltip(value.to_owned());
+                    if trailing {
+                        ui.text(value.to_owned())
+                            .text_size(12.5)
+                            .font_semibold()
+                            .when(mono, |text| text.mono())
+                            .truncate()
+                            .tooltip(value.to_owned());
+                    } else {
+                        ui.text(value.to_owned())
+                            .text_size(12.5)
+                            .font_semibold()
+                            .when(mono, |text| text.mono())
+                            .truncate()
+                            .w_fill()
+                            .tooltip(value.to_owned());
+                    }
                     if let Some(badge) = badge {
                         ui.badge(badge.to_owned()).success();
                     }
                     if let Some(sub) = sub {
-                        ui.text(sub.to_owned())
+                        ui.text(format!("({sub})"))
                             .text_size(10.0)
                             .text_color(muted)
                             .truncate()

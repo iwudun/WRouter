@@ -124,14 +124,6 @@ fn proxy_field(
     outcome: &mut ProvidersOutcome,
 ) {
     let selection = state.effective_proxy_selection(provider, presets);
-    section_title(
-        ui,
-        t(lang, TextKey::NetworkProxy),
-        t(
-            lang,
-            TextKey::FollowTheGlobalDefaultOrChooseADedicatedProxyForThisProvider,
-        ),
-    );
     let mut mode_value = selection.mode.to_owned();
     let mut preset_value = selection.preset_id.clone();
     let current_preset = selection.preset_id.clone();
@@ -160,75 +152,104 @@ fn proxy_field(
     for preset in presets {
         preset_options.push((preset.id.clone(), advanced_ops::proxy_preset_label(preset)));
     }
-    ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
-        ui.row()
-            .w_fill()
-            .min_w(0.0)
-            .items_center()
-            .gap(6.0)
-            .children(|ui| {
-                let mode_label = t(lang, TextKey::NetworkProxy).to_owned();
-                if ui
-                    .select(&mut mode_value, &mode_options)
-                    .w(180.0)
-                    .disabled(!editable)
-                    .aria_label(mode_label)
-                    .changed()
-                {
-                    let next_preset = if mode_value == "preset" {
-                        if !current_preset.is_empty() {
-                            current_preset.clone()
-                        } else {
-                            presets
-                                .first()
-                                .map(|preset| preset.id.clone())
-                                .unwrap_or_default()
-                        }
-                    } else {
-                        String::new()
-                    };
-                    state.change_proxy(kernel, provider_id, &mode_value, &next_preset, presets);
-                }
-                let preset_label = t(lang, TextKey::CustomProxies).to_owned();
-                if ui
-                    .select(&mut preset_value, &preset_options)
+    ui.row()
+        .w_fill()
+        .min_w(0.0)
+        .items_start()
+        .gap(12.0)
+        .children(|ui| {
+            ui.column().w(150.0).min_w(150.0).children(|ui| {
+                section_title(
+                    ui,
+                    t(lang, TextKey::NetworkProxy),
+                    t(
+                        lang,
+                        TextKey::FollowTheGlobalDefaultOrChooseADedicatedProxyForThisProvider,
+                    ),
+                );
+            });
+            ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
+                ui.row()
                     .w_fill()
-                    .disabled(preset_disabled || !editable)
-                    .aria_label(preset_label)
-                    .changed()
-                    && !preset_value.is_empty()
-                {
-                    state.change_proxy(kernel, provider_id, "preset", &preset_value, presets);
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(6.0)
+                    .children(|ui| {
+                        let mode_label = t(lang, TextKey::NetworkProxy).to_owned();
+                        if ui
+                            .select(&mut mode_value, &mode_options)
+                            .w(180.0)
+                            .disabled(!editable)
+                            .aria_label(mode_label)
+                            .changed()
+                        {
+                            let next_preset = if mode_value == "preset" {
+                                if !current_preset.is_empty() {
+                                    current_preset.clone()
+                                } else {
+                                    presets
+                                        .first()
+                                        .map(|preset| preset.id.clone())
+                                        .unwrap_or_default()
+                                }
+                            } else {
+                                String::new()
+                            };
+                            state.change_proxy(
+                                kernel,
+                                provider_id,
+                                &mode_value,
+                                &next_preset,
+                                presets,
+                            );
+                        }
+                        let preset_label = t(lang, TextKey::CustomProxies).to_owned();
+                        if ui
+                            .select(&mut preset_value, &preset_options)
+                            .w_fill()
+                            .disabled(preset_disabled || !editable)
+                            .aria_label(preset_label)
+                            .changed()
+                            && !preset_value.is_empty()
+                        {
+                            state.change_proxy(
+                                kernel,
+                                provider_id,
+                                "preset",
+                                &preset_value,
+                                presets,
+                            );
+                        }
+                    });
+                let effective = state.effective_proxy_selection(provider, presets);
+                if effective.mode == "preset" && presets.is_empty() {
+                    let theme = ui.theme();
+                    ui.row()
+                        .w_fill()
+                        .min_w(0.0)
+                        .items_center()
+                        .justify_between()
+                        .gap(6.0)
+                        .px(10.0)
+                        .py(6.0)
+                        .rounded(theme.radius)
+                        .border(1.0, theme.warning.alpha(0.4))
+                        .bg(theme.warning.alpha(0.1))
+                        .children(|ui| {
+                            ui.text(t(lang, TextKey::NoCustomProxiesYet).to_owned())
+                                .text_size(11.0);
+                            if ui
+                                .button(t(lang, TextKey::ConfigureProxiesInSettings))
+                                .outline()
+                                .small()
+                                .clicked()
+                            {
+                                outcome.actions.push(ProvidersAction::OpenProxySettings);
+                            }
+                        });
                 }
             });
-        let effective = state.effective_proxy_selection(provider, presets);
-        if effective.mode == "preset" && presets.is_empty() {
-            let theme = ui.theme();
-            ui.row()
-                .w_fill()
-                .min_w(0.0)
-                .items_center()
-                .justify_between()
-                .gap(6.0)
-                .px(10.0)
-                .py(6.0)
-                .rounded(theme.radius)
-                .border(1.0, theme.warning.alpha(0.4))
-                .bg(theme.warning.alpha(0.1))
-                .children(|ui| {
-                    ui.text(t(lang, TextKey::NoCustomProxiesYet).to_owned())
-                        .text_size(11.0);
-                    if ui
-                        .button(t(lang, TextKey::ConfigureProxiesInSettings))
-                        .outline()
-                        .small()
-                        .clicked()
-                    {
-                        outcome.actions.push(ProvidersAction::OpenProxySettings);
-                    }
-                });
-        }
-    });
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -242,18 +263,6 @@ fn fingerprint_field(
     lang: Lang,
 ) {
     let selection = advanced_ops::fingerprint_selection(provider);
-    section_title(
-        ui,
-        t(lang, TextKey::ClientFingerprint),
-        &format!(
-            "{}\n{}",
-            t(
-                lang,
-                TextKey::ControlWhichClientIdentityIsSentToTheUpstreamProvider
-            ),
-            t(lang, TextKey::ClientFingerprintHint)
-        ),
-    );
     let mut mode_value = selection.client_fingerprint_mode.clone();
     let mut preset_value = selection.client_fingerprint_preset_id.clone();
     let current_preset = selection.client_fingerprint_preset_id.clone();
@@ -287,42 +296,63 @@ fn fingerprint_field(
     ui.row()
         .w_fill()
         .min_w(0.0)
-        .items_center()
-        .gap(6.0)
+        .items_start()
+        .gap(12.0)
         .children(|ui| {
-            let mode_label = t(lang, TextKey::ClientFingerprint).to_owned();
-            if ui
-                .select(&mut mode_value, &mode_options)
-                .w(180.0)
-                .disabled(!editable)
-                .aria_label(mode_label)
-                .changed()
-            {
-                let next_preset = if mode_value == "preset" {
-                    if !current_preset.is_empty() {
-                        current_preset.clone()
-                    } else {
-                        BUILTIN_CLIENT_FINGERPRINT_PRESETS
-                            .first()
-                            .map(|preset| preset.id.to_owned())
-                            .unwrap_or_default()
-                    }
-                } else {
-                    String::new()
-                };
-                state.change_fingerprint(kernel, provider_id, &mode_value, &next_preset);
-            }
-            let preset_label = t(lang, TextKey::FingerprintPresets).to_owned();
-            if ui
-                .select(&mut preset_value, &preset_options)
+            ui.column().w(150.0).min_w(150.0).children(|ui| {
+                section_title(
+                    ui,
+                    t(lang, TextKey::ClientFingerprint),
+                    &format!(
+                        "{}\n{}",
+                        t(
+                            lang,
+                            TextKey::ControlWhichClientIdentityIsSentToTheUpstreamProvider
+                        ),
+                        t(lang, TextKey::ClientFingerprintHint)
+                    ),
+                );
+            });
+            ui.row()
                 .w_fill()
-                .disabled(preset_disabled || !editable)
-                .aria_label(preset_label)
-                .changed()
-                && !preset_value.is_empty()
-            {
-                state.change_fingerprint(kernel, provider_id, "preset", &preset_value);
-            }
+                .min_w(0.0)
+                .items_center()
+                .gap(6.0)
+                .children(|ui| {
+                    let mode_label = t(lang, TextKey::ClientFingerprint).to_owned();
+                    if ui
+                        .select(&mut mode_value, &mode_options)
+                        .w(180.0)
+                        .disabled(!editable)
+                        .aria_label(mode_label)
+                        .changed()
+                    {
+                        let next_preset = if mode_value == "preset" {
+                            if !current_preset.is_empty() {
+                                current_preset.clone()
+                            } else {
+                                BUILTIN_CLIENT_FINGERPRINT_PRESETS
+                                    .first()
+                                    .map(|preset| preset.id.to_owned())
+                                    .unwrap_or_default()
+                            }
+                        } else {
+                            String::new()
+                        };
+                        state.change_fingerprint(kernel, provider_id, &mode_value, &next_preset);
+                    }
+                    let preset_label = t(lang, TextKey::FingerprintPresets).to_owned();
+                    if ui
+                        .select(&mut preset_value, &preset_options)
+                        .w_fill()
+                        .disabled(preset_disabled || !editable)
+                        .aria_label(preset_label)
+                        .changed()
+                        && !preset_value.is_empty()
+                    {
+                        state.change_fingerprint(kernel, provider_id, "preset", &preset_value);
+                    }
+                });
         });
 }
 

@@ -10,6 +10,8 @@ use cpui::{Color, Place, Rect, Style, Ui};
 const LABEL_WIDTH: f32 = 20.0;
 const CELL_GAP: f32 = 3.0;
 const TOOLTIP_WIDTH: f32 = 190.0;
+/// 月份标签最小占位宽度；不足时跳过标签，避免相邻月份文字叠在一起。
+const MIN_MONTH_LABEL_WIDTH: f32 = 24.0;
 
 /// 月份标签（`TokenActivityMonthLabel`）。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,18 +66,18 @@ fn calendar_month_row(ui: &mut Ui<'_>, data: &CalendarData, cell: f32) {
             let span = (end as i32 - start + 1).max(1) as f32;
             last_end = end as i32;
             let is_last = index + 1 == data.months.len();
-            let mut style = Style::row()
-                .w(span * (cell + CELL_GAP) - CELL_GAP)
-                .h(16.0)
-                .items_center();
+            let label_width = span * (cell + CELL_GAP) - CELL_GAP;
+            let mut style = Style::row().w(label_width).h(16.0).items_center();
             if is_last {
                 style = style.justify_end();
             }
             ui.container(style).children(|ui| {
-                ui.text(month.label.clone())
-                    .text_size(11.0)
-                    .text_color(theme.muted_foreground)
-                    .truncate();
+                if label_width >= MIN_MONTH_LABEL_WIDTH {
+                    ui.text(month.label.clone())
+                        .text_size(11.0)
+                        .text_color(theme.muted_foreground)
+                        .truncate();
+                }
             });
         }
     });

@@ -41,6 +41,7 @@ pub fn view(
             let mut selected = ctx.prefs.theme.as_str();
             if ui
                 .select(&mut selected, &options)
+                .w_fill()
                 .aria_label(t(lang, TextKey::SettingsTheme).to_owned())
                 .changed()
             {
@@ -71,6 +72,7 @@ pub fn view(
             let mut selected = ctx.prefs.language.as_str();
             if ui
                 .select(&mut selected, &options)
+                .w_fill()
                 .aria_label(t(lang, TextKey::SettingsLanguage).to_owned())
                 .changed()
             {
@@ -93,6 +95,7 @@ pub fn view(
             let mut selected = ctx.prefs.number_units.as_str();
             if ui
                 .select(&mut selected, &options)
+                .w_fill()
                 .aria_label(t(lang, TextKey::SettingsNumberUnits).to_owned())
                 .changed()
             {
@@ -179,5 +182,5 @@ pub fn view(
 
 fn preferences_section(ui: &mut Ui<'_>, _lang: Lang, title: &str, body: impl FnOnce(&mut Ui<'_>)) {
     widgets::section_header(ui, title, None);
-    ui.column().w(300.0).max_w(300.0).children(body);
+    ui.column().w_fill().min_w(0.0).children(body);
 }

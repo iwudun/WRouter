@@ -653,6 +653,22 @@ fn expanded_row_does_not_fetch_detail_and_view_details_navigates() {
 }
 
 #[test]
+fn expanded_row_view_details_is_visible_in_default_window() {
+    let (mut h, _client) = open_page(page_with(vec![ok_entry()], json!({})), Lang::Zh);
+    expand_row(&mut h, "req_e7a7cdce");
+    let element = h
+        .all(Role::Button)
+        .into_iter()
+        .find(|element| element.name() == Some("查看详情"))
+        .expect("尝试表有查看详情按钮");
+    let rect = element.rect();
+    assert!(
+        rect.x >= 0.0 && rect.x + rect.w <= 1280.0,
+        "默认 1280 窗口下查看详情应直接可见: rect={rect:?}"
+    );
+}
+
+#[test]
 fn in_flight_row_shows_processing_and_does_not_request_body() {
     let live = json!({
         "id": -1,

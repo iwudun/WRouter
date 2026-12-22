@@ -324,33 +324,8 @@ fn panel_header(
             .tooltip(t(lang, TextKey::AggregateModel).to_owned());
         ui.spacer();
         let enabled = group_enabled(group);
-        let mut toggled: Option<bool> = None;
-        if ui
-            .button(t(lang, TextKey::Enabled))
-            .small()
-            .when(enabled, |button| button.primary())
-            .when(!enabled, |button| button.ghost())
-            .tooltip(t(lang, TextKey::Enabled).to_owned())
-            .aria_label(t(lang, TextKey::Enabled).to_owned())
-            .clicked()
-            && !enabled
-        {
-            toggled = Some(true);
-        }
-        if ui
-            .button(t(lang, TextKey::Disabled))
-            .small()
-            .when(!enabled, |button| button.outline())
-            .when(enabled, |button| button.ghost())
-            .tooltip(t(lang, TextKey::Disabled).to_owned())
-            .aria_label(t(lang, TextKey::Disabled).to_owned())
-            .clicked()
-            && enabled
-        {
-            toggled = Some(false);
-        }
-        if let Some(next) = toggled
-            && !disabled
+        if let Some(next) =
+            crate::ui::components::enabled_toggle::enabled_toggle(ui, enabled, disabled, lang)
         {
             state.set_enabled(kernel, &group.id, next);
         }

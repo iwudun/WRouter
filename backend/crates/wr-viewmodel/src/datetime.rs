@@ -153,8 +153,8 @@ pub fn format_date_long(date: NaiveDate, lang: Lang) -> String {
 /// zh `2026/12/20` / en `12/20/2026`。
 pub fn format_date_numeric(date: NaiveDate, lang: Lang) -> String {
     match lang {
-        Lang::Zh => format!("{:04}/{:02}/{:02}", date.year(), date.month(), date.day()),
-        Lang::En => format!("{:02}/{:02}/{:04}", date.month(), date.day(), date.year()),
+        Lang::Zh => format!("{}/{}/{}", date.year(), date.month(), date.day()),
+        Lang::En => format!("{}/{}/{}", date.month(), date.day(), date.year()),
     }
 }
 
@@ -256,6 +256,10 @@ mod tests {
         assert_eq!(format_date_long(date(), Lang::En), "December 20, 2026");
         assert_eq!(format_date_numeric(date(), Lang::Zh), "2026/12/20");
         assert_eq!(format_date_numeric(date(), Lang::En), "12/20/2026");
+        // 与旧版 toLocaleDateString numeric 一致：月/日不补零。
+        let single = NaiveDate::from_ymd_opt(2026, 1, 5).unwrap();
+        assert_eq!(format_date_numeric(single, Lang::Zh), "2026/1/5");
+        assert_eq!(format_date_numeric(single, Lang::En), "1/5/2026");
         assert_eq!(
             format_month_short(NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(), Lang::En),
             "Jan"
@@ -286,11 +290,11 @@ mod tests {
             .unwrap();
         let iso = dt.to_rfc3339();
         let (day, time, full) = format_timestamp_parts(&iso, Lang::En).unwrap();
-        assert_eq!(day, "12/02/2026");
+        assert_eq!(day, "12/2/2026");
         assert_eq!(time, "12:34 PM");
         assert!(full.contains("December 2, 2026"));
         let (zh_day, zh_time, _) = format_timestamp_parts(&iso, Lang::Zh).unwrap();
-        assert_eq!(zh_day, "2026/12/02");
+        assert_eq!(zh_day, "2026/12/2");
         assert_eq!(zh_time, "12:34");
         assert!(format_timestamp_parts("not-a-date", Lang::En).is_none());
         // 当年到期只给短日期；跨年给长日期。
@@ -307,7 +311,7 @@ mod tests {
         // 本地时间构造的串回读后显示同一组本地数字（跨时区快照稳定）。
         let iso = local_datetime_iso(2026, 12, 2, 12, 34).unwrap();
         let (day, time, _) = format_timestamp_parts(&iso, Lang::Zh).unwrap();
-        assert_eq!(day, "2026/12/02");
+        assert_eq!(day, "2026/12/2");
         assert_eq!(time, "12:34");
         assert!(local_datetime_iso(2026, 2, 30, 0, 0).is_none());
     }

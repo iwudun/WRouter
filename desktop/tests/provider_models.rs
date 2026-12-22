@@ -417,6 +417,11 @@ fn pricing_currency_switch_and_invalid_feedback() {
         .filter(|input| input.name() == Some("Input price"))
         .collect();
     assert!(!price_inputs.is_empty());
+    assert!(
+        price_inputs[0].rect().w > 100.0,
+        "价格输入框不应被压成小方框: rect={:?}",
+        price_inputs[0].rect()
+    );
     h.click_at(price_inputs[0].center());
     h.type_text("abc");
     h.frame();

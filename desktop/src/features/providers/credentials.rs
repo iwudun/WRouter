@@ -435,15 +435,19 @@ fn account_key_cell(
                 } else {
                     masked
                 };
-                if ui
-                    .button(label)
-                    .ghost()
-                    .small()
-                    .w_fill()
-                    .disabled(!editable)
-                    .tooltip(t(lang, TextKey::EditAPIKey).to_owned())
-                    .clicked()
-                {
+                // 长密钥掩码可能远超列宽：外层容器负责横向裁切，避免把详情面板撑出窗口。
+                let (clicked, _) = ui
+                    .container(Style::row().w_fill().min_w(0.0).overflow_hidden())
+                    .children_with_response(|ui| {
+                        ui.button(label)
+                            .ghost()
+                            .small()
+                            .w_fill()
+                            .disabled(!editable)
+                            .tooltip(t(lang, TextKey::EditAPIKey).to_owned())
+                            .clicked()
+                    });
+                if clicked {
                     flags.start_edit = Some(InlineKeyField::ApiKey);
                 }
             }

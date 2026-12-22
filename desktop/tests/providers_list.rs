@@ -332,8 +332,8 @@ fn enable_switch_saves_immediately_and_delete_requires_confirmation() {
     );
     let mut h = open(state);
 
-    // 启用 / 禁用即时保存。
-    click_named(&mut h, Role::Switch, "Provider status");
+    // 启用 / 禁用即时保存（双按钮开关：点「已禁用」）。
+    click_named(&mut h, Role::Button, "Disabled");
     h.frame();
     h.frame();
     assert_eq!(saved_providers(&h)[0].enabled, Some(false));

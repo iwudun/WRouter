@@ -50,195 +50,201 @@ pub(crate) fn view(
     } = state;
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    ui.column().w_fill().min_w(0.0).gap(10.0).children(|ui| {
-        // 工具栏：标题 + 流事件入口。
-        ui.row()
-            .w_fill()
-            .min_w(0.0)
-            .flex_wrap()
-            .items_center()
-            .gap(8.0)
-            .children(|ui| {
-                ui.text(t(lang, TextKey::RequestAttempts).to_owned())
-                    .text_size(12.5)
-                    .font_semibold();
-                let trace_count = trace_items.len();
-                let trace_label = if trace_count > 0 {
-                    format!("{} ({trace_count})", t(lang, TextKey::StreamEvents))
-                } else {
-                    t(lang, TextKey::StreamEvents).to_owned()
-                };
-                if ui
-                    .button(trace_label)
-                    .outline()
-                    .small()
-                    .icon(icons::icon_source("Layers", muted))
-                    .disabled(trace_count == 0)
-                    .clicked()
-                {
-                    *trace_dialog =
-                        Some(crate::features::call_log_detail::state::TraceDialogState::default());
-                }
-            });
-
-        if derived.attempts.is_empty() {
-            empty_hint(ui, t(lang, TextKey::NoRetryAttempts), 56.0);
-        } else {
-            for (index, attempt) in derived.attempts.iter().enumerate() {
-                let Some(card_state) = attempt_cards.get_mut(index) else {
-                    continue;
-                };
-                attempt_card(
-                    ui,
-                    index,
-                    attempt,
-                    card_state,
-                    ctx,
-                    clipboard,
-                    outcome,
-                    copied,
-                    curl_dialog,
-                );
-            }
-        }
-
-        // 执行轨迹。
-        if *trace_loading && trace_items.is_empty() {
-            ui.text(t(lang, TextKey::LoadingDetails).to_owned())
-                .text_size(11.0)
-                .text_color(muted);
-        } else if let Some(error) = trace_error.clone() {
+    ui.column()
+        .w_fill()
+        .min_w(0.0)
+        .gap(10.0)
+        .fill()
+        .children(|ui| {
+            // 工具栏：标题 + 流事件入口。
             ui.row()
                 .w_fill()
                 .min_w(0.0)
+                .flex_wrap()
                 .items_center()
                 .gap(8.0)
                 .children(|ui| {
-                    ui.text(error)
-                        .text_size(11.0)
-                        .text_color(theme.danger)
-                        .w_fill();
+                    ui.text(t(lang, TextKey::RequestAttempts).to_owned())
+                        .text_size(12.5)
+                        .font_semibold();
+                    let trace_count = trace_items.len();
+                    let trace_label = if trace_count > 0 {
+                        format!("{} ({trace_count})", t(lang, TextKey::StreamEvents))
+                    } else {
+                        t(lang, TextKey::StreamEvents).to_owned()
+                    };
                     if ui
-                        .button(t(lang, TextKey::Retry).to_owned())
+                        .button(trace_label)
                         .outline()
                         .small()
+                        .icon(icons::icon_source("Layers", muted))
+                        .disabled(trace_count == 0)
                         .clicked()
                     {
-                        *trace_loading = true;
-                        *trace_error = None;
+                        *trace_dialog = Some(
+                            crate::features::call_log_detail::state::TraceDialogState::default(),
+                        );
+                    }
+                });
+
+            if derived.attempts.is_empty() {
+                empty_hint(ui, t(lang, TextKey::NoRetryAttempts), 56.0);
+            } else {
+                for (index, attempt) in derived.attempts.iter().enumerate() {
+                    let Some(card_state) = attempt_cards.get_mut(index) else {
+                        continue;
+                    };
+                    attempt_card(
+                        ui,
+                        index,
+                        attempt,
+                        card_state,
+                        ctx,
+                        clipboard,
+                        outcome,
+                        copied,
+                        curl_dialog,
+                    );
+                }
+            }
+
+            // 执行轨迹。
+            if *trace_loading && trace_items.is_empty() {
+                ui.text(t(lang, TextKey::LoadingDetails).to_owned())
+                    .text_size(11.0)
+                    .text_color(muted);
+            } else if let Some(error) = trace_error.clone() {
+                ui.row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(8.0)
+                    .children(|ui| {
+                        ui.text(error)
+                            .text_size(11.0)
+                            .text_color(theme.danger)
+                            .w_fill();
+                        if ui
+                            .button(t(lang, TextKey::Retry).to_owned())
+                            .outline()
+                            .small()
+                            .clicked()
+                        {
+                            *trace_loading = true;
+                            *trace_error = None;
+                            outcome.actions.push(CallLogDetailAction::FetchTrace {
+                                request_id: item.request_id.clone(),
+                                offset: trace_next_offset.unwrap_or(0),
+                                limit: TRACE_PAGE_LIMIT,
+                            });
+                        }
+                    });
+            } else if trace_items.is_empty() {
+                ui.container(
+                    Style::row()
+                        .w_fill()
+                        .min_w(0.0)
+                        .px(10.0)
+                        .py(6.0)
+                        .rounded(theme.radius)
+                        .border(1.0, theme.border),
+                )
+                .children(|ui| {
+                    ui.text(
+                        t(
+                            lang,
+                            TextKey::ExecutionAttemptOrStreamEventDetailsWereNotCaptured,
+                        )
+                        .to_owned(),
+                    )
+                    .text_size(11.0)
+                    .text_color(muted);
+                });
+            } else {
+                ui.text(format!(
+                    "{} ({})",
+                    t(lang, TextKey::ExecutionTrace),
+                    trace_items.len()
+                ))
+                .text_size(12.0)
+                .font_semibold()
+                .text_color(muted);
+                for (index, trace_item) in trace_items.iter().enumerate() {
+                    let open = trace_open.contains(&index);
+                    ui.container(
+                        Style::column()
+                            .w_fill()
+                            .min_w(0.0)
+                            .rounded(theme.radius)
+                            .border(1.0, theme.border),
+                    )
+                    .children(|ui| {
+                        let title = trace_item
+                            .created_at
+                            .as_deref()
+                            .filter(|value| !value.is_empty())
+                            .map(|created| {
+                                format!("{} · {}", trace_item.kind, format_log_datetime(created))
+                            })
+                            .unwrap_or_else(|| trace_item.kind.clone());
+                        let ((), response) = ui
+                            .container(
+                                Style::row()
+                                    .w_fill()
+                                    .min_w(0.0)
+                                    .items_center()
+                                    .px(10.0)
+                                    .py(6.0),
+                            )
+                            .children_with_response(|ui| {
+                                ui.text(title).text_size(11.0).font_semibold();
+                            });
+                        if response.clicked() {
+                            if open {
+                                trace_open.remove(&index);
+                            } else {
+                                trace_open.insert(index);
+                            }
+                        }
+                        if open {
+                            ui.container(Style::row().w_fill().h(1.0).bg(theme.border.alpha(0.6)));
+                            ui.container(Style::column().w_fill().min_w(0.0).p(10.0))
+                                .children(|ui| {
+                                    ui.scroll().w_fill().max_h(320.0).children(|ui| {
+                                        ui.text(trace_item_text(trace_item))
+                                            .mono()
+                                            .text_size(11.0)
+                                            .text_color(muted)
+                                            .selectable()
+                                            .w_fill();
+                                    });
+                                });
+                        }
+                    });
+                }
+                if *trace_has_more {
+                    let label = if *trace_loading_more {
+                        t(lang, TextKey::LoadingDetails)
+                    } else {
+                        t(lang, TextKey::LoadMore)
+                    };
+                    if ui
+                        .button(label.to_owned())
+                        .outline()
+                        .small()
+                        .disabled(*trace_loading_more)
+                        .clicked()
+                    {
+                        *trace_loading_more = true;
                         outcome.actions.push(CallLogDetailAction::FetchTrace {
                             request_id: item.request_id.clone(),
                             offset: trace_next_offset.unwrap_or(0),
                             limit: TRACE_PAGE_LIMIT,
                         });
                     }
-                });
-        } else if trace_items.is_empty() {
-            ui.container(
-                Style::row()
-                    .w_fill()
-                    .min_w(0.0)
-                    .px(10.0)
-                    .py(6.0)
-                    .rounded(theme.radius)
-                    .border(1.0, theme.border),
-            )
-            .children(|ui| {
-                ui.text(
-                    t(
-                        lang,
-                        TextKey::ExecutionAttemptOrStreamEventDetailsWereNotCaptured,
-                    )
-                    .to_owned(),
-                )
-                .text_size(11.0)
-                .text_color(muted);
-            });
-        } else {
-            ui.text(format!(
-                "{} ({})",
-                t(lang, TextKey::ExecutionTrace),
-                trace_items.len()
-            ))
-            .text_size(12.0)
-            .font_semibold()
-            .text_color(muted);
-            for (index, trace_item) in trace_items.iter().enumerate() {
-                let open = trace_open.contains(&index);
-                ui.container(
-                    Style::column()
-                        .w_fill()
-                        .min_w(0.0)
-                        .rounded(theme.radius)
-                        .border(1.0, theme.border),
-                )
-                .children(|ui| {
-                    let title = trace_item
-                        .created_at
-                        .as_deref()
-                        .filter(|value| !value.is_empty())
-                        .map(|created| {
-                            format!("{} · {}", trace_item.kind, format_log_datetime(created))
-                        })
-                        .unwrap_or_else(|| trace_item.kind.clone());
-                    let ((), response) = ui
-                        .container(
-                            Style::row()
-                                .w_fill()
-                                .min_w(0.0)
-                                .items_center()
-                                .px(10.0)
-                                .py(6.0),
-                        )
-                        .children_with_response(|ui| {
-                            ui.text(title).text_size(11.0).font_semibold();
-                        });
-                    if response.clicked() {
-                        if open {
-                            trace_open.remove(&index);
-                        } else {
-                            trace_open.insert(index);
-                        }
-                    }
-                    if open {
-                        ui.container(Style::row().w_fill().h(1.0).bg(theme.border.alpha(0.6)));
-                        ui.container(Style::column().w_fill().min_w(0.0).p(10.0))
-                            .children(|ui| {
-                                ui.scroll().w_fill().max_h(320.0).children(|ui| {
-                                    ui.text(trace_item_text(trace_item))
-                                        .mono()
-                                        .text_size(11.0)
-                                        .text_color(muted)
-                                        .selectable()
-                                        .w_fill();
-                                });
-                            });
-                    }
-                });
-            }
-            if *trace_has_more {
-                let label = if *trace_loading_more {
-                    t(lang, TextKey::LoadingDetails)
-                } else {
-                    t(lang, TextKey::LoadMore)
-                };
-                if ui
-                    .button(label.to_owned())
-                    .outline()
-                    .small()
-                    .disabled(*trace_loading_more)
-                    .clicked()
-                {
-                    *trace_loading_more = true;
-                    outcome.actions.push(CallLogDetailAction::FetchTrace {
-                        request_id: item.request_id.clone(),
-                        offset: trace_next_offset.unwrap_or(0),
-                        limit: TRACE_PAGE_LIMIT,
-                    });
                 }
             }
-        }
-    });
+        });
 }
 
 fn empty_hint(ui: &mut Ui<'_>, text: &str, height: f32) {

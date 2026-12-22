@@ -21,6 +21,7 @@ use crate::features::providers::{
     advanced, connectivity, credentials, endpoints, model_form, models, models_fetch, speedtest,
 };
 use crate::ui::ClipboardFn;
+use crate::ui::components::enabled_toggle::enabled_toggle;
 use crate::ui::components::headers_editor::HeaderRow;
 use crate::ui::feedback;
 use crate::ui::feedback::CopiedFeedback;
@@ -194,7 +195,7 @@ fn header(
     } else {
         raw_name.clone()
     };
-    let mut enabled = provider.enabled != Some(false);
+    let enabled = provider.enabled != Some(false);
     ui.container(
         Style::row()
             .w_fill()
@@ -229,15 +230,10 @@ fn header(
                     .truncate();
                 ui.badge(t(lang, TextKey::Provider));
             });
-        let status_label = t(lang, TextKey::ProviderStatus).to_owned();
-        if ui
-            .switch(&mut enabled, "")
-            .aria_label(status_label)
-            .disabled(!editable)
-            .changed()
+        if let Some(next) = enabled_toggle(ui, enabled, !editable, lang)
             && editable
         {
-            state.set_enabled(kernel, provider_id, enabled);
+            state.set_enabled(kernel, provider_id, next);
         }
         let subject = if raw_name.trim().is_empty() {
             t(lang, TextKey::Provider).to_owned()

@@ -326,17 +326,30 @@ fn detail_card(
             }
         });
         ui.container(Style::row().w_fill().h(1.0).bg(theme.border.alpha(0.6)));
-        ui.container(Style::column().w_fill().min_w(0.0).p(12.0))
-            .children(|ui| match state.active_tab {
-                DetailTab::Request => {
-                    request_tab::view(ui, state, item, ctx, clipboard, outcome);
-                }
-                DetailTab::Response => {
-                    response_tab::view(ui, state, item, ctx, clipboard, outcome);
-                }
-                DetailTab::Attempts => {
-                    attempts_tab::view(ui, state, item, ctx, clipboard, outcome);
-                }
-            });
+        // 旧版详情卡撑满窗口剩余高度（请求头/空态贴在底部）；这里按窗口高扣除
+        // 头部、概览卡、标签栏与内边距的固定占用，紧凑布局退回内容高度。
+        let body_height = if ctx.compact {
+            260.0
+        } else {
+            (ui.window_size().1 - 362.0).max(240.0)
+        };
+        ui.container(
+            Style::column()
+                .w_fill()
+                .min_w(0.0)
+                .min_h(body_height)
+                .p(12.0),
+        )
+        .children(|ui| match state.active_tab {
+            DetailTab::Request => {
+                request_tab::view(ui, state, item, ctx, clipboard, outcome);
+            }
+            DetailTab::Response => {
+                response_tab::view(ui, state, item, ctx, clipboard, outcome);
+            }
+            DetailTab::Attempts => {
+                attempts_tab::view(ui, state, item, ctx, clipboard, outcome);
+            }
+        });
     });
 }

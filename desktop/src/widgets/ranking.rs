@@ -45,7 +45,7 @@ pub fn list(ui: &mut Ui<'_>, rows: &[RankingRowData], empty_label: &str) {
                         Style::row()
                             .w_fill()
                             .min_w(0.0)
-                            .min_h(56.0)
+                            .min_h(60.0)
                             .items_center()
                             .gap(12.0)
                             .py(6.0),

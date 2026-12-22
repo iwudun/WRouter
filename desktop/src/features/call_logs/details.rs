@@ -24,6 +24,7 @@ pub fn expanded(
     ui: &mut Ui<'_>,
     ctx: &CallLogsContext,
     width: f32,
+    visible_width: f32,
     item: &CallLogEntry,
     now_ms: i64,
     clipboard: &mut ClipboardFn,
@@ -71,7 +72,7 @@ pub fn expanded(
                         cost_section(ui, ctx, item, outcome);
                     });
                 });
-            attempts_section(ui, ctx, width, item, now_ms, outcome);
+            attempts_section(ui, ctx, width, visible_width, item, now_ms, outcome);
         });
 }
 
@@ -647,6 +648,7 @@ fn attempts_section(
     ui: &mut Ui<'_>,
     ctx: &CallLogsContext,
     width: f32,
+    visible_width: f32,
     item: &CallLogEntry,
     now_ms: i64,
     outcome: &mut CallLogsOutcome,
@@ -673,7 +675,11 @@ fn attempts_section(
     }
     section_title(ui, lang, TextKey::RequestAttempts, "Info");
     let theme = ui.theme();
-    let table_width = (width - 40.0).max(960.0);
+    // 尝试表不超出当前视口（旧版默认 1280 下「查看详情」直接可见）；窄于 960
+    // 时保留最小宽并交给横向滚动。
+    let natural_width = (width - 40.0).max(960.0);
+    let viewport_cap = (visible_width - 40.0).max(960.0);
+    let table_width = natural_width.min(viewport_cap);
     // 列宽：序号 / 类型 / 请求模型 / 结果 / 尝试耗时 / 下次重试等待 / 错误信息（弹性）/ 请求与响应。
     let fixed = [56.0, 88.0, 150.0, 92.0, 92.0, 116.0, 132.0];
     let fixed_sum: f32 = fixed.iter().sum();

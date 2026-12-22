@@ -254,7 +254,9 @@ fn models_grid(
                 .bg(theme.muted.alpha(0.12)),
         )
         .children(|ui| {
-            if ctx.compact || models.len() == 1 {
+            // 旧版用容器查询 @min-[760px]:grid-cols-2：详情区不够宽时单列。
+            let two_columns = !ctx.compact && models.len() > 1 && ui.available_width() >= 760.0;
+            if !two_columns {
                 ui.column().w_fill().min_w(0.0).gap(8.0).children(|ui| {
                     for model in models {
                         model_card(
