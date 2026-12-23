@@ -45,7 +45,7 @@ pub fn view(
                 .aria_label(t(lang, TextKey::SettingsTheme).to_owned())
                 .changed()
             {
-                let mut next = *ctx.prefs;
+                let mut next = ctx.prefs.clone();
                 next.theme = ThemePreference::parse(selected);
                 outcome.actions.push(SettingsAction::UpdatePrefs(next));
             }
@@ -76,7 +76,7 @@ pub fn view(
                 .aria_label(t(lang, TextKey::SettingsLanguage).to_owned())
                 .changed()
             {
-                let mut next = *ctx.prefs;
+                let mut next = ctx.prefs.clone();
                 next.language = LanguagePreference::parse(selected);
                 outcome.actions.push(SettingsAction::UpdatePrefs(next));
             }
@@ -99,7 +99,7 @@ pub fn view(
                 .aria_label(t(lang, TextKey::SettingsNumberUnits).to_owned())
                 .changed()
             {
-                let mut next = *ctx.prefs;
+                let mut next = ctx.prefs.clone();
                 next.number_units = UnitPreference::parse(selected);
                 outcome.actions.push(SettingsAction::UpdatePrefs(next));
             }

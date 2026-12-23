@@ -71,13 +71,16 @@ impl DesktopApp {
 
     /// 应用界面偏好：即时生效并持久化到 `ui-prefs.json`（失败显示原因、不静默）。
     pub(super) fn apply_prefs(&mut self, prefs: UiPrefs) {
+        let lang = prefs.effective_lang(self.state.system_lang);
+        let save_error = self
+            .prefs_dir
+            .as_ref()
+            .and_then(|dir| prefs::save_to_dir(dir, &prefs).err());
         self.state.prefs = prefs;
-        self.state.lang = prefs.effective_lang(self.state.system_lang);
+        self.state.lang = lang;
         self.state.prefs_seed_pending = false;
         self.state.prefs_error = None;
-        if let Some(dir) = &self.prefs_dir
-            && let Err(error) = prefs::save_to_dir(dir, &prefs)
-        {
+        if let Some(error) = save_error {
             log::recoverable(&format!("保存界面偏好失败: {error}"));
             let prefix = t(self.state.lang, TextKey::SavePreferencesFailed);
             self.state.prefs_error = Some(format!("{prefix}: {error}"));
@@ -98,7 +101,7 @@ impl DesktopApp {
         else {
             return;
         };
-        let mut prefs = self.state.prefs;
+        let mut prefs = self.state.prefs.clone();
         prefs.theme = theme;
         self.apply_prefs(prefs);
     }

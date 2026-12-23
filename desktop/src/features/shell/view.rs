@@ -259,7 +259,40 @@ fn route_quickstart(
     running: bool,
     compact: bool,
     lang: Lang,
+    actions: &mut ShellActions,
 ) {
+    let lan_endpoint =
+        gateway::lan::selected_lan_endpoint(network_endpoints, app.prefs.preferred_lan_address());
+    let control = app.runtime_control.data();
+    let (config_host, config_port) = app
+        .config
+        .draft()
+        .map(gateway::config_host_port)
+        .unwrap_or_else(|| ("127.0.0.1".to_owned(), 3460));
+    let gateway_port = u16::try_from(config_port).ok().filter(|port| *port > 0);
+    let lan_enabled = gateway::lan_enabled(
+        control.map(|control| control.gateway_bind_host.as_str()),
+        &config_host,
+    );
+    let applying = control.is_some_and(|control| control.gateway_state == "applying")
+        || app.gateway_control.applying();
+    let env_locked = control.is_some_and(|control| control.gateway_address_source == "env");
+    let paused = control.is_some_and(|control| !control.gateway_enabled);
+    let lan_toggle_disabled =
+        control.is_none() || env_locked || paused || applying || gateway_port.is_none();
+    let lan_toggle_hint = if control.is_none() {
+        Some(TextKey::ServiceControlIsUnavailable)
+    } else if env_locked {
+        Some(TextKey::TheGatewayAddressIsFixedByEnvironmentVariablesChangeTheStartupCo)
+    } else if paused {
+        Some(TextKey::ResumeTheGatewayBeforeChangingItsAddress)
+    } else if applying {
+        Some(TextKey::SwitchingGatewayAddress)
+    } else if gateway_port.is_none() {
+        Some(TextKey::PortMustBeBetween1And65535)
+    } else {
+        None
+    };
     let input = QuickstartInput {
         lang,
         compact,
@@ -267,8 +300,13 @@ fn route_quickstart(
         config: app.config.draft(),
         config_phase: app.config.phase(),
         endpoint,
-        network_endpoints,
+        lan_endpoint,
         running,
+        gateway_port,
+        lan_enabled,
+        lan_toggle_disabled,
+        lan_toggle_hint,
+        lan_error: app.gateway_control.apply_error.as_deref(),
     };
     let outcome = {
         let UiState {
@@ -280,6 +318,11 @@ fn route_quickstart(
             quickstart::view(ui, quickstart, &input, clipboard)
         })
     };
+    if let Some((host, port)) = outcome.apply_gateway_address {
+        actions
+            .settings
+            .push(SettingsAction::ApplyGatewayAddress { host, port });
+    }
     if let Some(next) = outcome.navigate {
         match next {
             Route::Settings(page) => ui_state.open_settings(page),
@@ -542,6 +585,7 @@ fn main_content(
                 running,
                 compact,
                 lang,
+                actions,
             ),
             Route::Settings(page) => {
                 route_settings(ui, app, ui_state, *page, compact, lang, actions);

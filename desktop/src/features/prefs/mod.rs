@@ -128,12 +128,15 @@ impl UnitPreference {
 }
 
 /// 全部界面偏好（`ui-prefs.json` 内容）。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UiPrefs {
     pub theme: ThemePreference,
     pub language: LanguagePreference,
     pub number_units: UnitPreference,
+    /// 快速开始页展示的局域网地址（IP）；`None` 表示自动推荐。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lan_address: Option<String>,
 }
 
 impl UiPrefs {
@@ -143,8 +146,16 @@ impl UiPrefs {
         self
     }
 
-    pub fn effective_lang(self, system_lang: Lang) -> Lang {
+    pub fn effective_lang(&self, system_lang: Lang) -> Lang {
         self.language.resolve(system_lang)
+    }
+
+    /// 非空的已选局域网地址。
+    pub fn preferred_lan_address(&self) -> Option<&str> {
+        self.lan_address
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
     }
 }
 
@@ -242,9 +253,10 @@ mod tests {
             theme: ThemePreference::Dark,
             language: LanguagePreference::Zh,
             number_units: UnitPreference::En,
+            lan_address: Some("192.168.1.4".to_owned()),
         };
         save_to_dir(&dir, &prefs).unwrap();
-        assert_eq!(load_from_dir(&dir), PrefsLoad::Loaded(prefs));
+        assert_eq!(load_from_dir(&dir), PrefsLoad::Loaded(prefs.clone()));
         // 覆盖写：原子替换后读到新值，且不残留临时文件。
         let next = UiPrefs {
             theme: ThemePreference::Light,
@@ -285,6 +297,23 @@ mod tests {
             UiPrefs::default().with_theme_seed("bogus").theme,
             ThemePreference::System
         );
+    }
+
+    #[test]
+    fn core_preferences_apply_immediately_and_persist() {
+        let prefs = UiPrefs {
+            theme: ThemePreference::Dark,
+            language: LanguagePreference::Zh,
+            number_units: UnitPreference::En,
+            lan_address: Some("192.168.1.4".to_owned()),
+        };
+        assert_eq!(prefs.effective_lang(Lang::En), Lang::Zh);
+        assert_eq!(prefs.preferred_lan_address(), Some("192.168.1.4"));
+        let auto = UiPrefs {
+            lan_address: Some("   ".to_owned()),
+            ..UiPrefs::default()
+        };
+        assert_eq!(auto.preferred_lan_address(), None);
     }
 
     #[test]

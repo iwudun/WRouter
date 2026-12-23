@@ -80,6 +80,7 @@ fn interface_preferences_apply_immediately_and_persist() {
             theme: ThemePreference::Dark,
             language: LanguagePreference::Zh,
             number_units: UnitPreference::En,
+            ..UiPrefs::default()
         })
     );
     let raw = std::fs::read_to_string(prefs_path(&dir)).unwrap();

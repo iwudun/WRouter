@@ -5,12 +5,12 @@ use cpui::{Style, Ui, accesskit::Role};
 use wr_viewmodel::api_keys::{
     ApiKeyExpirationStatus, api_key_expiration_status, create_api_key_list,
 };
-use wr_viewmodel::common::normalize_display_endpoint;
 use wr_viewmodel::dto::{AppConfig, GatewayNetworkEndpoint, GatewayProviderConfig};
 use wr_viewmodel::format::NumberUnitLocale;
 
 use crate::features::config::ConfigPhase;
 use crate::features::quickstart::copy::{copy_button, copy_value, is_copied, tick_feedback};
+use crate::features::quickstart::endpoint_panel;
 use crate::features::quickstart::model_card;
 use crate::features::quickstart::state::{QuickstartTab, QuickstartUiState};
 use crate::features::shell::Route;
@@ -27,14 +27,24 @@ pub struct QuickstartInput<'a> {
     pub config: Option<&'a AppConfig>,
     pub config_phase: &'a ConfigPhase,
     pub endpoint: &'a str,
-    pub network_endpoints: &'a [GatewayNetworkEndpoint],
+    pub lan_endpoint: Option<&'a GatewayNetworkEndpoint>,
     pub running: bool,
+    /// 当前网关端口（快捷开关切换监听地址时复用）。
+    pub gateway_port: Option<u16>,
+    /// 局域网网关是否开启（依据已生效绑定主机）。
+    pub lan_enabled: bool,
+    /// 快捷开关不可用原因（环境变量锁定 / 暂停 / 切换中 / 无控制状态）。
+    pub lan_toggle_disabled: bool,
+    pub lan_toggle_hint: Option<TextKey>,
+    pub lan_error: Option<&'a str>,
 }
 
 /// 快速开始页产出的意图。
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct QuickstartOutcome {
     pub navigate: Option<Route>,
+    /// 局域网快捷开关：应用新的网关监听地址（host, port）。
+    pub apply_gateway_address: Option<(String, u16)>,
 }
 
 struct StepDef {
@@ -125,7 +135,9 @@ pub fn view(
         .children(|ui| match input.config {
             None => config_unavailable(ui, input, &mut outcome),
             Some(config) => match state.tab {
-                QuickstartTab::Endpoint => endpoint_panel(ui, state, input, clipboard, config),
+                QuickstartTab::Endpoint => {
+                    endpoint_panel::view(ui, state, input, clipboard, &mut outcome)
+                }
                 QuickstartTab::Keys => {
                     keys_panel(ui, state, input, clipboard, config, &mut outcome)
                 }
@@ -271,174 +283,6 @@ fn config_unavailable(
                 .muted()
                 .text_color(theme.muted_foreground);
         }
-    }
-}
-
-fn panel_label(ui: &mut Ui<'_>, text: impl Into<String>) {
-    let theme = ui.theme();
-    ui.text(text.into())
-        .text_size(11.0)
-        .font_medium()
-        .text_color(theme.muted_foreground);
-}
-
-fn endpoint_panel(
-    ui: &mut Ui<'_>,
-    state: &mut QuickstartUiState,
-    input: &QuickstartInput<'_>,
-    clipboard: &mut ClipboardFn,
-    _config: &AppConfig,
-) {
-    let lang = input.lang;
-    let theme = ui.theme();
-    let muted = theme.muted_foreground;
-    let base_url = normalize_display_endpoint(input.endpoint.trim())
-        .trim_end_matches('/')
-        .to_owned();
-
-    // 网关地址行：状态点 + 标签 + 展示地址（0.0.0.0 / :: 回落 127.0.0.1）+ 复制。
-    surface::inset_row(ui).w_fill().children(|ui| {
-        let dot = if input.running {
-            theme.success
-        } else {
-            muted.alpha(0.45)
-        };
-        ui.container(Style::row().w(8.0).h(8.0).rounded(4.0).bg(dot));
-        ui.text(t(lang, TextKey::GatewayEndpoint))
-            .text_size(12.5)
-            .font_medium();
-        ui.row()
-            .w_fill()
-            .min_w(0.0)
-            .items_center()
-            .gap(4.0)
-            .children(|ui| {
-                let display = if base_url.is_empty() {
-                    t(lang, TextKey::NotConfigured).to_owned()
-                } else {
-                    base_url.clone()
-                };
-                ui.text(display)
-                    .mono()
-                    .text_size(11.0)
-                    .truncate()
-                    .w_fill()
-                    .tooltip(base_url.clone());
-                let copied = is_copied(state, "gateway");
-                if copy_button(
-                    ui,
-                    lang,
-                    copied,
-                    base_url.is_empty(),
-                    t(lang, TextKey::CopyEndpoint),
-                    t(lang, TextKey::CopyEndpoint),
-                ) {
-                    copy_value(ui, state, clipboard, lang, "gateway", &base_url);
-                }
-            });
-    });
-
-    // 局域网地址列表。
-    if !input.network_endpoints.is_empty() {
-        ui.column().w_fill().gap(6.0).children(|ui| {
-            panel_label(ui, t(lang, TextKey::LANAddresses));
-            for item in input.network_endpoints {
-                surface::inset_row(ui).w_fill().children(|ui| {
-                    ui.text(item.endpoint.clone())
-                        .mono()
-                        .text_size(11.0)
-                        .truncate()
-                        .w_fill()
-                        .tooltip(item.endpoint.clone());
-                    if !item.interface_name.is_empty() {
-                        ui.text(item.interface_name.clone())
-                            .text_size(11.0)
-                            .text_color(muted);
-                    }
-                    let key = format!("lan:{}", item.endpoint);
-                    let copied = is_copied(state, &key);
-                    let aria = format!("{} {}", t(lang, TextKey::CopyEndpoint), item.endpoint);
-                    if copy_button(
-                        ui,
-                        lang,
-                        copied,
-                        false,
-                        aria,
-                        t(lang, TextKey::CopyEndpoint),
-                    ) {
-                        copy_value(ui, state, clipboard, lang, &key, &item.endpoint);
-                    }
-                });
-            }
-            ui.text(t(
-                lang,
-                TextKey::OtherComputersUseALANAddressAboveWithARoutingKey,
-            ))
-            .text_size(11.0)
-            .line_height(16.0)
-            .text_color(muted);
-        });
-    }
-
-    // 四种协议端点（复制的是可直接粘贴的完整 URL）。
-    if !base_url.is_empty() {
-        const PROTOCOLS: [(&str, TextKey, &str); 4] = [
-            ("openai", TextKey::OpenAICompatible, "/v1/chat/completions"),
-            ("anthropic", TextKey::AnthropicCompatible, "/v1/messages"),
-            ("responses", TextKey::Responses, "/v1/responses"),
-            (
-                "gemini",
-                TextKey::Gemini,
-                "/v1beta/models/...:generateContent",
-            ),
-        ];
-        ui.column().w_fill().gap(6.0).children(|ui| {
-            for (id, label_key, suffix) in PROTOCOLS {
-                let label = t(lang, label_key);
-                let url = format!("{base_url}{suffix}");
-                let path = format!("POST {url}");
-                ui.container(
-                    Style::row()
-                        .w_fill()
-                        .min_w(0.0)
-                        .items_center()
-                        .gap(8.0)
-                        .px(10.0)
-                        .py(6.0)
-                        .rounded(theme.radius)
-                        .bg(theme.muted.alpha(0.3)),
-                )
-                .children(|ui| {
-                    ui.text(label).text_size(11.0).font_medium();
-                    ui.row()
-                        .w_fill()
-                        .min_w(0.0)
-                        .items_center()
-                        .gap(4.0)
-                        .children(|ui| {
-                            ui.text(path.clone())
-                                .mono()
-                                .text_size(11.0)
-                                .text_color(muted)
-                                .truncate()
-                                .w_fill()
-                                .tooltip(path.clone());
-                            let copied = is_copied(state, id);
-                            let aria = format!("{} {label}", t(lang, TextKey::Copy));
-                            if copy_button(
-                                ui,
-                                lang,
-                                copied,
-                                false,
-                                aria,
-                                t(lang, TextKey::CopyEndpoint),
-                            ) {
-                                copy_value(ui, state, clipboard, lang, id, &url);
-                            }
-                        });
-                });
-            }
-        });
     }
 }
 

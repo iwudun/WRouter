@@ -17,6 +17,7 @@ use support::{
 use wrouter_desktop::app::{AppState, DesktopApp};
 use wrouter_desktop::client::error::ManagementError;
 use wrouter_desktop::client::management::ApiMethod;
+use wrouter_desktop::features::prefs::LanguagePreference;
 use wrouter_desktop::features::shell::SettingsPage;
 use wrouter_desktop::ui::i18n::Lang;
 
@@ -306,7 +307,7 @@ fn lan_enabled_shows_addresses_guide_and_can_turn_off() {
     );
 
     // 复制局域网端点 + 防火墙命令，并出现 1.3s 对勾反馈。
-    h.click(Role::Button, "复制地址");
+    h.click(Role::Button, "复制地址 http://192.168.1.10:3460");
     assert_eq!(
         records
             .lock()
@@ -350,4 +351,154 @@ fn lan_enabled_without_addresses_shows_hint() {
         &h,
         "未检测到可用的局域网地址，请检查主机的网络连接。"
     ));
+}
+
+fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
+    vec![
+        GatewayNetworkEndpoint {
+            address: "192.168.1.4".to_owned(),
+            interface_name: "以太网 2".to_owned(),
+            endpoint: "http://192.168.1.4:3460".to_owned(),
+            recommended: true,
+            virtual_adapter: false,
+            ..Default::default()
+        },
+        GatewayNetworkEndpoint {
+            address: "172.22.64.1".to_owned(),
+            interface_name: "vEthernet (Default Switch)".to_owned(),
+            endpoint: "http://172.22.64.1:3460".to_owned(),
+            recommended: false,
+            virtual_adapter: true,
+            ..Default::default()
+        },
+        GatewayNetworkEndpoint {
+            address: "192.168.150.1".to_owned(),
+            interface_name: "VMware Network Adapter VMnet8".to_owned(),
+            endpoint: "http://192.168.150.1:3460".to_owned(),
+            recommended: false,
+            virtual_adapter: true,
+            ..Default::default()
+        },
+    ]
+}
+
+fn temp_prefs_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "wrouter-lan-selection-{name}-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn lan_selection_lists_auto_and_persists_choice_without_touching_config() {
+    let dir = temp_prefs_dir("selection");
+    let mut state = ready_state(Lang::Zh);
+    // UpdatePrefs 会按 ui-prefs 的 language 重新解析界面语言，夹具需与 state.lang 一致。
+    state.prefs.language = LanguagePreference::Zh;
+    set_runtime_control(&mut state, lan_control(mixed_lan_endpoints()));
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let app =
+        DesktopApp::for_harness_with_client(state, client.clone()).with_prefs_dir(dir.clone());
+    let mut h = harness(app);
+    h.app.ui_state.open_settings(SettingsPage::Gateway);
+    h.frame();
+
+    assert_eq!(
+        h.get(Role::RadioButton, "自动（推荐）").node.toggled(),
+        Some(Toggled::True),
+        "未选择时默认自动推荐"
+    );
+    assert_eq!(
+        h.get(Role::RadioButton, "http://192.168.1.4:3460")
+            .node
+            .toggled(),
+        Some(Toggled::False)
+    );
+    assert!(
+        h.find(Role::RadioButton, "http://172.22.64.1:3460")
+            .is_some(),
+        "所有检测到的地址都应列出供选择"
+    );
+    assert!(has_label(&h, "推荐"));
+    assert!(has_label(&h, "虚拟网卡"));
+    assert!(has_label(
+        &h,
+        "虚拟网卡通常仅本机虚拟机、WSL 或容器可达，其他局域网电脑可能无法访问。"
+    ));
+    assert!(has_label(
+        &h,
+        "选择快速开始页展示的局域网地址；切换仅影响展示，网关仍监听全部网卡（0.0.0.0）。"
+    ));
+    assert!(has_label(&h, "curl http://192.168.1.4:3460/health"));
+
+    h.click(Role::RadioButton, "http://172.22.64.1:3460");
+    h.frame();
+    assert_eq!(
+        h.app.state.prefs.lan_address.as_deref(),
+        Some("172.22.64.1")
+    );
+    assert_eq!(
+        h.get(Role::RadioButton, "http://172.22.64.1:3460")
+            .node
+            .toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        h.get(Role::RadioButton, "自动（推荐）").node.toggled(),
+        Some(Toggled::False)
+    );
+    assert!(has_label(&h, "curl http://172.22.64.1:3460/health"));
+    let raw = std::fs::read_to_string(wrouter_desktop::features::prefs::prefs_path(&dir)).unwrap();
+    assert!(raw.contains("\"lanAddress\": \"172.22.64.1\""), "raw={raw}");
+    assert_eq!(
+        client.count(ApiMethod::SaveConfig),
+        0,
+        "选择展示地址只写 ui-prefs.json，不改后端配置"
+    );
+
+    // 复制按钮不触发整行选择。
+    h.click(Role::Button, "复制地址 http://192.168.1.4:3460");
+    h.frame();
+    assert_eq!(
+        h.app.state.prefs.lan_address.as_deref(),
+        Some("172.22.64.1")
+    );
+
+    // 选回自动（点击整行文字也生效，不只点圆点）：清空偏好并从偏好文件省略该键。
+    h.click(Role::Label, "自动（推荐）");
+    h.frame();
+    assert_eq!(h.app.state.prefs.lan_address, None);
+    let raw = std::fs::read_to_string(wrouter_desktop::features::prefs::prefs_path(&dir)).unwrap();
+    assert!(!raw.contains("lanAddress"), "自动模式不落键，raw={raw}");
+    assert!(has_label(&h, "curl http://192.168.1.4:3460/health"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stale_lan_selection_warns_and_falls_back_to_recommended() {
+    let mut state = ready_state(Lang::Zh);
+    set_runtime_control(&mut state, lan_control(mixed_lan_endpoints()));
+    state.prefs.lan_address = Some("10.0.0.9".to_owned());
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let h = gateway_harness(state, client);
+
+    assert_eq!(
+        h.get(Role::RadioButton, "自动（推荐）").node.toggled(),
+        Some(Toggled::True),
+        "失效选择回退到自动推荐"
+    );
+    assert!(
+        support::labels(&h).iter().any(|label| {
+            label.contains("原选择的局域网地址不可用，已回退到推荐地址")
+                && label.contains("10.0.0.9")
+        }),
+        "设置页应提示失效的原选择，labels={:?}",
+        support::labels(&h)
+    );
+    assert!(has_label(&h, "curl http://192.168.1.4:3460/health"));
 }

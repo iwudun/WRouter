@@ -28,6 +28,12 @@ pub struct GatewayNetworkEndpoint {
     pub interface_name: String,
     #[serde(default)]
     pub endpoint: String,
+    /// 默认推荐地址（默认路由所在物理网卡优先）。
+    #[serde(default)]
+    pub recommended: bool,
+    /// 虚拟网卡（Hyper-V / WSL / VMware / VirtualBox / Docker 等）。
+    #[serde(default)]
+    pub virtual_adapter: bool,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -210,7 +216,9 @@ mod tests {
             "networkEndpoints": [{
                 "address": "192.168.1.5",
                 "interfaceName": "Wi-Fi",
-                "endpoint": "http://192.168.1.5:3460"
+                "endpoint": "http://192.168.1.5:3460",
+                "recommended": true,
+                "virtualAdapter": false
             }],
             "ports": {"gateway": 3460, "web": 3462, "proxy": 3463},
             "dataDir": "/data",
@@ -226,6 +234,8 @@ mod tests {
         assert!(!status.core_managed_externally);
         assert_eq!(status.network_endpoints.len(), 1);
         assert_eq!(status.network_endpoints[0].interface_name, "Wi-Fi");
+        assert!(status.network_endpoints[0].recommended);
+        assert!(!status.network_endpoints[0].virtual_adapter);
         assert_eq!(status.ports.web, 3462);
         assert_eq!(status.data_dir, "/data");
         assert_eq!(serde_json::to_value(&status).unwrap(), sample);

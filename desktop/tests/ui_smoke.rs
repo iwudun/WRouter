@@ -27,8 +27,12 @@ fn shell_shows_sidebar_sections_and_quickstart() {
         assert!(has_link(&h, link), "侧栏应有导航项 {link}");
     }
     assert!(
-        has_label(&h, "Gateway endpoint"),
-        "快速开始应显示网关地址栏"
+        has_label(&h, "Local gateway address"),
+        "快速开始应显示本地网关地址栏"
+    );
+    assert!(
+        has_label(&h, "LAN gateway address"),
+        "快速开始应显示局域网网关地址栏"
     );
     assert!(
         has_label(&h, "http://127.0.0.1:3460"),
@@ -230,7 +234,8 @@ fn chinese_language_uses_generated_text_keys() {
     let h = harness(DesktopApp::for_harness(ready_state(Lang::Zh)));
     assert!(has_link(&h, "快速开始"));
     assert!(has_link(&h, "路由密钥"));
-    assert!(has_label(&h, "网关地址"), "中文界面应走 TextKey 文案");
+    assert!(has_label(&h, "本地网关地址"), "中文界面应走 TextKey 文案");
+    assert!(has_label(&h, "局域网网关地址"));
     assert!(h.find(Role::Button, "管理地址").is_some());
     assert!(h.find(Role::Button, "最大化").is_some(), "窗口控制键随语言");
 }

@@ -379,6 +379,8 @@ impl FakeRpc {
                 } else {
                     json!([])
                 };
+                self.gateway["endpoint"] = json!(format!("http://127.0.0.1:{port}"));
+                self.gateway["networkEndpoints"] = self.control["networkEndpoints"].clone();
                 Ok(json!({
                     "ok": true,
                     "state": "running",

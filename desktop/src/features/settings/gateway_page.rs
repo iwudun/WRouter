@@ -3,7 +3,7 @@
 
 use cpui::{Style, Ui};
 use wr_viewmodel::common::is_loopback_host;
-use wr_viewmodel::dto::RuntimeControl;
+use wr_viewmodel::dto::{GatewayNetworkEndpoint, RuntimeControl};
 
 use crate::features::config::ConfigKernel;
 use crate::features::gateway::{
@@ -591,6 +591,7 @@ fn listen_address_section(
                     ctx,
                     &network_endpoints,
                     &firewall_command,
+                    outcome,
                 );
             }
             listen_address_notices(
@@ -618,16 +619,142 @@ fn listen_address_section(
         });
 }
 
+struct LanOption {
+    key: String,
+    title: String,
+    mono: bool,
+    subtitle: Option<String>,
+    interface_name: String,
+    recommended: bool,
+    virtual_adapter: bool,
+    copy_endpoint: Option<String>,
+    aria_label: String,
+}
+
+fn lan_option_row(
+    ui: &mut Ui<'_>,
+    selected_key: &mut String,
+    copied: &mut Option<feedback::CopiedFeedback>,
+    clipboard: &mut ClipboardFn,
+    lang: Lang,
+    option: LanOption,
+) {
+    let theme = ui.theme();
+    let selected = *selected_key == option.key;
+    let base = Style::row()
+        .w_fill()
+        .min_w(0.0)
+        .items_center()
+        .gap(8.0)
+        .px(10.0)
+        .py(7.0)
+        .rounded(theme.radius)
+        .border(
+            1.0,
+            if selected {
+                theme.accent.alpha(0.55)
+            } else {
+                theme.border
+            },
+        )
+        .bg(if selected {
+            theme.accent.alpha(0.07)
+        } else {
+            theme.surface
+        });
+    let mut container = ui.container(base);
+    if !selected {
+        container = container.hover(|style| style.bg(theme.muted.alpha(0.45)));
+    }
+    let click_key = option.key.clone();
+    let mut copy_clicked = false;
+    let (radio_changed, response) = container.children_with_response(|ui| {
+        let radio_changed = ui
+            .radio(selected_key, option.key.clone(), "")
+            .aria_label(option.aria_label.clone())
+            .changed();
+        ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
+            ui.row()
+                .w_fill()
+                .min_w(0.0)
+                .items_center()
+                .gap(6.0)
+                .children(|ui| {
+                    ui.text(option.title.clone())
+                        .when(option.mono, |text| text.mono())
+                        .text_size(11.5)
+                        .text_color(theme.foreground)
+                        .truncate()
+                        .w_fill();
+                    if option.recommended {
+                        ui.badge(t(lang, TextKey::RecommendedLANAddress)).primary();
+                    }
+                    if option.virtual_adapter {
+                        ui.badge(t(lang, TextKey::VirtualAdapter));
+                    }
+                });
+            if let Some(subtitle) = option.subtitle.clone() {
+                ui.text(subtitle)
+                    .mono()
+                    .text_size(11.0)
+                    .text_color(theme.muted_foreground)
+                    .truncate()
+                    .w_fill();
+            }
+        });
+        if !option.interface_name.is_empty() {
+            ui.text(option.interface_name.clone())
+                .text_size(11.0)
+                .text_color(theme.muted_foreground);
+        }
+        if let Some(endpoint) = option.copy_endpoint.clone() {
+            let key = format!("lan:{endpoint}");
+            let is_copied = feedback::is_copied(copied, &key);
+            let aria = format!("{} {}", t(lang, TextKey::CopyEndpoint), endpoint);
+            if feedback::copy_button(
+                ui,
+                lang,
+                is_copied,
+                false,
+                aria,
+                t(lang, TextKey::CopyEndpoint),
+            ) {
+                copy_clicked = true;
+                feedback::copy_value(ui, copied, clipboard, lang, &key, &endpoint);
+            }
+        }
+        radio_changed
+    });
+    if response.clicked() && !copy_clicked && !radio_changed {
+        *selected_key = click_key;
+    }
+}
+
 fn lan_section(
     ui: &mut Ui<'_>,
     state: &mut SettingsUiState,
     clipboard: &mut ClipboardFn,
     ctx: &SettingsContext<'_>,
-    network_endpoints: &[wr_viewmodel::dto::GatewayNetworkEndpoint],
+    network_endpoints: &[GatewayNetworkEndpoint],
     firewall_command: &str,
+    outcome: &mut SettingsOutcome,
 ) {
     let lang = ctx.lang;
     let theme = ui.theme();
+    let preferred = ctx.prefs.preferred_lan_address();
+    let matched = gateway::lan::preferred_lan_endpoint(network_endpoints, preferred);
+    let recommended = gateway::lan::recommended_lan_endpoint(network_endpoints);
+    let effective = matched.or(recommended);
+    let stale = gateway::lan::missing_lan_preference(network_endpoints, preferred);
+    let initial_key = matched
+        .map(|endpoint| endpoint.address.clone())
+        .unwrap_or_default();
+    state.lan_selection_key = initial_key.clone();
+    let SettingsUiState {
+        copied,
+        lan_selection_key,
+        ..
+    } = state;
     ui.container(
         Style::column()
             .w_fill()
@@ -652,46 +779,89 @@ fn lan_section(
             .line_height(16.0)
             .text_color(theme.muted_foreground);
         } else {
+            ui.text(t(
+                lang,
+                TextKey::ChooseTheLANAddressShownOnQuickstartTheGatewayStillListensOnAllInterfaces,
+            ))
+            .text_size(11.0)
+            .line_height(16.0)
+            .text_color(theme.muted_foreground);
             ui.column().w_fill().gap(6.0).children(|ui| {
+                let auto_subtitle = recommended.map(|endpoint| {
+                    if endpoint.interface_name.is_empty() {
+                        endpoint.endpoint.clone()
+                    } else {
+                        format!("{} · {}", endpoint.endpoint, endpoint.interface_name)
+                    }
+                });
+                lan_option_row(
+                    ui,
+                    &mut *lan_selection_key,
+                    &mut *copied,
+                    clipboard,
+                    lang,
+                    LanOption {
+                        key: String::new(),
+                        title: t(lang, TextKey::AutoRecommendedLANAddress).to_owned(),
+                        mono: false,
+                        subtitle: auto_subtitle,
+                        interface_name: String::new(),
+                        recommended: false,
+                        virtual_adapter: false,
+                        copy_endpoint: None,
+                        aria_label: t(lang, TextKey::AutoRecommendedLANAddress).to_owned(),
+                    },
+                );
                 for endpoint in network_endpoints {
-                    surface::inset_row(ui)
-                        .w_fill()
-                        .bg(theme.surface)
-                        .py(6.0)
-                        .children(|ui| {
-                            ui.text(endpoint.endpoint.clone())
-                                .mono()
-                                .text_size(11.0)
-                                .truncate()
-                                .w_fill()
-                                .tooltip(endpoint.endpoint.clone());
-                            if !endpoint.interface_name.is_empty() {
-                                ui.text(endpoint.interface_name.clone())
-                                    .text_size(11.0)
-                                    .text_color(theme.muted_foreground);
-                            }
-                            let key = format!("lan:{}", endpoint.endpoint);
-                            let copied = feedback::is_copied(&state.copied, &key);
-                            if feedback::copy_button(
-                                ui,
-                                lang,
-                                copied,
-                                false,
-                                t(lang, TextKey::CopyEndpoint),
-                                t(lang, TextKey::CopyEndpoint),
-                            ) {
-                                feedback::copy_value(
-                                    ui,
-                                    &mut state.copied,
-                                    clipboard,
-                                    lang,
-                                    &key,
-                                    &endpoint.endpoint,
-                                );
-                            }
-                        });
+                    lan_option_row(
+                        ui,
+                        &mut *lan_selection_key,
+                        &mut *copied,
+                        clipboard,
+                        lang,
+                        LanOption {
+                            key: endpoint.address.clone(),
+                            title: endpoint.endpoint.clone(),
+                            mono: true,
+                            subtitle: None,
+                            interface_name: endpoint.interface_name.clone(),
+                            recommended: endpoint.recommended,
+                            virtual_adapter: endpoint.virtual_adapter,
+                            copy_endpoint: Some(endpoint.endpoint.clone()),
+                            aria_label: endpoint.endpoint.clone(),
+                        },
+                    );
                 }
             });
+            if let Some(stale) = stale {
+                widgets::warning_box(
+                    ui,
+                    &format!(
+                        "{}{stale}",
+                        t(
+                            lang,
+                            TextKey::PreviouslySelectedLANAddressIsUnavailableUsingRecommendedInstead,
+                        )
+                    ),
+                );
+            }
+            if network_endpoints
+                .iter()
+                .any(|endpoint| endpoint.virtual_adapter)
+            {
+                ui.text(t(
+                    lang,
+                    TextKey::VirtualAdaptersAreUsuallyReachableOnlyFromLocalVMsWSLOrContainers,
+                ))
+                .text_size(11.0)
+                .line_height(16.0)
+                .text_color(theme.muted_foreground);
+            }
+            if *lan_selection_key != initial_key {
+                let mut next = ctx.prefs.clone();
+                next.lan_address = (!lan_selection_key.is_empty()).then(|| lan_selection_key.clone());
+                outcome.actions.push(SettingsAction::UpdatePrefs(next));
+            }
         }
         // 接入引导三步。
         let steps = [
@@ -718,8 +888,7 @@ fn lan_section(
                     .w_fill();
             });
         }
-        let first_endpoint = network_endpoints
-            .first()
+        let first_endpoint = effective
             .map(|endpoint| endpoint.endpoint.as_str())
             .unwrap_or("http://<LAN IP>:<port>");
         let curl_command = format!("curl {first_endpoint}/health");
@@ -760,18 +929,18 @@ fn lan_section(
                         .w_fill()
                         .tooltip(firewall_command.to_owned());
                 });
-                let copied = feedback::is_copied(&state.copied, "firewall");
+                let firewall_copied = feedback::is_copied(copied, "firewall");
                 if feedback::copy_button(
                     ui,
                     lang,
-                    copied,
+                    firewall_copied,
                     false,
                     t(lang, TextKey::CopyFirewallCommand),
                     t(lang, TextKey::CopyFirewallCommand),
                 ) {
                     feedback::copy_value(
                         ui,
-                        &mut state.copied,
+                        copied,
                         clipboard,
                         lang,
                         "firewall",
