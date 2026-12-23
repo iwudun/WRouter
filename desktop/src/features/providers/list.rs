@@ -143,12 +143,13 @@ fn list_content(
 }
 
 /// 供应商行内容（28 图标块 + 名称 + 模型数徽标 + 代理图标 + 启停点）；
-/// 整块作为按钮响应点击，但内容按旧版左对齐。
+/// 整块作为按钮响应点击，但内容按旧版左对齐。浮窗只挂在右侧各图标上。
 struct ProviderRowContent {
     name: String,
     model_count: usize,
     count_tip: String,
     proxy_icon: &'static str,
+    proxy_tip: String,
     enabled: bool,
     selected: bool,
 }
@@ -195,7 +196,8 @@ impl Widget for ProviderRowContent {
                     .w_fill();
                 ui.badge(self.model_count.to_string())
                     .tooltip(self.count_tip);
-                icons::draw(ui, self.proxy_icon, 14.0, muted);
+                let proxy = icons::draw(ui, self.proxy_icon, 14.0, muted);
+                ui.tooltip(&proxy, self.proxy_tip);
                 let dot_color = if self.enabled {
                     theme.success
                 } else {
@@ -259,17 +261,8 @@ fn provider_row(
             t(lang, TextKey::Disabled)
         };
         let aria = format!("{name} · {status}");
-        let base_url = if row.base_url.trim().is_empty() {
-            t(lang, TextKey::NotSet).to_owned()
-        } else {
-            row.base_url.clone()
-        };
-        let title = format!(
-            "{name} · {base_url} · {}: {}",
-            t(lang, TextKey::NetworkProxy),
-            row.proxy_label
-        );
         let count_tip = format!("{} {}", row.model_count, t(lang, TextKey::Models));
+        let proxy_tip = format!("{}: {}", t(lang, TextKey::NetworkProxy), row.proxy_label);
         let proxy_icon = if row.proxy_icon == "direct" {
             "Unplug"
         } else {
@@ -281,12 +274,12 @@ fn provider_row(
                 model_count: row.model_count,
                 count_tip,
                 proxy_icon,
+                proxy_tip,
                 enabled: row.enabled,
                 selected,
             })
             .aria_role(Role::Button)
             .aria_label(aria)
-            .tooltip(title)
             .clicked();
         if clicked {
             state.select(&row.key);

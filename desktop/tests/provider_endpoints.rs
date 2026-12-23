@@ -5,6 +5,7 @@
 mod support;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use cpui::Shortcut;
 use cpui_test::{Element, Harness, Role};
@@ -932,4 +933,21 @@ fn switching_tab_while_detecting_drops_stale_response() {
 
     // descriptor 表仍是唯一元数据源。
     assert!(provider_endpoint_descriptor(Wire::OpenAiChatCompletions).can_be_default);
+}
+
+#[test]
+fn endpoint_address_hover_has_no_tooltip() {
+    let mut h = open(make_provider(json!({})), Lang::En).h;
+    let address = h.get(Role::Button, "Default endpoint address");
+    let description = address.node.description().unwrap_or_default().to_owned();
+    assert!(
+        !description.contains("https://host.test/v1"),
+        "端点地址不应携带地址浮窗：{description:?}"
+    );
+    let before = support::labels(&h);
+    h.hover(Role::Button, "Default endpoint address");
+    h.frame();
+    h.advance(Duration::from_millis(400));
+    let after = support::labels(&h);
+    assert_eq!(before, after, "悬停端点地址不应出现地址信息浮窗：{after:?}");
 }

@@ -41,8 +41,8 @@ impl ProviderDetailState {
     // 模型列表与连通性检测
     // -----------------------------------------------------------------------
 
-    pub fn enter_check_mode(&mut self, provider: &GatewayProviderConfig) {
-        self.check_selection = provider.models_slice().to_vec();
+    pub fn enter_check_mode(&mut self) {
+        self.check_selection.clear();
         self.check_mode = true;
         self.connectivity_dialog = None;
     }

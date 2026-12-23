@@ -150,7 +150,7 @@ fn models_normal_actions(
         .disabled(check_disabled)
         .clicked()
     {
-        detail.enter_check_mode(provider);
+        detail.enter_check_mode();
     }
     let fetch_label = t(lang, TextKey::FetchModels).to_owned();
     if ui

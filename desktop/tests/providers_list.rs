@@ -4,6 +4,7 @@
 mod support;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use cpui::Key;
 use cpui_test::{Harness, Role};
@@ -16,7 +17,7 @@ use wrouter_desktop::app::{AppState, DesktopApp};
 use wrouter_desktop::client::error::ManagementError;
 use wrouter_desktop::client::management::ApiMethod;
 use wrouter_desktop::features::config::ConfigKernel;
-use wrouter_desktop::features::shell::Route;
+use wrouter_desktop::features::shell::{ModelManagementTab, Route};
 use wrouter_desktop::ui::i18n::Lang;
 
 fn make_provider(overrides: Value) -> GatewayProviderConfig {
@@ -538,4 +539,93 @@ fn s5_endpoint_applied_toast_waits_for_save_response() {
     );
     assert!(has_text(&h, "Endpoint applied and saved."));
     assert!(h.find(Role::Dialog, "Detection results").is_none());
+}
+
+// ---------------------------------------------------------------------------
+// 模型管理页标签计数徽章与供应商行右侧图标浮窗
+// ---------------------------------------------------------------------------
+
+#[test]
+fn model_management_tabs_use_count_badges_and_switch() {
+    let state = state_with(
+        vec![
+            make_provider(json!({"id": "p1", "name": "Alpha"})),
+            make_provider(json!({"id": "p2", "name": "Beta"})),
+        ],
+        Lang::En,
+    );
+    let mut h = open(state);
+    assert!(h.find(Role::Tab, "Providers 2").is_some());
+    assert!(h.find(Role::Tab, "Model groups 0").is_some());
+
+    h.click(Role::Tab, "Model groups 0");
+    h.frame();
+    h.frame();
+    assert_eq!(
+        h.app.ui_state.model_management_tab,
+        ModelManagementTab::ModelGroups
+    );
+    assert!(h.find(Role::Tab, "Providers 2").is_some());
+    assert!(h.find(Role::Tab, "Model groups 0").is_some());
+}
+
+#[test]
+fn provider_row_tooltips_show_only_on_right_side_icons() {
+    let state = state_with(
+        vec![make_provider(
+            json!({"id": "p1", "name": "Alpha", "models": ["m1", "m2"]}),
+        )],
+        Lang::En,
+    );
+    let mut h = open(state);
+    let row = h.get(Role::Button, "Alpha · Enabled");
+    let row_rect = row.rect();
+    let row_center_y = row_rect.y + row_rect.h / 2.0;
+    // 行主体不再挂整行摘要（旧版会写入按钮 tooltip/description）。
+    let description = row.node.description().unwrap_or_default().to_owned();
+    assert!(
+        !description.contains("https://host.test/v1") && !description.contains("Network proxy"),
+        "行主体不应携带整行摘要：{description:?}"
+    );
+
+    // 悬停行主体并等过渡稳定，作为右侧图标浮窗的对照基线。
+    h.move_to((row_rect.x + 72.0, row_center_y));
+    h.frame();
+    h.advance(Duration::from_millis(400));
+    let baseline = h.snapshot().pixels.clone();
+
+    // 右侧模型数徽章：应出现对应浮窗（装饰节点浮窗不进入无障碍树，用像素变化判定）。
+    let badge_x = row_rect.x + row_rect.w - 63.0;
+    h.move_to((badge_x, row_center_y));
+    h.frame();
+    h.advance(Duration::from_millis(400));
+    let badge_changed = changed_pixels(&baseline, &h.snapshot().pixels);
+    assert!(
+        badge_changed > 100,
+        "悬停模型数徽章应显示浮窗，变化像素={badge_changed}"
+    );
+
+    // 回到行主体待浮窗消失，再验证右侧代理图标。
+    h.move_to((row_rect.x + 72.0, row_center_y));
+    h.frame();
+    h.advance(Duration::from_millis(800));
+    let baseline = h.snapshot().pixels.clone();
+    let proxy_x = row_rect.x + row_rect.w - 37.0;
+    h.move_to((proxy_x, row_center_y));
+    h.frame();
+    h.advance(Duration::from_millis(400));
+    let proxy_changed = changed_pixels(&baseline, &h.snapshot().pixels);
+    assert!(
+        proxy_changed > 100,
+        "悬停代理图标应显示对应浮窗，变化像素={proxy_changed}"
+    );
+}
+
+fn changed_pixels(before: &[u32], after: &[u32]) -> usize {
+    assert_eq!(before.len(), after.len());
+    before
+        .iter()
+        .zip(after.iter())
+        .filter(|(left, right)| left != right)
+        .count()
 }

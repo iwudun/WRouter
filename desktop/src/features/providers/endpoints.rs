@@ -226,12 +226,11 @@ fn legacy_row(ui: &mut Ui<'_>, provider: &GatewayProviderConfig, editable: bool,
                 } else {
                     base_url.clone()
                 };
-                ui.button(display.clone())
+                ui.button(display)
                     .ghost()
                     .small()
                     .w_fill()
                     .disabled(true)
-                    .tooltip(display.clone())
                     .aria_label(t(lang, TextKey::DefaultEndpointAddress).to_owned())
                     .clicked();
             });
@@ -718,11 +717,6 @@ fn endpoint_address(
     } else {
         value.to_owned()
     };
-    let tooltip = if value.is_empty() {
-        display.clone()
-    } else {
-        value.to_owned()
-    };
     let clicked = ui
         .add(EndpointAddressDisplay {
             display,
@@ -731,7 +725,6 @@ fn endpoint_address(
         .disabled(read_only)
         .aria_role(Role::Button)
         .aria_label(aria_label.to_owned())
-        .tooltip(tooltip)
         .clicked();
     if clicked {
         state.start_endpoint_edit(provider_id, target, value.to_owned());

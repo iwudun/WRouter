@@ -1,7 +1,7 @@
 //! 模型管理页框架（P6 接管）：顶部标签页（供应商 / 模型分组）与卡片容器；
 //! 内容分发到 `features::providers` 与 `features::model_groups`（域间不互相依赖）。
 
-use cpui::{Ui, accesskit::Role};
+use cpui::{Response, Style, Ui, Widget, accesskit::Role};
 
 use crate::features::config::ConfigKernel;
 use crate::features::model_groups::{self, ModelGroupsContext, ModelGroupsUiState};
@@ -103,22 +103,66 @@ fn tab_bar(
         .children(|ui| {
             for (value, label, count) in tabs {
                 let active = *tab == value;
-                let title = format!("{} {}", t(lang, label), count);
-                let mut button = ui
-                    .button(title)
-                    .small()
+                let label_text = t(lang, label).to_owned();
+                let clicked = ui
+                    .add(ManagementTabButton {
+                        label: label_text.clone(),
+                        count,
+                        active,
+                    })
                     .aria_role(Role::Tab)
-                    .aria_label(format!("{} {count}", t(lang, label)));
-                button = if active {
-                    button.outline()
-                } else {
-                    button.ghost()
-                };
-                if button.clicked() && !active {
+                    .aria_label(format!("{label_text} {count}"))
+                    .clicked();
+                if clicked && !active {
                     *tab = value;
                     providers_state.query.clear();
                     model_groups_state.query.clear();
                 }
             }
         });
+}
+
+/// 模型管理页顶部标签：文字 + 数量徽章（对齐旧版 Tab 计数胶囊）。
+struct ManagementTabButton {
+    label: String,
+    count: usize,
+    active: bool,
+}
+
+impl Widget for ManagementTabButton {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let theme = ui.theme();
+        let mut style = Style::row()
+            .h(theme.control_height_sm)
+            .px(10.0)
+            .gap(6.0)
+            .items_center()
+            .rounded(theme.radius)
+            .bg(if self.active {
+                theme.surface
+            } else {
+                theme.muted.alpha(0.0)
+            });
+        if self.active {
+            style = style.border(1.0, theme.border_strong);
+        }
+        let ((), response) = ui
+            .container(style)
+            .hover(move |style| style.bg(theme.muted))
+            .children_with_response(|ui| {
+                ui.text(self.label)
+                    .text_size(theme.font_size_sm)
+                    .text_color(theme.foreground);
+                if self.active {
+                    ui.badge(self.count).primary();
+                } else {
+                    let mut badge_theme = theme;
+                    badge_theme.foreground = theme.muted_foreground;
+                    ui.with_theme(badge_theme, |ui| {
+                        ui.badge(self.count);
+                    });
+                }
+            });
+        response
+    }
 }

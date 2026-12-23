@@ -1,7 +1,7 @@
 //! 聚合模型标签页内容（方案 §9）：分组列表与编辑面板；外层卡片与模型管理
 //! 页标签页由 `features::shell::model_management` 提供（P6 起）。
 
-use cpui::{Style, Ui};
+use cpui::{Response, Style, Ui, Widget, accesskit::Role};
 use wr_viewmodel::dto::config::{AppConfig, ModelGroupConfig};
 
 use crate::features::config::ConfigKernel;
@@ -279,6 +279,98 @@ fn list_body(
         });
 }
 
+/// 聚合模型行主区：与供应商行同一套图标块、字号、内边距与选中文字色。
+struct ModelGroupRowContent {
+    callable: String,
+    selected: bool,
+}
+
+impl Widget for ModelGroupRowContent {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let theme = ui.theme();
+        let name_color = if self.selected {
+            theme.accent
+        } else {
+            theme.foreground
+        };
+        let ((), response) = ui
+            .container(
+                Style::row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(8.0)
+                    .px(8.0)
+                    .py(8.0)
+                    .rounded(theme.radius),
+            )
+            .children_with_response(|ui| {
+                ui.container(
+                    Style::row()
+                        .w(28.0)
+                        .h(28.0)
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme.radius_sm)
+                        .bg(theme.accent.alpha(0.12)),
+                )
+                .children(|ui| {
+                    icons::draw(ui, "Blend", 16.0, theme.accent);
+                });
+                ui.text(self.callable)
+                    .text_size(12.5)
+                    .font_medium()
+                    .text_color(name_color)
+                    .truncate()
+                    .w_fill();
+            });
+        response
+    }
+}
+
+/// 聚合模型行启停点：视觉对齐供应商行的状态点，整块可点。
+struct ModelGroupEnabledDot {
+    enabled: bool,
+    disabled: bool,
+}
+
+impl Widget for ModelGroupEnabledDot {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let theme = ui.theme();
+        let dot_color = if self.enabled {
+            theme.success
+        } else {
+            theme.muted_foreground.alpha(0.45)
+        };
+        let ((), response) = ui
+            .container(
+                Style::row()
+                    .w(24.0)
+                    .h(24.0)
+                    .mr(3.0)
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme.radius_sm)
+                    .dimmed(&theme, self.disabled),
+            )
+            .children_with_response(|ui| {
+                let mut ring = Style::row()
+                    .w(14.0)
+                    .h(14.0)
+                    .items_center()
+                    .justify_center()
+                    .rounded(7.0);
+                if self.enabled {
+                    ring = ring.bg(theme.success.alpha(0.16));
+                }
+                ui.container(ring).children(|ui| {
+                    ui.container(Style::row().w(8.0).h(8.0).rounded(4.0).bg(dot_color));
+                });
+            });
+        response
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn model_group_row(
     ui: &mut Ui<'_>,
@@ -300,9 +392,7 @@ fn model_group_row(
             .min_w(0.0)
             .items_center()
             .gap(2.0)
-            .rounded(theme.radius)
-            .px(4.0)
-            .py(2.0),
+            .rounded(theme.radius),
     );
     if selected {
         row = row.bg(crate::ui::theme::accent_soft(&theme).alpha(0.6));
@@ -322,19 +412,15 @@ fn model_group_row(
             t(lang, TextKey::Disabled)
         };
         let aria = format!("{callable} · {state_label}");
-        let mut button_theme = theme;
-        if selected {
-            button_theme.foreground = theme.accent;
-        }
-        let clicked = ui.with_theme(button_theme, |ui| {
-            ui.button(callable.clone())
-                .icon(icons::icon_source("Blend", theme.accent))
-                .ghost()
-                .small()
-                .aria_label(aria)
-                .tooltip(callable.clone())
-                .clicked()
-        });
+        let clicked = ui
+            .add(ModelGroupRowContent {
+                callable: callable.clone(),
+                selected,
+            })
+            .aria_role(Role::Button)
+            .aria_label(aria)
+            .tooltip(callable.clone())
+            .clicked();
         if clicked && !disabled {
             state.open_group(kernel, &group.id);
         }
@@ -355,20 +441,12 @@ fn model_group_row(
         } else {
             t(lang, TextKey::Enable).to_owned()
         };
-        let dot_color = if enabled {
-            theme.success
-        } else {
-            theme.muted_foreground.alpha(0.45)
-        };
         if ui
-            .button("")
-            .icon(icons::icon_source("Power", dot_color))
-            .icon_only()
-            .ghost()
-            .small()
+            .add(ModelGroupEnabledDot { enabled, disabled })
+            .aria_role(Role::Button)
+            .aria_label(toggle_aria.clone())
+            .tooltip(toggle_aria)
             .disabled(disabled)
-            .tooltip(toggle_aria.clone())
-            .aria_label(toggle_aria)
             .clicked()
             && !disabled
         {

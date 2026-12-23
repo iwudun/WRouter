@@ -230,6 +230,10 @@ fn connectivity_results_dialog_groups_models_and_shows_warning() {
     assert!(h.find(Role::Button, "Clear all").is_some());
     assert!(h.find(Role::Button, "Start check").is_some());
     assert!(h.find(Role::Button, "Cancel").is_some());
+    // 默认全不选：先全选再开始检测。
+    assert!(h.get(Role::Button, "Start check").node.is_disabled());
+    click_named(&mut h, Role::Button, "Select all");
+    h.frame();
     click_named(&mut h, Role::Button, "Start check");
     h.frame();
     h.frame();
@@ -305,6 +309,8 @@ fn connectivity_error_dialog_does_not_report_zero_available() {
     let mut h = open_with_client(state, client);
     click_named(&mut h, Role::Button, "Check Availability");
     h.frame();
+    click_named(&mut h, Role::Button, "Select all");
+    h.frame();
     click_named(&mut h, Role::Button, "Start check");
     h.frame();
     h.frame();
@@ -320,13 +326,16 @@ fn check_mode_toolbar_select_clear_and_cancel() {
     let mut h = open(make_provider(json!({"models": ["m1", "m2"]})), Lang::En);
     click_named(&mut h, Role::Button, "Check Availability");
     h.frame();
-    // 进入检测态默认全选。
-    click_named(&mut h, Role::Button, "Clear all");
-    h.frame();
+    // 进入检测态默认全不选：Start check 与 Clear all 均禁用。
     assert!(h.get(Role::Button, "Start check").node.is_disabled());
+    assert!(h.get(Role::Button, "Clear all").node.is_disabled());
     click_named(&mut h, Role::Button, "Select all");
     h.frame();
     assert!(!h.get(Role::Button, "Start check").node.is_disabled());
+    assert!(!h.get(Role::Button, "Clear all").node.is_disabled());
+    click_named(&mut h, Role::Button, "Clear all");
+    h.frame();
+    assert!(h.get(Role::Button, "Start check").node.is_disabled());
     // 取消回到普通工具栏。
     click_named(&mut h, Role::Button, "Cancel");
     h.frame();
@@ -506,13 +515,19 @@ fn check_mode_whole_card_click_toggles_model_selection() {
     click_named(&mut h, Role::Button, "Check Availability");
     h.frame();
     assert!(
+        !h.app.ui_state.providers.detail.is_check_selected("m1"),
+        "进入检测态默认全不选"
+    );
+    click_named(&mut h, Role::Label, "Alpha/m1");
+    h.frame();
+    assert!(
         h.app.ui_state.providers.detail.is_check_selected("m1"),
-        "进入检测态默认全选"
+        "点击模型卡片整行即可勾选"
     );
     click_named(&mut h, Role::Label, "Alpha/m1");
     h.frame();
     assert!(
         !h.app.ui_state.providers.detail.is_check_selected("m1"),
-        "点击模型卡片整行即可取消勾选"
+        "再次点击模型卡片整行即可取消勾选"
     );
 }

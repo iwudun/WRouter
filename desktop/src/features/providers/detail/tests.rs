@@ -302,9 +302,10 @@ fn connectivity_check_state_machine_and_error_dialog() {
     let kernel = make_kernel(json!([chat_provider("p1")]));
     let provider = provider_of(&kernel, "p1");
     let mut detail = ProviderDetailState::new();
-    detail.enter_check_mode(&provider);
+    detail.enter_check_mode();
     assert!(detail.check_mode);
-    assert_eq!(detail.check_selection, vec!["m1".to_owned()]);
+    assert!(detail.check_selection.is_empty(), "进入检测态默认全不选");
+    detail.toggle_check_model("m1");
     detail.toggle_check_model("m2");
     assert!(detail.is_check_selected("m2"));
     let action = detail
@@ -365,7 +366,8 @@ fn connectivity_check_state_machine_and_error_dialog() {
     assert!(detail.connectivity_dialog.is_none());
 
     // S6：RPC 异常呈现为错误弹窗，不写检测记录、不显示「0 可用」。
-    detail.enter_check_mode(&provider);
+    detail.enter_check_mode();
+    detail.toggle_check_model("m1");
     let action = detail.start_check("p1", &provider).unwrap().unwrap();
     let seq = match action {
         ProvidersAction::CheckConnectivity { seq, .. } => seq,

@@ -556,3 +556,52 @@ fn drag_reorder_target_rows_commits_new_order() {
         );
     }
 }
+
+#[test]
+fn group_list_row_matches_provider_row_style_and_right_actions_toggle() {
+    let state = model_state(default_providers(), vec![default_group()], Lang::En);
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let mut h = harness(DesktopApp::for_harness_with_client(state, client));
+    h.app.ui_state.navigate(Route::Providers);
+    h.app.ui_state.model_management_tab = ModelManagementTab::ModelGroups;
+    h.frame();
+    h.frame();
+
+    let row = h.get(Role::Button, "WRouter/smart-router · Enabled");
+    let copy = h.get(Role::Button, "Copy");
+    let toggle = h.get(Role::Button, "Disable");
+    let rect = row.rect();
+    assert!(
+        (rect.h - 44.0).abs() <= 1.0,
+        "聚合模型行高度应与供应商行一致（44）：{rect:?}"
+    );
+    let copy_center = copy.center();
+    let toggle_center = toggle.center();
+    assert!(
+        copy_center.0 > rect.x + rect.w,
+        "复制按钮应位于主内容右侧：copy={copy_center:?} row={rect:?}"
+    );
+    assert!(
+        toggle_center.0 > copy_center.0,
+        "启停点应位于复制按钮右侧：copy={copy_center:?} toggle={toggle_center:?}"
+    );
+    assert!(
+        (toggle_center.1 - (rect.y + rect.h / 2.0)).abs() <= 1.0,
+        "启停点应与行垂直居中：toggle={toggle_center:?} row={rect:?}"
+    );
+
+    // 自定义启停点保持点击可用并即时落库。
+    h.click_at(toggle_center);
+    h.frame();
+    h.frame();
+    assert_eq!(
+        h.app.state.config.saved().unwrap().model_groups[0].enabled,
+        Some(false)
+    );
+    assert!(
+        h.find(Role::Button, "WRouter/smart-router · Disabled")
+            .is_some()
+    );
+    assert!(h.find(Role::Button, "Enable").is_some());
+}

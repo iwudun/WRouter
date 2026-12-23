@@ -200,6 +200,8 @@ fn connectivity_dialog_snapshot() {
     });
     click_named(&mut h, cpui_test::Role::Button, "检测可用性");
     h.frame();
+    click_named(&mut h, cpui_test::Role::Button, "全选");
+    h.frame();
     click_named(&mut h, cpui_test::Role::Button, "开始检测");
     h.frame();
     h.frame();
