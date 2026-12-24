@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=WRouter
+Name[zh_CN]=WRouter
+Comment=WRouter local AI gateway manager
+Comment[zh_CN]=WRouter 本地 AI 网关管理工具
+Exec=wrouter-desktop
+Icon=wrouter
+Terminal=false
+Categories=Network;Utility;
+StartupNotify=true
+StartupWMClass=com.wrouter.desktop

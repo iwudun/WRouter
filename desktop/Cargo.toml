@@ -71,7 +71,12 @@ windows = { version = "0.62", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[build-dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux X11(XWayland) 剪贴板所有权与回读校验；版本与 CPUI 依赖树一致。
+x11rb = { version = "0.13", default-features = false }
+
+[target.'cfg(windows)'.build-dependencies]
+# Windows exe 图标与 VERSIONINFO 资源编译（Linux build.rs 不调用）。
 embed-resource = "3"
 
 [dev-dependencies]

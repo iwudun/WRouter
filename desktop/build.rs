@@ -13,6 +13,7 @@ fn main() {
 }
 
 /// 把 `0.2.6` / `0.3.0-rc.1` 解析成 `FILEVERSION` 需要的四段数字。
+#[cfg(windows)]
 fn version_quad(version: &str) -> [u16; 4] {
     let mut parts = [0u16; 4];
     let core = version.split(['-', '+']).next().unwrap_or(version);

@@ -11,7 +11,7 @@
 | [03-网关协议与路由.md](./03-网关协议与路由.md) | 网关端点、协议转换、路由决策链、重试/回退/熔断 |
 | [04-功能与兼容性.md](./04-功能与兼容性.md) | 功能矩阵、与 CCR 的关系、密钥语义、日志数据策略、上游代理 |
 | [05-开发指南.md](./05-开发指南.md) | 环境搭建、日常命令、质量门、测试布局、调试手段、常见陷阱 |
-| [06-构建与发布.md](./06-构建与发布.md) | 双平台安装包构建(Windows NSIS + Linux RPM)、工具链、冒烟测试、故障排查、0.3.0 发布说明要点 |
+| [06-构建与发布.md](./06-构建与发布.md) | 双平台安装包构建(Windows NSIS + Linux 桌面 RPM/tar.gz + 无界面 RPM)、工具链、冒烟测试、故障排查 |
 | [07-FAQ与已知限制.md](./07-FAQ与已知限制.md) | 排障速查、已接受限制与技术债登记 |
 | [08-无界面管理.md](./08-无界面管理.md) | Linux/Docker/无界面环境的 HTTP API 管理方式:鉴权、25 个 RPC 参数形状、错误信封、curl 示例、SSE |
 
@@ -28,15 +28,15 @@
 
 ## 发布状态摘要
 
-当前源码版本 **v0.3.0**(`package.json`),P10 收口完成(清理、契约收敛与文档回写已落盘,待用户决定合并 master 并打 tag 发布)。Windows 侧为 CPUI 原生桌面壳(无 WebView2、无 Web 控制台);Linux 侧为纯后端(单 musl 静态二进制 + systemd 用户单元,只提供 HTTP API);Docker 运行时镜像同。
+当前源码版本 **v0.3.1**(`package.json`)。Windows 与 Linux 桌面端共用 CPUI 原生桌面壳(无 WebView2、无 Web 控制台);Linux 另保留无界面形态(单 musl 静态二进制 + systemd 用户单元,只提供 HTTP API),Docker 仍为无界面镜像。
 
 | 平台 | 状态 | 备注 |
 |---|---|---|
 | Windows .exe (NSIS) | **构建链与安装脚本就绪** | CPUI 0.4.1 原生壳 `wrouter-desktop.exe` + NSIS 安装包;自 0.2.6 可原地升级(清理旧前端/VC 运行库/WebView2 残留);未签名 |
-| Linux .rpm | **构建链与冒烟脚本就绪** | 纯后端:单 musl 静态二进制 + systemd 用户单元 + 能力契约;无前端 SPA;管理走 HTTP API(见 08) |
+| Linux 桌面 `.rpm` / `.tar.gz` | **0.3.1 新增** | 复用同一 CPUI 桌面壳，glibc 2.28 基线；RPM 含 `.desktop` + 图标 + 契约；后端同进程，数据 `~/.wrouter` |
+| Linux 无界面 `.rpm` | **构建链与冒烟脚本就绪** | 纯后端:单 musl 静态二进制 + systemd 用户单元 + 能力契约;无前端 SPA;管理走 HTTP API(见 08) |
 | Docker 镜像 | **已补齐 `WROUTER_WEB_HOST`** | 无界面,HTTP API 对宿主机可达 |
-| Linux .AppImage | 已下线 | 纯后端无对应形态 |
-| macOS .dmg | 无构建轨 | 见 07 技术债 |
+| macOS | 无构建轨 | 见 07 技术债 |
 
 ## 维护规则
 

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#system-requirements)
-[![Version](https://img.shields.io/badge/version-0.3.0-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.1-blue)](https://github.com/iwudun/WRouter/releases)
 
 **English** | [简体中文](README_ZH.md)
 
@@ -23,7 +23,7 @@ WRouter sits between the client and the upstream: a single local endpoint that s
 - **Provider management** — add, probe and switch providers from the desktop app (or the management HTTP API); API keys live in SQLite and are only ever returned masked.
 - **Usage that adds up** — token totals, decode/output throughput, health per model, cost savings against your baseline.
 - **Local-first** — no account, no telemetry, no cloud. The gateway listens on loopback by default (an explicit LAN toggle can opt in to all interfaces; the management API has its own binding and token).
-- **Two shapes** — a native Windows desktop app (CPUI, no WebView2) or a headless Linux backend (static musl binary + systemd user unit, managed over HTTP API).
+- **Two shapes** — a native desktop app (CPUI, no WebView2) for Windows and Linux desktop, or a headless Linux backend (static musl binary + systemd user unit, managed over HTTP API).
 
 ## SCREENSHOTS
 
@@ -38,8 +38,9 @@ WRouter sits between the client and the upstream: a single local endpoint that s
 | Platform | Form | Notes |
 | --- | --- | --- |
 | Windows 10+ | Native desktop app (CPUI) | NSIS installer, no WebView2 / no runtime DLLs |
+| Linux x86_64 | Native desktop app (CPUI) | RPM or `.tar.gz` package, glibc 2.28+ baseline, X11 or Wayland (XWayland for clipboard); same UI as Windows |
 | Linux x86_64 | Headless backend | RPM, glibc 2.28+ baseline, systemd user unit, no GUI dependencies; management over HTTP API |
-| macOS | **Not supported** | Desktop shell targets Windows only; no build is produced or tested |
+| macOS | **Not supported** | No build is produced or tested |
 
 ### WINDOWS
 
@@ -49,16 +50,31 @@ Data lives in `%APPDATA%\WRouter\data` and survives uninstall.
 
 ### LINUX
 
+Desktop app (same CPUI UI as Windows):
+
+```bash
+sudo rpm -i wrouter-desktop-<version>-1.el8.x86_64.rpm
+# or extract wrouter-desktop-<version>-linux-x86_64.tar.gz and run ./wrouter-desktop
+```
+
+The desktop shell embeds its own backend and listens on `127.0.0.1:3460` / `3462`. If you also installed the headless RPM, disable its systemd user service first to avoid port conflicts:
+
+```bash
+systemctl --user disable --now wrouter.service
+```
+
+Headless backend (servers / Docker / HTTP API only):
+
 ```bash
 sudo rpm -i wrouter-<version>-1.el8.x86_64.rpm
 systemctl --user enable --now wrouter
 ```
 
-This release ships **no web console** on Linux (or Docker). Manage it through the HTTP API on `http://127.0.0.1:3462` with the token in `~/.wrouter/auth_token` — see [08 无界面管理](docs/reference/08-无界面管理.md) for endpoints, 25 RPC method shapes and curl examples. Data lives in `~/.wrouter/`.
+There is no web console on Linux or Docker. For the headless backend, manage it through the HTTP API on `http://127.0.0.1:3462` with the token in `~/.wrouter/auth_token` — see [08 无界面管理](docs/reference/08-无界面管理.md) for endpoints, 25 RPC method shapes and curl examples. Data lives in `~/.wrouter/` (shared by both forms).
 
 ## QUICK START
 
-1. **Open the app (Windows)** — launch the desktop app; the management API listens on `http://127.0.0.1:3462` (Linux: use the HTTP API, see above).
+1. **Open the app (Windows / Linux desktop)** — launch the desktop app; the management API listens on `http://127.0.0.1:3462` (headless Linux: use the HTTP API, see above).
 2. **Add a provider** — Providers → New: base URL, API key, model list. Use *Probe* to check reachability before saving.
 3. **Point your client at the gateway.**
 
@@ -103,11 +119,14 @@ Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` /
 Requires Node.js ≥ 20 (22 recommended) and Rust 1.98 (pinned in `backend/rust-toolchain.toml`). Windows additionally needs VS Build Tools 2022 + `x86_64-pc-windows-msvc`, NSIS 3.x for the installer, and WinLibs MinGW for the GNU-host backend workspace; Docker is only needed for Linux packaging.
 
 ```bash
-npm run setup       # install deps and build the backend binary (idempotent)
-npm run dev         # CPUI native desktop shell (cargo run -p wrouter-desktop)
-npm run build:win   # Windows installer (cargo + makensis)
-npm run build:rpm   # Linux RPM, built inside Docker
+npm run setup              # install deps and build the backend binary (idempotent)
+npm run dev                # CPUI native desktop shell (cargo run -p wrouter-desktop)
+npm run build:win          # Windows installer (cargo + makensis)
+npm run build:linux-desktop # Linux desktop tarball (cargo zigbuild, glibc 2.28 baseline)
+npm run build:rpm          # Linux headless RPM, built inside Docker
 ```
+
+On Linux, install `libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libx11-dev libxcb1-dev`, plus `cargo-zigbuild` and `zig` for the glibc 2.28 desktop build; use `CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu` when invoking raw `cargo` commands in `desktop/` (the repo config defaults to Windows MSVC).
 
 Gates:
 

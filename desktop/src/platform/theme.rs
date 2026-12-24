@@ -3,6 +3,10 @@
 //! CPUI 的主题解析不对外暴露系统外观本身，这里按 Windows 同口径读取
 //! `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
 //! 的 `AppsUseLightTheme`；缺失或读取失败按浅色处理。
+//!
+//! Linux 的系统外观由 CPUI 通过 XDG Portal 解析，`shell/view.rs` 的
+//! `apply_runtime_prefs` 每帧在「跟随系统」偏好下用 `ui.theme()` 回填
+//! `system_theme_dark`；这里仅作为首帧前的浅色默认值。
 
 /// 当前系统外观是否为暗色。
 #[cfg(windows)]

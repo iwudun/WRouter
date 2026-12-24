@@ -3,8 +3,8 @@
 //! 单实例检测必须是 `main` 的第一步（D9）：首个进程持有实例，二次启动把参数
 //! 交给首进程后立即退出（首进程只聚焦已有窗口，不使用转发的参数）。
 
-// release 构建不弹控制台窗口；debug 保留控制台便于开发查看输出。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// release 构建不弹控制台窗口（仅 Windows）；debug 保留控制台便于开发查看输出。
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 fn main() {
     let instance = match wrouter_desktop::platform::single_instance::acquire() {

@@ -4439,6 +4439,7 @@ dependencies = [
  "windows",
  "wr-server",
  "wr-viewmodel",
+ "x11rb",
 ]
 
 [[package]]

@@ -30,7 +30,28 @@ pub fn system_error_box(title: &str, message: &str) {
             );
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Command;
+
+        // 图形会话下优先用 zenity / kdialog；都不可用时回落 stderr（日志已落盘）。
+        for (program, args) in [
+            (
+                "zenity",
+                vec!["--error", "--title", title, "--text", message],
+            ),
+            ("kdialog", vec!["--title", title, "--error", message]),
+        ] {
+            match Command::new(program).args(&args).status() {
+                Ok(status) if status.success() => return,
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => break,
+            }
+        }
+        eprintln!("{title}: {message}");
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         eprintln!("{title}: {message}");
     }

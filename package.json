@@ -1,6 +1,6 @@
 {
   "name": "wrouter-desktop",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "WRouter 多模型统一网关与桌面管理工具",
   "author": "WRouter",
@@ -16,6 +16,7 @@
     "version:check": "node scripts/sync-version.mjs --check",
     "build:win": "node scripts/build.mjs --win",
     "build:win:sign": "node scripts/build.mjs --win --sign",
+    "build:linux-desktop": "node scripts/build-linux-desktop.mjs",
     "build:rpm": "node scripts/build.mjs --rpm",
     "build:linux": "node scripts/build.mjs --linux",
     "build:all": "node scripts/build.mjs --win --linux"

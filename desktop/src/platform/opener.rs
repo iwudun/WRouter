@@ -1,6 +1,7 @@
 //! 外链白名单与系统浏览器打开（移植自旧壳 `bridge_core::normalize_external_http_url`）。
 //!
-//! 只允许 http / https 且 host 非空；CPUI 没有内置 opener，Windows 用 `ShellExecuteW`。
+//! 只允许 http / https 且 host 非空；CPUI 没有内置 opener，Windows 用 `ShellExecuteW`，
+//! Linux 用 `xdg-open`（缺失时回落 `gio open`）。
 
 /// 校验并归一外部链接：只允许 http / https，且必须有非空 host。
 pub fn normalize_external_http_url(raw: &str) -> Result<String, String> {
@@ -53,7 +54,30 @@ fn open_normalized(url: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn open_normalized(url: &str) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+
+    let spawn = |program: &str, args: &[&str]| {
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    };
+    match spawn("xdg-open", &[url]) {
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("打开外部链接失败（xdg-open: {error}）")),
+    }
+    match spawn("gio", &["open", url]) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(format!("打开外部链接失败（gio open: {error}）")),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_normalized(url: &str) -> Result<(), String> {
     Err(format!("当前平台不支持直接打开外部链接: {url}"))
 }

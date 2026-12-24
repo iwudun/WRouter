@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#系统要求)
-[![Version](https://img.shields.io/badge/version-0.3.0-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.1-blue)](https://github.com/iwudun/WRouter/releases)
 
 [English](README.md) | **简体中文**
 
@@ -23,7 +23,7 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 - **供应商管理** —— 在桌面端（或管理 HTTP API）里增删、探测、切换；API Key 存在 SQLite，接口只返回脱敏值。
 - **算得清的用量** —— Token 总量、解码/输出速度、逐模型健康度、相对基线的成本节省。
 - **本地优先** —— 无账号、无遥测、无云端；网关默认只监听回环（可在设置里显式开启局域网访问；管理面绑定独立且有 token 鉴权）。
-- **两种形态** —— Windows 原生桌面应用（CPUI，无 WebView2），或 Linux 纯后端（musl 静态二进制 + systemd 用户单元，经 HTTP API 管理）。
+- **两种形态** —— Windows 与 Linux 桌面端共用同一套 CPUI 原生桌面应用（无 WebView2），或 Linux 纯后端（musl 静态二进制 + systemd 用户单元，经 HTTP API 管理）。
 
 ## 截图
 
@@ -38,8 +38,9 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 | 平台 | 形态 | 说明 |
 | --- | --- | --- |
 | Windows 10+ | 原生桌面应用（CPUI） | NSIS 安装包，不依赖 WebView2 / 不携带运行库 DLL |
+| Linux x86_64 | 原生桌面应用（CPUI） | RPM 或 `.tar.gz` 发行包，glibc 2.28+ 基线，X11 或 Wayland（剪贴板经 XWayland）；界面与 Windows 一致 |
 | Linux x86_64 | 纯后端 | RPM，glibc 2.28+ 基线，systemd 用户单元，无 GUI 依赖；经 HTTP API 管理 |
-| macOS | **不支持** | 桌面壳只做 Windows，也没有 macOS 构建与测试 |
+| macOS | **不支持** | 没有 macOS 构建与测试 |
 
 ### Windows
 
@@ -49,16 +50,31 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 
 ### Linux
 
+桌面端（与 Windows 同一套 CPUI 界面）：
+
+```bash
+sudo rpm -i wrouter-desktop-<版本>-1.el8.x86_64.rpm
+# 或解压 wrouter-desktop-<版本>-linux-x86_64.tar.gz 后直接运行 ./wrouter-desktop
+```
+
+桌面壳内置后端，会占用 `127.0.0.1:3460` / `3462`。若同时装了无界面 RPM，请先停用它的 systemd 用户服务，避免端口冲突：
+
+```bash
+systemctl --user disable --now wrouter.service
+```
+
+无界面后端（服务器 / Docker / 仅 HTTP API）：
+
 ```bash
 sudo rpm -i wrouter-<版本>-1.el8.x86_64.rpm
 systemctl --user enable --now wrouter
 ```
 
-本版本在 Linux（以及 Docker）上**不再提供网页控制台**。管理通过 `http://127.0.0.1:3462` 的 HTTP API 进行，令牌在 `~/.wrouter/auth_token` —— 端点清单、25 个 RPC 参数形状与 curl 示例见 [08 无界面管理](docs/reference/08-无界面管理.md)。数据在 `~/.wrouter/`。
+Linux 与 Docker 均不提供网页控制台；无界面后端通过 `http://127.0.0.1:3462` 的 HTTP API 管理，令牌在 `~/.wrouter/auth_token` —— 端点清单、25 个 RPC 参数形状与 curl 示例见 [08 无界面管理](docs/reference/08-无界面管理.md)。数据统一放在 `~/.wrouter/`（桌面端与无界面后端共用）。
 
 ## 快速开始
 
-1. **打开应用（Windows）** —— 启动桌面应用；管理接口监听在 `http://127.0.0.1:3462`（Linux 走 HTTP API，见上）。
+1. **打开应用（Windows / Linux 桌面端）** —— 启动桌面应用；管理接口监听在 `http://127.0.0.1:3462`（无界面后端走 HTTP API，见上）。
 2. **添加供应商** —— 供应商 → 新建：填写 base URL、API Key、模型列表；保存前可先点「探测」确认连通性。
 3. **把客户端指向网关。**
 
@@ -103,11 +119,14 @@ systemctl --user enable --now wrouter
 需要 Node.js ≥ 20（推荐 22）与 Rust 1.98（`backend/rust-toolchain.toml` 锁定）。Windows 还需要 VS Build Tools 2022 + `x86_64-pc-windows-msvc`、NSIS 3.x（安装包）以及 WinLibs MinGW（GNU 宿主的后端 workspace 链接用）；Docker 只在打 Linux 包时需要。
 
 ```bash
-npm run setup       # 安装依赖并构建后端二进制（幂等）
-npm run dev         # CPUI 原生桌面壳（cargo run -p wrouter-desktop）
-npm run build:win   # Windows 安装包（cargo + makensis）
-npm run build:rpm   # Linux RPM，在 Docker 内构建
+npm run setup               # 安装依赖并构建后端二进制（幂等）
+npm run dev                 # CPUI 原生桌面壳（cargo run -p wrouter-desktop）
+npm run build:win           # Windows 安装包（cargo + makensis）
+npm run build:linux-desktop # Linux 桌面发行包（cargo zigbuild，glibc 2.28 基线）
+npm run build:rpm           # Linux 无界面 RPM，在 Docker 内构建
 ```
+
+Linux 上需安装 `libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libx11-dev libxcb1-dev`，以及 glibc 2.28 桌面构建所需的 `cargo-zigbuild` + `zig`；在 `desktop/` 直接跑 cargo 命令时用 `CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu`（仓库配置默认固定 Windows MSVC）。
 
 质量门：
 
@@ -135,7 +154,7 @@ npm run version:check                               # 版本号一致性
 从 [Releases](https://github.com/iwudun/WRouter/releases) 下载新安装包重装即可，不接自动更新通道。数据在 `%APPDATA%\WRouter\data`（Windows）或 `~/.wrouter/`（Linux），升级后保留且不做迁移 —— 但仍建议先备份，因为只支持最新数据格式。
 
 **支持 macOS 吗？**
-暂不支持。桌面壳只做 Windows，Linux 以纯后端形态交付。
+暂不支持。桌面壳覆盖 Windows 与 Linux，macOS 没有构建与测试。
 
 ## 贡献
 

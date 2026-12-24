@@ -298,8 +298,12 @@ fn lan_enabled_shows_addresses_guide_and_can_turn_off() {
         has_label(&h, "在主机防火墙放行入站 TCP（专用网络）。"),
         "局域网接入引导第一步"
     );
-    // 防火墙命令按平台生成（本机 Windows → netsh）。
-    let expected_firewall = "netsh advfirewall firewall add rule name=\"WRouter Gateway\" dir=in action=allow protocol=TCP localport=3460 profile=private";
+    // 防火墙命令按平台生成（Windows → netsh，Linux → firewall-cmd）。
+    let expected_firewall = if wrouter_desktop::features::gateway::platform_is_windows() {
+        "netsh advfirewall firewall add rule name=\"WRouter Gateway\" dir=in action=allow protocol=TCP localport=3460 profile=private"
+    } else {
+        "sudo firewall-cmd --add-port=3460/tcp --permanent && sudo firewall-cmd --reload"
+    };
     assert!(
         has_label(&h, expected_firewall),
         "局域网区块应显示当前平台的防火墙命令，labels={:?}",

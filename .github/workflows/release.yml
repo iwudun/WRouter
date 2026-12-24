@@ -115,9 +115,73 @@ jobs:
           path: build/dist/**/*.rpm
           if-no-files-found: error
 
+  linux-desktop:
+    name: linux-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@1.98.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Install zig
+        run: |
+          python3 -m pip install --user ziglang
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install Linux GUI development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libfontconfig1-dev libx11-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev
+
+      - name: Read version
+        id: ver
+        shell: bash
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build Linux desktop tarball
+        run: node scripts/build-linux-desktop.mjs --out build/dist/release-v${{ steps.ver.outputs.version }}
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull builder image
+        run: docker pull "$BUILDER_IMAGE"
+
+      - name: Build Linux desktop RPM
+        run: bash packaging/build-linux-desktop-rpm.sh
+        env:
+          WROUTER_RELEASE_DIR: release-v${{ steps.ver.outputs.version }}
+          WROUTER_BUILDER_IMAGE: ${{ env.BUILDER_IMAGE }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-desktop
+          path: |
+            build/dist/release-v*/wrouter-desktop-*-linux-x86_64.tar.gz
+            build/dist/release-v*/wrouter-desktop-*.rpm
+          if-no-files-found: error
+
   publish:
     name: publish-release
-    needs: [windows, linux]
+    needs: [windows, linux, linux-desktop]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -131,4 +195,5 @@ jobs:
           files: |
             dist/**/*.exe
             dist/**/*.rpm
+            dist/**/*.tar.gz
           fail_on_unmatched_files: true

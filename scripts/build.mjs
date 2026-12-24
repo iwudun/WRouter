@@ -4,7 +4,9 @@
 //
 // 交付链（方案 20261219_02 P1/P10）:
 //   - Windows: CPUI 原生桌面壳（cargo build --release + makensis）；
-//   - Linux: 纯后端 RPM（宿主交叉编译 musl 静态二进制 + 容器内 rpmbuild）。
+//   - Linux: 无界面后端 RPM（宿主交叉编译 musl 静态二进制 + 容器内 rpmbuild）；
+//     Linux 桌面壳复用同一 desktop/，由 scripts/build-linux-desktop.mjs 单独构建
+//     （cargo zigbuild glibc 2.28 + tar.gz，RPM 见 packaging/build-linux-desktop-rpm.sh）。
 // 两条链都以「单次构建 → build/dist/release-v<版本>/」的方式归档产物。
 //
 // Usage:
@@ -15,8 +17,8 @@
 //   node scripts/build.mjs --win --linux         # everything
 //
 // Notes:
-//   - Linux 只产 RPM（决策 D1: 不产 AppImage）；纯后端交付（musl 静态二进制 +
-//     systemd 单元 + 能力契约），容器内直接 rpmbuild。
+//   - Linux 只产 RPM（决策 D1: 不产 AppImage）；无界面后端交付（musl 静态二进制 +
+//     systemd 单元 + 能力契约），容器内直接 rpmbuild；桌面壳走 build:linux-desktop。
 //   - Windows 走 scripts/build-desktop.mjs，目标固定 x86_64-pc-windows-msvc。
 //   - Linux builds require Docker with the wrouter-linux-builder:v2 image.
 

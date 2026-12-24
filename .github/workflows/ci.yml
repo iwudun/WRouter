@@ -60,7 +60,7 @@ jobs:
         working-directory: backend
 
   # P1 起：CPUI 原生桌面壳（desktop/ workspace 的 wrouter-desktop crate）。
-  # 只在 Windows runner 上跑（渲染与资源嵌入目标为 x86_64-pc-windows-msvc）。
+  # Windows runner 覆盖 msvc 目标、资源嵌入与交互/快照基线。
   desktop:
     runs-on: windows-latest
     steps:
@@ -78,4 +78,30 @@ jobs:
         run: |
           cargo fmt -- --check
           cargo clippy -- -D warnings
+          cargo test
+
+  # Linux 桌面壳：同一份 UI 源码在 Linux 目标上覆盖平台适配、快照基线（tests/snapshots/linux）。
+  desktop-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Install Linux GUI development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libfontconfig1-dev libx11-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev
+      - name: Quality gates (desktop workspace on Linux)
+        working-directory: desktop
+        env:
+          WR_VERSION: 0.0.0-ci
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-gnu
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets -- -D warnings
           cargo test

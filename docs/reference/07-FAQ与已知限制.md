@@ -40,18 +40,19 @@ curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
 - **装的程序管理面异常**:确认随包 `wrouter-capabilities.json` 与 exe 同目录;`packaging/verify-resource-origin.ps1` 可复现核查。旧版本遗留的 `frontend\` 目录与 VC DLL 会由新安装器清理。
 - **快照/字体细节**:字体使用内嵌官方未修改 TTF(MiSans + Inter Variable),不会回落到系统字体;许可声明见关于页与 `THIRD_PARTY_NOTICES.md`。
 
-### 1.5 Linux 与 Docker 没有 GUI(纯后端交付)
+### 1.5 Linux 桌面端与无界面形态 / Docker 没有 GUI
 
-Linux 交付为纯后端(无桌面壳、无网页控制台)—— 只发「单 musl 静态二进制 + systemd 用户单元 + 能力契约」。
-管理面用 **HTTP API** 访问 `http://127.0.0.1:3462/`,网关面在 `http://127.0.0.1:3460/`。令牌在 `~/.wrouter/auth_token`;完整 curl 示例见 [08-无界面管理](./08-无界面管理.md)。
-安装后启用服务(在登录会话中执行):
+**Linux 桌面端（0.3.1 起）** 与 Windows 共用同一套 CPUI 原生桌面壳：安装 `wrouter-desktop-<ver>-1.el8.x86_64.rpm` 或解压 `wrouter-desktop-<ver>-linux-x86_64.tar.gz` 运行 `wrouter-desktop`。壳内同进程托管后端，数据目录 `~/.wrouter/`；需要图形会话（X11，或 Wayland + XWayland），系统主题/文件对话框走 XDG Portal。
+
+**Linux 无界面形态** 继续交付纯后端（单 musl 静态二进制 + systemd 用户单元 + 能力契约），安装包为 `wrouter-<ver>-1.el8.x86_64.rpm`，管理面用 **HTTP API** 访问 `http://127.0.0.1:3462/`，网关面在 `http://127.0.0.1:3460/`。令牌在 `~/.wrouter/auth_token`；完整 curl 示例见 [08-无界面管理](./08-无界面管理.md)。安装后启用服务（在登录会话中执行）:
 
 ```bash
 systemctl --user enable --now wrouter.service
 ```
 
-Docker 镜像已设 `WROUTER_WEB_HOST=0.0.0.0`,可用 `-p 3462:3462` 从宿主机访问;令牌在容器 `/data/auth_token`。
-AppImage 已下线(纯后端无对应形态);安装包为 `wrouter-<ver>-1.el8.x86_64.rpm`。
+桌面壳内置后端与无界面 `wrouter.service` 都会占用 3460/3462，同一台机器只能运行其一：使用桌面端前先执行 `systemctl --user disable --now wrouter.service`。
+
+Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:3462` 从宿主机访问；令牌在容器 `/data/auth_token`。AppImage 已下线，Linux 桌面由 RPM / `.tar.gz` 交付。
 
 ### 1.5.1 怎么停止服务 / 暂停网关
 
@@ -198,7 +199,7 @@ AppImage 已下线(纯后端无对应形态);安装包为 `wrouter-<ver>-1.el8.x
 | TD-2 | 无自动更新通道 | Accepted | 不接更新通道、无更新 UI 与更新状态 RPC(旧更新状态查询已删除);升级靠手动下载安装包 |
 | TD-3 | macOS 发布轨缺失 | Accepted | 无构建目标与验证 |
 | TD-4 | systemd 服务文件打包链路 | Closed | RPM `%files` 直接拥有 `/usr/lib/systemd/user/wrouter.service` → 卸载随包删除 |
-| TD-5 | NewStartOS / 麒麟 V10 实机验收 | Closed | Linux 交付改为纯后端(无 GUI 依赖);容器 glibc 2.28 基线 + RPM/systemd 两层冒烟已过 |
+| TD-5 | NewStartOS / 麒麟 V10 实机验收 | Closed | Linux 无界面形态为纯后端(无 GUI 依赖);容器 glibc 2.28 基线 + RPM/systemd 两层冒烟已过;桌面形态二进制同为 glibc 2.28 基线 |
 | TD-6 | 模型改名后历史用量分裂 | Watch | "名字即键",无稳定 model_id;影响面分析保留在归档 |
 | TD-7 | ready file 临时权限 | Watch | ready file 写在系统临时目录,多用户机器上理论上可被本机其他用户读到内容(不含密钥) |
 | TD-8 | 大日志正文捕获的磁盘占用 | Watch | 正文默认关闭;开启后 7 天自动过期,但高流量下 7 天正文仍可观 |
@@ -207,9 +208,10 @@ AppImage 已下线(纯后端无对应形态);安装包为 `wrouter-<ver>-1.el8.x
 | TD-11 | 旧 WebView2 性能/限制项 | Closed | P10 起 CPUI 原生壳无 WebView2/GPU 进程,原 `--disable-gpu` 等条目不再适用 |
 | TD-12 | 旧数据格式不兼容 | Accepted | 只保证**最新数据格式**可用:旧配置键不再读取、旧 SQLite 内嵌正文/采集行不再并回、旧代理模式不迁移;不自动迁移、不删除历史行。**升级前必须备份数据目录** |
 | TD-13 | OAuth / RBAC 未实现 | Accepted | 无 OAuth 账户连接器、无多用户/RBAC |
-| TD-14 | Linux 与 Docker 无界面(0.3.0 破坏性变更) | Accepted | 网页控制台退场,管理走 HTTP API(见 08);旧 RPM `frontend` 目录随升级移除,手工复制的 systemd 单元需按新模板更新 |
+| TD-14 | Linux 与 Docker 无网页控制台(0.3.0 破坏性变更) | Accepted | 网页控制台退场;Docker 与无界面 Linux 管理走 HTTP API(见 08);Linux 桌面端自 0.3.1 起使用与 Windows 相同的 CPUI 原生壳;旧 RPM `frontend` 目录随升级移除,手工复制的 systemd 单元需按新模板更新 |
 | TD-15 | Interactions 反向转换与 P6 扩展 | Accepted | P5 的 Interactions → OpenAI Chat/Responses、P6 的 Anthropic/Gemini → Interactions 未实施;跨协议暂不支持多模态、签名/加密推理、内置工具、状态引用与未知 step。原生 Relay 与 Chat/Responses 正向 JSON+SSE 已实现 |
-| TD-16 | CPUI 非文本选择与跨机视觉 | Accepted | 不做跨 widget 拖选(整块复制按钮 + 单段选择);像素快照基线按 OS 记录,跨机文字渲染可能有细微差异 |
+| TD-16 | CPUI 非文本选择与跨机视觉 | Accepted | 不做跨 widget 拖选(整块复制按钮 + 单段选择);像素快照基线按 OS 记录(windows/linux 各 68 张),跨机文字渲染可能有细微差异 |
+| TD-17 | Linux 桌面端真机交互验收 | Open | 已在 WSL + Xvfb 验证 glibc 2.28 二进制启动、内嵌后端、剪贴板回环与全部桌面测试;GNOME/KDE 的 X11 与 Wayland 实机（输入法、文件对话框、自定义标题栏/缩放）待确认 |
 
 ## 3. 快速链接
 

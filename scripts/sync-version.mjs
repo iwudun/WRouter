@@ -55,6 +55,7 @@ if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) {
 const injectionPoints = [
   { file: "scripts/dev.mjs", pattern: /WR_VERSION\s*:/ },
   { file: "scripts/build-desktop.mjs", pattern: /WR_VERSION\s*:/ },
+  { file: "scripts/build-linux-desktop.mjs", pattern: /WR_VERSION\s*:/ },
   { file: "packaging/build-rust.sh", pattern: /export WR_VERSION=/ },
   { file: "packaging/Dockerfile.runtime", pattern: /export WR_VERSION=/ },
 ];

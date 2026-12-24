@@ -32,11 +32,17 @@ function main() {
   console.log(`[dev] WR_VERSION -> ${version}`);
   console.log("[dev] starting CPUI desktop shell: cargo run -p wrouter-desktop");
 
+  // desktop/.cargo/config.toml 默认固定 Windows msvc；Linux 开发态显式覆盖目标。
+  const env = { ...process.env, WR_VERSION: version };
+  if (process.platform === "linux" && !env.CARGO_BUILD_TARGET) {
+    env.CARGO_BUILD_TARGET = "x86_64-unknown-linux-gnu";
+  }
+
   const children = new Set();
   const child = spawn("cargo", ["run", "-p", "wrouter-desktop"], {
     cwd: join(projectRoot, "desktop"),
     stdio: "inherit",
-    env: { ...process.env, WR_VERSION: version },
+    env,
     shell: process.platform === "win32",
   });
   children.add(child);
