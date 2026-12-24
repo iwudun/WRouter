@@ -1,9 +1,9 @@
 # WRouter 桌面壳（CPUI 原生）
 
 Windows 与 Linux 桌面端共用的唯一管理界面：CPUI（Rust 即时模式、CPU 渲染）原生窗口 + 同进程后端。
-Windows 产出 NSIS 安装包；Linux 产出 `.tar.gz` 发行包与 RPM（glibc 2.28 基线，`cargo zigbuild`）。
-Linux 仍保留无桌面壳的纯后端 RPM（systemd 用户单元 + HTTP API，见 `docs/reference/08-无界面管理.md`），
-但同一台机器上不能与桌面壳同时运行（都会占用 127.0.0.1:3460 / 3462）。
+Windows 产出 NSIS 安装包；Linux 产出 AppImage 与 RPM（glibc 2.28 基线，`cargo zigbuild`）。
+Linux 仍保留无桌面壳的纯后端 RPM 源码构建路径（systemd 用户单元 + HTTP API，见 `docs/reference/08-无界面管理.md`），
+0.3.2 起不随 Release 发布；同一台机器上不能与桌面壳同时运行（都会占用 127.0.0.1:3460 / 3462）。
 本目录是独立 Cargo workspace（`desktop/Cargo.toml`，自己的 `Cargo.lock`；`.cargo/config.toml` 默认固定
 Windows `x86_64-pc-windows-msvc` + `+crt-static`，Linux 构建/测试用 `--target x86_64-unknown-linux-gnu`
 或 `CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu` 覆盖）。
@@ -16,7 +16,7 @@ Windows `x86_64-pc-windows-msvc` + `+crt-static`，Linux 构建/测试用 `--tar
 | `assets/fonts/` | 内嵌官方未修改 TTF：InterVariable + MiSans Regular/Semibold（不子集化）+ 许可文本 |
 | `assets/icons/` | 应用图标集（`build:icons` 产出；exe/窗口图标 + 15 个 96×96 位图蒙版图标） |
 | `assets/logo.png` | 图标源图（`npm run build:icons` 的输入） |
-| `src/main.rs` | 入口：`SingleInstance::acquire("com.wrouter.desktop")` 为第一步（D9） |
+| `src/main.rs` | 入口：`SingleInstance::acquire("com.wrouter.desktop")` 为第一步（D9）；注册 mimalloc 全局分配器 |
 | `src/lib.rs` | `run()`：装配设置 → 壳日志 → 起后端等就绪 → CPUI 窗口 |
 | `src/app/` | `DesktopApp` 装配与生命周期（`mod.rs`）、`AppState`（`state.rs`）、RPC 发送与结果按域分发（`rpc.rs` + `rpc/{shell,gateway,proxy,settings,api_keys,providers,call_logs,usage_stats}.rs`）、动作/定时/对话框（`actions.rs`/`timers.rs`/`dialogs.rs`）、测试（`tests.rs`） |
 | `src/backend/` | 同进程托管 `wr-server`（spawn / health_probe / build_settings / 随包契约定位 / log_dir） |
@@ -68,15 +68,16 @@ cargo test --test <name>                            # 默认模式逐像素对�
 
 # 构建 release 与安装包（仓库根）
 node scripts/build-desktop.mjs        # Windows：NSIS 安装包 + 裸 exe
-node scripts/build-linux-desktop.mjs  # Linux：zigbuild glibc 2.28 + tar.gz 发行包
-bash packaging/build-linux-desktop-rpm.sh  # Linux 桌面 RPM（Docker 内 rpmbuild）
+node scripts/build-linux-desktop.mjs  # Linux：zigbuild glibc 2.28 + AppImage（自动下载并校验 appimagetool）
+bash packaging/build-linux-desktop-rpm.sh  # Linux 桌面 RPM（解包 AppImage 后 Docker 内 rpmbuild）
 ```
 
 `WR_VERSION` 由 `scripts/{dev,build-desktop,build-linux-desktop}.mjs` 从根 `package.json` 注入（编译期常量
 `wr_server::VERSION` 与 exe 版本资源）；NSIS 通过标准安装目录/PATH 或 `MAKENSIS` 指定
-（CI/新机器用 `choco install nsis`）。Linux 桌面发行包由 `scripts/build-linux-desktop.mjs` 组装
-（可执行文件 + 同级 `wrouter-capabilities.json` + `wrouter.desktop` + 图标 + 许可），
-`packaging/build-linux-desktop-rpm.sh` 复用共享镜像 `wrouter-linux-builder:v2` 打 `.el8` RPM。
+（CI/新机器用 `choco install nsis`）。Linux 桌面 AppImage 由 `scripts/build-linux-desktop.mjs` 组装
+（可执行文件 + 同级 `wrouter-capabilities.json` + AppDir/AppRun + `wrouter.desktop` + 图标 + 许可），
+`packaging/build-linux-desktop-rpm.sh` 解包 AppImage 后复用共享镜像 `wrouter-linux-builder:v2` 打 `.el8` RPM。
+AppImage 工具固定为 1.9.1 并校验 SHA-256；离线环境可用 `APPIMAGETOOL=/path/to/appimagetool` 覆盖。
 
 ## 约束
 
@@ -87,6 +88,7 @@ bash packaging/build-linux-desktop-rpm.sh  # Linux 桌面 RPM（Docker 内 rpmbu
 - 配置/凭据只在回环 HTTP（`x-wrouter-web-auth`，token 取数据目录 `auth_token`）；能力契约优先取 exe 同级 `wrouter-capabilities.json`（开发态回落源码树契约）。
 - 字体许可：MiSans 不得子集化、须随附版权声明与协议文本；软件内署名见 `ui/fonts.rs::FONT_NOTICE`（关于页完整呈现）。
 - 界面偏好（主题/语言/数字单位）存 `<data_dir>/ui-prefs.json`（临时文件 + 原子替换），变更即时生效。
-- Linux 平台差异：数据目录 `~/.wrouter`、日志 `~/.wrouter/logs`；系统外观由 CPUI XDG Portal 解析并在「跟随系统」下回填；剪贴板走 X11/XWayland（无 X11 时 `wl-copy` 兜底）；开机自启写 `~/.config/autostart/wrouter.desktop`；外链走 `xdg-open`。Linux 桌面二进制仅动态依赖 glibc ≥ 2.28（其余图形库 dlopen）。
+- Linux 平台差异：数据目录 `~/.wrouter`、日志 `~/.wrouter/logs`；系统外观由 CPUI XDG Portal 解析并在「跟随系统」下回填；剪贴板走 X11/XWayland（无 X11 时 `wl-copy` 兜底）；开机自启写 `~/.config/autostart/wrouter.desktop`（AppImage 下 `Exec` 指向 `$APPIMAGE` 而非临时挂载路径）；外链走 `xdg-open`。Linux 桌面二进制仅动态依赖 glibc ≥ 2.28（其余图形库 dlopen）。
+- 分配器：桌面壳与 `wr-cli` 入口均注册 mimalloc 全局分配器，避免 glibc 多 arena 跨线程释放后的 RSS 高水位留存。
 - 桌面壳内置后端，与无界面 `wrouter.service` 不能同时运行；Linux 上先停 systemd 用户服务再启动桌面壳。
 - 快照测试含时间字段时必须固定时区/UTC 串，避免跨时区 CI 像素差异；宽内容页使用 `layout::inner_width(ui, compact)`（见 LESSONS L-043）。

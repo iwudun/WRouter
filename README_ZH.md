@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#系统要求)
-[![Version](https://img.shields.io/badge/version-0.3.1-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.2-blue)](https://github.com/iwudun/WRouter/releases)
 
 [English](README.md) | **简体中文**
 
@@ -38,13 +38,13 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 | 平台 | 形态 | 说明 |
 | --- | --- | --- |
 | Windows 10+ | 原生桌面应用（CPUI） | NSIS 安装包，不依赖 WebView2 / 不携带运行库 DLL |
-| Linux x86_64 | 原生桌面应用（CPUI） | RPM 或 `.tar.gz` 发行包，glibc 2.28+ 基线，X11 或 Wayland（剪贴板经 XWayland）；界面与 Windows 一致 |
-| Linux x86_64 | 纯后端 | RPM，glibc 2.28+ 基线，systemd 用户单元，无 GUI 依赖；经 HTTP API 管理 |
+| Linux x86_64 | 原生桌面应用（CPUI） | RPM 或 AppImage 发行包，glibc 2.28+ 基线，X11 或 Wayland（剪贴板经 XWayland）；界面与 Windows 一致 |
+| Linux x86_64 | 纯后端 | 源码可手工构建 RPM（不随 Release 发布），glibc 2.28+ 基线，systemd 用户单元，无 GUI 依赖；经 HTTP API 管理 |
 | macOS | **不支持** | 没有 macOS 构建与测试 |
 
 ### Windows
 
-从 [Releases](https://github.com/iwudun/WRouter/releases) 下载 `WRouter_<版本>_x64-setup.exe` 安装。安装包未签名，SmartScreen 可能要求确认。
+从 [Releases](https://github.com/iwudun/WRouter/releases) 下载 `wrouter-desktop-<版本>-x64-setup.exe` 安装。安装包未签名，SmartScreen 可能要求确认。
 
 数据在 `%APPDATA%\WRouter\data`，卸载时保留。
 
@@ -54,7 +54,10 @@ WRouter 坐在客户端和上游之间：一个本地端点说 OpenAI、Anthropi
 
 ```bash
 sudo rpm -i wrouter-desktop-<版本>-1.el8.x86_64.rpm
-# 或解压 wrouter-desktop-<版本>-linux-x86_64.tar.gz 后直接运行 ./wrouter-desktop
+
+# 或 AppImage（宿主需有 FUSE / libfuse2；无 FUSE 时可用 APPIMAGE_EXTRACT_AND_RUN=1 运行）
+chmod +x wrouter-desktop-<版本>-x86_64.AppImage
+./wrouter-desktop-<版本>-x86_64.AppImage
 ```
 
 桌面壳内置后端，会占用 `127.0.0.1:3460` / `3462`。若同时装了无界面 RPM，请先停用它的 systemd 用户服务，避免端口冲突：
@@ -63,7 +66,7 @@ sudo rpm -i wrouter-desktop-<版本>-1.el8.x86_64.rpm
 systemctl --user disable --now wrouter.service
 ```
 
-无界面后端（服务器 / Docker / 仅 HTTP API）：
+无界面后端（服务器 / Docker / 仅 HTTP API）：0.3.2 起 Release 不再自动附带无界面 RPM；如需该形态可从源码执行 `npm run build:rpm` 手工构建，或使用 Docker 镜像。
 
 ```bash
 sudo rpm -i wrouter-<版本>-1.el8.x86_64.rpm
@@ -122,8 +125,8 @@ Linux 与 Docker 均不提供网页控制台；无界面后端通过 `http://127
 npm run setup               # 安装依赖并构建后端二进制（幂等）
 npm run dev                 # CPUI 原生桌面壳（cargo run -p wrouter-desktop）
 npm run build:win           # Windows 安装包（cargo + makensis）
-npm run build:linux-desktop # Linux 桌面发行包（cargo zigbuild，glibc 2.28 基线）
-npm run build:rpm           # Linux 无界面 RPM，在 Docker 内构建
+npm run build:linux-desktop # Linux 桌面 AppImage（cargo zigbuild，glibc 2.28 基线）
+npm run build:rpm           # Linux 无界面 RPM（手工构建，不随 Release 发布）
 ```
 
 Linux 上需安装 `libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libx11-dev libxcb1-dev`，以及 glibc 2.28 桌面构建所需的 `cargo-zigbuild` + `zig`；在 `desktop/` 直接跑 cargo 命令时用 `CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu`（仓库配置默认固定 Windows MSVC）。

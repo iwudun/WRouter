@@ -4,7 +4,8 @@
 //! - Windows：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `WRouter`，
 //!   数据为**带引号**的 exe 路径（旧壳写的值不带引号，路径含空格时有歧义）。
 //! - Linux：XDG autostart `~/.config/autostart/wrouter.desktop`（`XDG_CONFIG_HOME`
-//!   优先），`Exec=` 写带引号的 exe 路径；对账与 Windows 共用同一套纯逻辑。
+//!   优先），`Exec=` 写带引号的 exe 路径；AppImage 运行时改用 `$APPIMAGE`
+//!   指向的 AppImage 文件，避免把临时挂载路径写进登录项；对账与 Windows 共用同一套纯逻辑。
 
 use std::path::Path;
 #[cfg(target_os = "linux")]
@@ -51,6 +52,8 @@ pub fn current_command() -> Result<Option<String>, String> {
 /// 把 OS 登录项同步到 `enabled`（幂等）；返回是否实际改动了自启项。
 pub fn apply(enabled: bool) -> Result<bool, String> {
     let exe = std::env::current_exe().map_err(|error| format!("读取当前 exe 路径失败: {error}"))?;
+    #[cfg(target_os = "linux")]
+    let exe = preferred_executable(&exe, std::env::var_os("APPIMAGE").as_deref());
     let desired = command_for_exe(&exe);
     let current = current_command()?;
     match reconcile(enabled, current.as_deref(), &desired) {
@@ -259,6 +262,14 @@ fn autostart_path() -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
+fn preferred_executable(current_exe: &Path, appimage: Option<&std::ffi::OsStr>) -> PathBuf {
+    appimage
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| current_exe.to_path_buf())
+}
+
+#[cfg(target_os = "linux")]
 fn autostart_path_from(
     xdg_config_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
@@ -375,6 +386,22 @@ mod tests {
             PathBuf::from("/home/alice/.config/autostart/wrouter.desktop")
         );
         assert!(autostart_path_from(None, None).is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn appimage_path_wins_over_ephemeral_mount_exe() {
+        let exe = Path::new("/tmp/.mount_wrouter/usr/bin/wrouter-desktop");
+        let appimage = Path::new("/home/alice/Apps/WRouter.AppImage");
+        assert_eq!(
+            preferred_executable(exe, Some(appimage.as_os_str())),
+            PathBuf::from(appimage)
+        );
+        assert_eq!(preferred_executable(exe, None), exe.to_path_buf());
+        assert_eq!(
+            preferred_executable(exe, Some(std::ffi::OsStr::new(""))),
+            exe.to_path_buf()
+        );
     }
 
     #[cfg(target_os = "linux")]

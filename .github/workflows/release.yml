@@ -1,6 +1,6 @@
 name: Release
 
-# 打 tag（v*）时自动构建两个平台的安装包并挂到 Release；
+# 打 tag（v*）时自动构建 Windows 安装包与 Linux 桌面包（RPM + AppImage）并挂到 Release；
 # 也可在 Actions 页面手动触发（workflow_dispatch），产物只留在 Artifacts。
 on:
   push:
@@ -12,8 +12,7 @@ permissions:
   packages: read
 
 env:
-  # 在共享的 wrouter-linux-builder:v2 之上补齐 dpkg/fakeroot，
-  # 同时供 WRouter（rpm）与 WCode（rpm/deb/AppImage）使用。
+  # 共享构建镜像（wrouter-linux-builder:v2 之上补齐 dpkg/fakeroot，供 WRouter 与 WCode 复用）。
   BUILDER_IMAGE: ghcr.io/iwudun/linux-electron-builder:v2
 
 jobs:
@@ -51,68 +50,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: build/dist/release-v*/WRouter_*_x64-setup.exe
-          if-no-files-found: error
-
-  linux:
-    name: linux-rpm
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - uses: dtolnay/rust-toolchain@1.98.0
-        with:
-          targets: x86_64-unknown-linux-musl
-
-      # build-rust.sh 用 `cargo zigbuild` 交叉编译 musl 静态二进制，
-      # 需要 cargo-zigbuild 子命令与 zig 本体。
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-
-      - name: Install zig
-        run: |
-          python3 -m pip install --user ziglang
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
-
-      - name: Install musl toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-
-      # 容器内 rpmbuild 依赖这套预装依赖的镜像（Rocky 8.10 + rpm-build），
-      # 在 runner 上现建约 10 分钟且会随 dnf 源漂移，故从 GHCR 拉取。
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Pull builder image
-        run: docker pull "$BUILDER_IMAGE"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build RPM
-        run: npm run build:rpm
-        env:
-          WROUTER_BUILDER_IMAGE: ${{ env.BUILDER_IMAGE }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux-rpm
-          path: build/dist/**/*.rpm
+          path: build/dist/release-v*/wrouter-desktop-*-x64-setup.exe
           if-no-files-found: error
 
   linux-desktop:
@@ -153,7 +91,7 @@ jobs:
         shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: Build Linux desktop tarball
+      - name: Build Linux desktop AppImage
         run: node scripts/build-linux-desktop.mjs --out build/dist/release-v${{ steps.ver.outputs.version }}
 
       - uses: docker/login-action@v3
@@ -175,13 +113,13 @@ jobs:
         with:
           name: linux-desktop
           path: |
-            build/dist/release-v*/wrouter-desktop-*-linux-x86_64.tar.gz
+            build/dist/release-v*/wrouter-desktop-*-x86_64.AppImage
             build/dist/release-v*/wrouter-desktop-*.rpm
           if-no-files-found: error
 
   publish:
     name: publish-release
-    needs: [windows, linux, linux-desktop]
+    needs: [windows, linux-desktop]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -195,5 +133,5 @@ jobs:
           files: |
             dist/**/*.exe
             dist/**/*.rpm
-            dist/**/*.tar.gz
+            dist/**/*.AppImage
           fail_on_unmatched_files: true

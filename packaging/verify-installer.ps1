@@ -21,10 +21,10 @@
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/verify-installer.ps1 `
-    -InstallerPath build/dist/release-v0.3.0/WRouter_0.3.0_x64-setup.exe
+    -InstallerPath build/dist/release-v0.3.2/wrouter-desktop-0.3.2-x64-setup.exe
 
 .NOTES
-  版本号断言从**安装包文件名**推导(WRouter_<ver>_x64-setup.exe),不写死 ——
+  版本号断言从**安装包文件名**推导(wrouter-desktop-<ver>-x64-setup.exe),不写死 ——
   写死会让每次升版都必须改脚本,漏改就变成一条假 FAIL。
 #>
 
@@ -144,7 +144,7 @@ Check ($null -ne $uninstallKey) "HKCU 卸载项存在" $(if ($uninstallKey) { $u
 if ($uninstallKey) {
   $props = Get-ItemProperty $uninstallKey.PSPath
   $expectedVersion = $null
-  if ($InstallerPath -match 'WRouter_([0-9]+\.[0-9]+\.[0-9]+[^_]*)_x64-setup\.exe$') {
+  if ($InstallerPath -match 'wrouter-desktop-([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)-x64-setup\.exe$') {
     $expectedVersion = $Matches[1]
   }
   if ($expectedVersion) {
@@ -179,9 +179,9 @@ if ($ready -and $token) {
     -Body '{"method":"getAppInfo","args":[]}' -TimeoutSec 10
   Check ($info.ok -eq $true) "getAppInfo RPC 可用"
   $version = $info.value.version
-  # 期望版本从安装包文件名推导(WRouter_<ver>_x64-setup.exe),不写死。
+  # 期望版本从安装包文件名推导(wrouter-desktop-<ver>-x64-setup.exe),不写死。
   $expectedVersion = $null
-  if ($InstallerPath -match 'WRouter_([0-9]+\.[0-9]+\.[0-9]+[^_]*)_x64-setup\.exe$') {
+  if ($InstallerPath -match 'wrouter-desktop-([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)-x64-setup\.exe$') {
     $expectedVersion = $Matches[1]
   }
   if ($expectedVersion) {

@@ -42,9 +42,9 @@ curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
 
 ### 1.5 Linux 桌面端与无界面形态 / Docker 没有 GUI
 
-**Linux 桌面端（0.3.1 起）** 与 Windows 共用同一套 CPUI 原生桌面壳：安装 `wrouter-desktop-<ver>-1.el8.x86_64.rpm` 或解压 `wrouter-desktop-<ver>-linux-x86_64.tar.gz` 运行 `wrouter-desktop`。壳内同进程托管后端，数据目录 `~/.wrouter/`；需要图形会话（X11，或 Wayland + XWayland），系统主题/文件对话框走 XDG Portal。
+**Linux 桌面端（0.3.1 起）** 与 Windows 共用同一套 CPUI 原生桌面壳：安装 `wrouter-desktop-<ver>-1.el8.x86_64.rpm`，或运行 `wrouter-desktop-<ver>-x86_64.AppImage`（需 FUSE / libfuse2，无 FUSE 时可设 `APPIMAGE_EXTRACT_AND_RUN=1`）。壳内同进程托管后端，数据目录 `~/.wrouter/`；需要图形会话（X11，或 Wayland + XWayland），系统主题/文件对话框走 XDG Portal。AppImage 下开机自启写入 `$APPIMAGE` 路径，避免指向临时挂载目录。
 
-**Linux 无界面形态** 继续交付纯后端（单 musl 静态二进制 + systemd 用户单元 + 能力契约），安装包为 `wrouter-<ver>-1.el8.x86_64.rpm`，管理面用 **HTTP API** 访问 `http://127.0.0.1:3462/`，网关面在 `http://127.0.0.1:3460/`。令牌在 `~/.wrouter/auth_token`；完整 curl 示例见 [08-无界面管理](./08-无界面管理.md)。安装后启用服务（在登录会话中执行）:
+**Linux 无界面形态** 继续交付纯后端（单 musl 静态二进制 + systemd 用户单元 + 能力契约），安装包为 `wrouter-<ver>-1.el8.x86_64.rpm`（0.3.2 起不随 Release 自动发布，可从源码执行 `npm run build:rpm` 手工构建），管理面用 **HTTP API** 访问 `http://127.0.0.1:3462/`，网关面在 `http://127.0.0.1:3460/`。令牌在 `~/.wrouter/auth_token`；完整 curl 示例见 [08-无界面管理](./08-无界面管理.md)。安装后启用服务（在登录会话中执行）:
 
 ```bash
 systemctl --user enable --now wrouter.service
@@ -52,7 +52,7 @@ systemctl --user enable --now wrouter.service
 
 桌面壳内置后端与无界面 `wrouter.service` 都会占用 3460/3462，同一台机器只能运行其一：使用桌面端前先执行 `systemctl --user disable --now wrouter.service`。
 
-Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:3462` 从宿主机访问；令牌在容器 `/data/auth_token`。AppImage 已下线，Linux 桌面由 RPM / `.tar.gz` 交付。
+Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:3462` 从宿主机访问；令牌在容器 `/data/auth_token`。Linux 桌面自 0.3.2 起由 RPM / AppImage 交付。
 
 ### 1.5.1 怎么停止服务 / 暂停网关
 

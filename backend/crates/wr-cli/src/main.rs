@@ -13,6 +13,11 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use mimalloc::MiMalloc;
+
+// Linux glibc 多 arena 跨线程释放后留存会抬高 RSS；统一改用 mimalloc。
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 #[derive(Parser)]
 #[command(name = "wr", version = wr_server::VERSION, about = "WRouter local AI gateway")]

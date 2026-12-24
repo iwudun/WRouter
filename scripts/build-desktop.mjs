@@ -124,7 +124,7 @@ async function main() {
   const script = join(projectRoot, "packaging", "wrouter.nsi");
   const capabilities = join(projectRoot, "contracts", "wrouter-capabilities.json");
   const icon = join(projectRoot, "desktop", "assets", "icons", "icon.ico");
-  const installer = join(outDir, `WRouter_${version}_x64-setup.exe`);
+  const installer = join(outDir, `wrouter-desktop-${version}-x64-setup.exe`);
   run(
     makensis,
     [

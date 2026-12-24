@@ -41,25 +41,30 @@ pub fn expanded(
         .py(14.0)
         .bg(theme.muted.alpha(0.35))
         .children(|ui| {
-            // 四个信息区按单列纵向排列，每区占满整行。
-            ui.column().w_fill().min_w(0.0).gap(16.0).children(|ui| {
-                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
-                    section_title(ui, lang, TextKey::RequestAndRouting, "Info");
-                    request_routing_section(ui, ctx, item, clipboard, state);
+            // 四个信息区并排同一行、均分宽度，便于横向对照。
+            ui.row()
+                .w_fill()
+                .min_w(0.0)
+                .items_start()
+                .gap(16.0)
+                .children(|ui| {
+                    ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                        section_title(ui, lang, TextKey::RequestAndRouting, "Info");
+                        request_routing_section(ui, ctx, item, clipboard, state);
+                    });
+                    ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                        section_title(ui, lang, TextKey::TimingAndThroughput, "Gauge");
+                        timing_section(ui, ctx, item, now_ms);
+                    });
+                    ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                        section_title(ui, lang, TextKey::TokenUsage, "Gauge");
+                        token_section(ui, ctx, item);
+                    });
+                    ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
+                        section_title(ui, lang, TextKey::CostAndResult, "Info");
+                        cost_section(ui, ctx, item, outcome);
+                    });
                 });
-                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
-                    section_title(ui, lang, TextKey::TimingAndThroughput, "Gauge");
-                    timing_section(ui, ctx, item, now_ms);
-                });
-                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
-                    section_title(ui, lang, TextKey::TokenUsage, "Gauge");
-                    token_section(ui, ctx, item);
-                });
-                ui.column().w_fill().min_w(0.0).gap(4.0).children(|ui| {
-                    section_title(ui, lang, TextKey::CostAndResult, "Info");
-                    cost_section(ui, ctx, item, outcome);
-                });
-            });
             attempts_section(ui, ctx, width, visible_width, item, now_ms, outcome);
         });
 }
@@ -110,7 +115,9 @@ fn value_row(
             ui.text(label.to_owned())
                 .text_size(11.0)
                 .text_color(theme.muted_foreground)
-                .w(94.0);
+                .w(94.0)
+                .truncate()
+                .tooltip(label.to_owned());
             ui.row()
                 .min_w(0.0)
                 .items_center()
@@ -122,7 +129,8 @@ fn value_row(
                         .text_size(size)
                         .when(mono, |element| element.mono())
                         .when(emphasized, |element| element.font_semibold())
-                        .when_some(tooltip, |element, tip| element.tooltip(tip));
+                        .truncate()
+                        .tooltip(tooltip.unwrap_or_else(|| value.to_owned()));
                     if let Some((copy_label, clipboard, copied, key)) = copy
                         && feedback::copy_button(ui, lang, false, false, copy_label, copy_label)
                     {
@@ -356,27 +364,38 @@ fn cost_section(
             ui.text(t(lang, TextKey::Cost).to_owned())
                 .text_size(11.0)
                 .text_color(theme.muted_foreground)
-                .w(94.0);
-            ui.row().items_center().gap(8.0).children(|ui| {
-                ui.text(cost_text).text_size(12.0).font_medium();
-                if unpriced
-                    && ui
-                        .button(t(lang, TextKey::SetPricing))
-                        .ghost()
-                        .small()
-                        .clicked()
-                {
-                    outcome.actions.push(CallLogsAction::OpenPricing {
-                        provider_id: item.provider.clone().filter(|v| !v.is_empty()),
-                        provider_name: item.provider_name.clone().filter(|v| !v.is_empty()),
-                        model: if item.base_model.is_empty() {
-                            item.model_label.clone()
-                        } else {
-                            item.base_model.clone()
-                        },
-                    });
-                }
-            });
+                .w(94.0)
+                .truncate()
+                .tooltip(t(lang, TextKey::Cost).to_owned());
+            ui.row()
+                .min_w(0.0)
+                .items_center()
+                .justify_end()
+                .gap(8.0)
+                .children(|ui| {
+                    ui.text(cost_text.clone())
+                        .text_size(12.0)
+                        .font_medium()
+                        .truncate()
+                        .tooltip(cost_text.clone());
+                    if unpriced
+                        && ui
+                            .button(t(lang, TextKey::SetPricing))
+                            .ghost()
+                            .small()
+                            .clicked()
+                    {
+                        outcome.actions.push(CallLogsAction::OpenPricing {
+                            provider_id: item.provider.clone().filter(|v| !v.is_empty()),
+                            provider_name: item.provider_name.clone().filter(|v| !v.is_empty()),
+                            model: if item.base_model.is_empty() {
+                                item.model_label.clone()
+                            } else {
+                                item.base_model.clone()
+                            },
+                        });
+                    }
+                });
         });
     divider(ui);
 

@@ -37,7 +37,7 @@ Unicode true
   !define ICON_FILE "..\desktop\assets\icons\icon.ico"
 !endif
 !ifndef OUT_FILE
-  !define OUT_FILE "WRouter_${WR_VERSION}_x64-setup.exe"
+  !define OUT_FILE "wrouter-desktop-${WR_VERSION}-x64-setup.exe"
 !endif
 
 !define PRODUCT_NAME "WRouter"

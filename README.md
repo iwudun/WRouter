@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#system-requirements)
-[![Version](https://img.shields.io/badge/version-0.3.1-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.2-blue)](https://github.com/iwudun/WRouter/releases)
 
 **English** | [简体中文](README_ZH.md)
 
@@ -38,13 +38,13 @@ WRouter sits between the client and the upstream: a single local endpoint that s
 | Platform | Form | Notes |
 | --- | --- | --- |
 | Windows 10+ | Native desktop app (CPUI) | NSIS installer, no WebView2 / no runtime DLLs |
-| Linux x86_64 | Native desktop app (CPUI) | RPM or `.tar.gz` package, glibc 2.28+ baseline, X11 or Wayland (XWayland for clipboard); same UI as Windows |
-| Linux x86_64 | Headless backend | RPM, glibc 2.28+ baseline, systemd user unit, no GUI dependencies; management over HTTP API |
+| Linux x86_64 | Native desktop app (CPUI) | RPM or AppImage package, glibc 2.28+ baseline, X11 or Wayland (XWayland for clipboard); same UI as Windows |
+| Linux x86_64 | Headless backend | RPM buildable from source (not published in Releases), glibc 2.28+ baseline, systemd user unit, no GUI dependencies; management over HTTP API |
 | macOS | **Not supported** | No build is produced or tested |
 
 ### WINDOWS
 
-Download `WRouter_<version>_x64-setup.exe` from [Releases](https://github.com/iwudun/WRouter/releases) and run it. The installer is unsigned; SmartScreen may ask for confirmation.
+Download `wrouter-desktop-<version>-x64-setup.exe` from [Releases](https://github.com/iwudun/WRouter/releases) and run it. The installer is unsigned; SmartScreen may ask for confirmation.
 
 Data lives in `%APPDATA%\WRouter\data` and survives uninstall.
 
@@ -54,7 +54,10 @@ Desktop app (same CPUI UI as Windows):
 
 ```bash
 sudo rpm -i wrouter-desktop-<version>-1.el8.x86_64.rpm
-# or extract wrouter-desktop-<version>-linux-x86_64.tar.gz and run ./wrouter-desktop
+
+# or AppImage (requires FUSE / libfuse2; set APPIMAGE_EXTRACT_AND_RUN=1 if FUSE is unavailable)
+chmod +x wrouter-desktop-<version>-x86_64.AppImage
+./wrouter-desktop-<version>-x86_64.AppImage
 ```
 
 The desktop shell embeds its own backend and listens on `127.0.0.1:3460` / `3462`. If you also installed the headless RPM, disable its systemd user service first to avoid port conflicts:
@@ -63,7 +66,7 @@ The desktop shell embeds its own backend and listens on `127.0.0.1:3460` / `3462
 systemctl --user disable --now wrouter.service
 ```
 
-Headless backend (servers / Docker / HTTP API only):
+Headless backend (servers / Docker / HTTP API only): starting with 0.3.2, Releases no longer publish the headless RPM; build it from source with `npm run build:rpm` or use the Docker image.
 
 ```bash
 sudo rpm -i wrouter-<version>-1.el8.x86_64.rpm
@@ -122,8 +125,8 @@ Requires Node.js ≥ 20 (22 recommended) and Rust 1.98 (pinned in `backend/rust-
 npm run setup              # install deps and build the backend binary (idempotent)
 npm run dev                # CPUI native desktop shell (cargo run -p wrouter-desktop)
 npm run build:win          # Windows installer (cargo + makensis)
-npm run build:linux-desktop # Linux desktop tarball (cargo zigbuild, glibc 2.28 baseline)
-npm run build:rpm          # Linux headless RPM, built inside Docker
+npm run build:linux-desktop # Linux desktop AppImage (cargo zigbuild, glibc 2.28 baseline)
+npm run build:rpm          # Linux headless RPM, manual build only (not in Releases)
 ```
 
 On Linux, install `libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libx11-dev libxcb1-dev`, plus `cargo-zigbuild` and `zig` for the glibc 2.28 desktop build; use `CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu` when invoking raw `cargo` commands in `desktop/` (the repo config defaults to Windows MSVC).

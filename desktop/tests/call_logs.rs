@@ -496,7 +496,7 @@ fn row_cells_center_align_and_model_copy_sits_next_to_name() {
 }
 
 #[test]
-fn expanded_sections_stack_in_single_column() {
+fn expanded_sections_share_one_row() {
     let (mut h, _) = open_wide(page_with(vec![ok_entry()], json!({})), Lang::Zh);
     expand_row(&mut h, "req_e7a7cdce");
     let section = |name: &str| {
@@ -515,18 +515,24 @@ fn expanded_sections_stack_in_single_column() {
         (&tokens, &cost, "费用与结果"),
     ] {
         assert!(
-            next.rect().y >= previous.rect().y + previous.rect().h + 8.0,
-            "{label} 应排在上一分区下方（单列）: prev={:?} next={:?}",
-            previous.rect(),
+            (next.rect().y - request.rect().y).abs() < 4.0,
+            "{label} 应与「请求与路由」同一行: first={:?} next={:?}",
+            request.rect(),
             next.rect()
         );
         assert!(
-            (next.rect().x - previous.rect().x).abs() < 4.0,
-            "{label} 应与上一分区左对齐: prev={:?} next={:?}",
+            next.rect().x >= previous.rect().x + 200.0,
+            "{label} 应排在上一分区右侧: prev={:?} next={:?}",
             previous.rect(),
             next.rect()
         );
     }
+    assert!(
+        cost.rect().x > request.rect().x + 800.0,
+        "四个分区应横向铺开同一行: request={:?} cost={:?}",
+        request.rect(),
+        cost.rect()
+    );
 }
 
 #[test]

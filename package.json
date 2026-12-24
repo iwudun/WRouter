@@ -1,6 +1,6 @@
 {
   "name": "wrouter-desktop",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "WRouter 多模型统一网关与桌面管理工具",
   "author": "WRouter",

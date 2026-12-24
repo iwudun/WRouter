@@ -6,7 +6,7 @@
 //   - Windows: CPUI 原生桌面壳（cargo build --release + makensis）；
 //   - Linux: 无界面后端 RPM（宿主交叉编译 musl 静态二进制 + 容器内 rpmbuild）；
 //     Linux 桌面壳复用同一 desktop/，由 scripts/build-linux-desktop.mjs 单独构建
-//     （cargo zigbuild glibc 2.28 + tar.gz，RPM 见 packaging/build-linux-desktop-rpm.sh）。
+//     （cargo zigbuild glibc 2.28 + AppImage，RPM 见 packaging/build-linux-desktop-rpm.sh）。
 // 两条链都以「单次构建 → build/dist/release-v<版本>/」的方式归档产物。
 //
 // Usage:
@@ -17,8 +17,9 @@
 //   node scripts/build.mjs --win --linux         # everything
 //
 // Notes:
-//   - Linux 只产 RPM（决策 D1: 不产 AppImage）；无界面后端交付（musl 静态二进制 +
-//     systemd 单元 + 能力契约），容器内直接 rpmbuild；桌面壳走 build:linux-desktop。
+//   - 本编排器 Linux 只产无界面 RPM（musl 静态二进制 + systemd 单元 + 能力契约），
+//     容器内直接 rpmbuild；桌面 AppImage / 桌面 RPM 走 build:linux-desktop 与
+//     packaging/build-linux-desktop-rpm.sh。
 //   - Windows 走 scripts/build-desktop.mjs，目标固定 x86_64-pc-windows-msvc。
 //   - Linux builds require Docker with the wrouter-linux-builder:v2 image.
 
@@ -111,7 +112,7 @@ if (SIGN) {
 const noTarget = !wantWin && !wantRpm && !wantLinux;
 const TARGET_WIN = wantWin || (noTarget && isWindows);
 const TARGET_LINUX = wantLinux || wantRpm || (noTarget && !isWindows);
-// 20261102_01 P2-5: Linux 只产 RPM (决策 D1: AppImage 已下线)。
+// 20261102_01 P2-5: 本编排器 Linux 只产无界面 RPM (桌面 AppImage 由 build-linux-desktop.mjs 产出)。
 const LINUX_TARGETS = ["rpm"];
 
 if (!TARGET_WIN && !TARGET_LINUX) {
@@ -169,7 +170,7 @@ async function buildWindows(releaseDir) {
 }
 
 // ---------------------------------------------------------------------------
-// Linux build (.rpm and/or .AppImage via Docker)
+// Linux headless build (.rpm via Docker)
 // ---------------------------------------------------------------------------
 async function buildLinux(releaseDir, targets) {
   console.log(`\n=== Linux build (${targets.join(" + ")} via Docker) ===`);

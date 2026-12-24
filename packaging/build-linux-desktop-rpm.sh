@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 把 scripts/build-linux-desktop.mjs 产出的 Linux 桌面发行包打成 RPM（.el8，glibc 2.28 基线）。
+# 把 scripts/build-linux-desktop.mjs 产出的 Linux 桌面 AppImage 打成 RPM（.el8，glibc 2.28 基线）。
 #
-# 前提：发行目录下已有 wrouter-desktop-<ver>-linux-x86_64.tar.gz，
+# 前提：发行目录下已有 wrouter-desktop-<ver>-x86_64.AppImage，
 #       本机 Docker 可拉取/运行共享构建镜像 wrouter-linux-builder:v2（禁止修改镜像）。
 #
 # 用法：
 #   packaging/build-linux-desktop-rpm.sh                          # 默认 release-v<package.json 版本>
-#   WROUTER_RELEASE_DIR=release-v0.3.1 packaging/build-linux-desktop-rpm.sh
+#   WROUTER_RELEASE_DIR=release-v0.3.2 packaging/build-linux-desktop-rpm.sh
 #
 # 环境变量：WROUTER_BUILDER_IMAGE 覆盖镜像（默认 wrouter-linux-builder:v2）。
 
@@ -34,16 +34,16 @@ if [[ ! -d "$DIST_DIR" ]]; then
   echo "[build-linux-desktop-rpm] ERROR: dist dir not found: $DIST_DIR"
   exit 1
 fi
-ARCHIVE="$(find "$DIST_DIR" -maxdepth 1 -type f -name 'wrouter-desktop-*-linux-x86_64.tar.gz' | head -1)"
-if [[ -z "$ARCHIVE" ]]; then
-  echo "[build-linux-desktop-rpm] ERROR: missing wrouter-desktop-*-linux-x86_64.tar.gz in $DIST_DIR"
+APPIMAGE="$(find "$DIST_DIR" -maxdepth 1 -type f -name 'wrouter-desktop-*-x86_64.AppImage' | head -1)"
+if [[ -z "$APPIMAGE" ]]; then
+  echo "[build-linux-desktop-rpm] ERROR: missing wrouter-desktop-*-x86_64.AppImage in $DIST_DIR"
   echo "  run: node scripts/build-linux-desktop.mjs first"
   exit 1
 fi
 
 echo "[build-linux-desktop-rpm] image: $IMAGE"
 echo "[build-linux-desktop-rpm] dist:  $DIST_DIR"
-echo "[build-linux-desktop-rpm] archive: $(basename "$ARCHIVE")"
+echo "[build-linux-desktop-rpm] appimage: $(basename "$APPIMAGE")"
 echo "[build-linux-desktop-rpm] version: $VERSION"
 
 MSYS_NO_PATHCONV=1 docker run --rm \
@@ -56,15 +56,18 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     set -euo pipefail
     export PATH="/usr/bin:/usr/sbin:/usr/local/bin:$PATH"
 
-    ARCHIVE="$(find /build/dist -maxdepth 1 -type f -name "wrouter-desktop-*-linux-x86_64.tar.gz" | head -1)"
-    if [ -z "$ARCHIVE" ]; then
-      echo "[container] ERROR: desktop archive missing in /build/dist"
+    APPIMAGE="$(find /build/dist -maxdepth 1 -type f -name "wrouter-desktop-*-x86_64.AppImage" | head -1)"
+    if [ -z "$APPIMAGE" ]; then
+      echo "[container] ERROR: desktop AppImage missing in /build/dist"
       exit 1
     fi
 
-    rm -rf /tmp/desktop-src /tmp/rpmbuild-desktop
-    mkdir -p /tmp/desktop-src /tmp/rpmbuild-desktop/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-    tar -xzf "$ARCHIVE" -C /tmp/desktop-src --strip-components=1
+    rm -rf /tmp/desktop-src /tmp/rpmbuild-desktop /tmp/appimage-unpack
+    mkdir -p /tmp/desktop-src /tmp/appimage-unpack /tmp/rpmbuild-desktop/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+    cp "$APPIMAGE" /tmp/appimage-unpack/wrouter-desktop.AppImage
+    chmod +x /tmp/appimage-unpack/wrouter-desktop.AppImage
+    (cd /tmp/appimage-unpack && ./wrouter-desktop.AppImage --appimage-extract >/dev/null)
+    cp -a /tmp/appimage-unpack/squashfs-root/. /tmp/desktop-src/
 
     rpmbuild -bb \
       --define "_topdir /tmp/rpmbuild-desktop" \

@@ -6,6 +6,12 @@
 // release 构建不弹控制台窗口（仅 Windows）；debug 保留控制台便于开发查看输出。
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+use mimalloc::MiMalloc;
+
+// Linux glibc 多 arena 跨线程释放后留存会抬高 RSS；统一改用 mimalloc。
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
+
 fn main() {
     let instance = match wrouter_desktop::platform::single_instance::acquire() {
         Ok(wrouter_desktop::platform::single_instance::AcquireResult::Held(instance)) => {

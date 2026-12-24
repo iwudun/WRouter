@@ -7,7 +7,8 @@
 #
 # 与旧链路的关键差异 (P2):
 #   - 不再拉 Electron zip、不再挂 electron cache 卷、不再跑 electron-builder;
-#   - 不再产 AppImage (决策 D1);
+#   - 本链路只产无界面 RPM; 桌面 AppImage/RPM 由 scripts/build-linux-desktop.mjs 与
+#     packaging/build-linux-desktop-rpm.sh 产出;
 #   - 容器内只做 rpmbuild —— 不经 fpm 的 portable ruby, 历史 "rpmbuild EVP_md2"
 #     符号错误不复存在;
 #   - musl 静态二进制 → RPM 无 glibc 依赖, 老系统(麒麟 V10 / UOS / CentOS 7)可装;
@@ -74,10 +75,10 @@ echo "[build-linux] Image: $IMAGE"
 echo "[build-linux] Dist dir: $DIST_DIR"
 
 # ---------------------------------------------------------------------------
-# 目标校验: P2 起只产 RPM (决策 D1: 不产 AppImage)
+# 目标校验: 本链路只产无界面 RPM (桌面 AppImage 另走 build-linux-desktop.mjs)
 # ---------------------------------------------------------------------------
 if [ -n "${WROUTER_LINUX_TARGETS:-}" ] && [ "$WROUTER_LINUX_TARGETS" != "rpm" ]; then
-  echo "[build-linux] ERROR: 目标 '$WROUTER_LINUX_TARGETS' 已下线 —— P2 起 Linux 只产 RPM (决策 D1)"
+  echo "[build-linux] ERROR: 目标 '$WROUTER_LINUX_TARGETS' 不支持 —— 本链路只产无界面 RPM"
   exit 1
 fi
 
