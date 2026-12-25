@@ -604,6 +604,9 @@ pub const fn text(key: TextKey) -> &'static str {
         TextKey::RequestURL => "Request URL",
         TextKey::Response => "Response",
         TextKey::ResponseBody => "Response body",
+        TextKey::ResponsePreviewTruncated => {
+            "Content is long; the preview shows the first 32,000 characters. Switch to JSON Raw or download for the full content."
+        }
         TextKey::ResponseHeaders => "Response headers",
         TextKey::Responses => "Responses",
         TextKey::RestartCommand => "Restart command",

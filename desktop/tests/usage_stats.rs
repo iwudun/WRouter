@@ -725,6 +725,41 @@ fn stale_credential_and_model_filters_are_reconciled() {
 }
 
 #[test]
+fn leaving_usage_page_releases_snapshots_and_derived_caches() {
+    let mut opened = open_default();
+    let h = &mut opened.h;
+    let before = opened.client.count(ApiMethod::GetUsageStats);
+    assert!(h.app.ui_state.usage_stats.stats.totals.request_count > 0);
+    assert!(!h.app.ui_state.usage_stats.client_rows.is_empty());
+    assert!(!h.app.ui_state.usage_stats.model_options.is_empty());
+
+    h.app.ui_state.navigate(Route::Quickstart);
+    h.frame();
+    let state = &h.app.ui_state.usage_stats;
+    assert_eq!(
+        state.stats.totals.request_count, 0,
+        "离开统计页后释放范围快照"
+    );
+    assert_eq!(
+        state.activity.totals.request_count, 0,
+        "离开统计页后释放活跃度快照"
+    );
+    assert!(state.client_rows.is_empty(), "派生排行缓存清空");
+    assert!(state.model_options.is_empty(), "派生选项缓存清空");
+    assert_eq!(state.range, "7d", "筛选与范围选择保留");
+
+    h.app.ui_state.navigate(Route::UsageStats);
+    h.frame();
+    h.frame();
+    assert!(
+        opened.client.count(ApiMethod::GetUsageStats) >= before + 2,
+        "回到统计页按保留筛选重新取双快照"
+    );
+    assert!(h.app.ui_state.usage_stats.stats.totals.request_count > 0);
+    assert!(!h.app.ui_state.usage_stats.client_rows.is_empty());
+}
+
+#[test]
 fn hidden_usage_view_marks_dirty_without_fetch_and_catches_up() {
     let mut opened = open_default();
     let h = &mut opened.h;

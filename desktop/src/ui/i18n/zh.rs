@@ -604,6 +604,9 @@ pub const fn text(key: TextKey) -> &'static str {
         TextKey::RequestURL => "请求地址",
         TextKey::Response => "响应",
         TextKey::ResponseBody => "响应正文",
+        TextKey::ResponsePreviewTruncated => {
+            "响应内容较长，内容预览仅显示前 32,000 个字符；完整内容请切换到「JSON 原文」或下载。"
+        }
         TextKey::ResponseHeaders => "响应头",
         TextKey::Responses => "Responses",
         TextKey::RestartCommand => "重启命令",

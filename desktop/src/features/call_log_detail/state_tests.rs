@@ -168,10 +168,21 @@ fn detail_applies_modes_previews_summary_and_attempts() {
     assert_eq!(usage.input, Some(5.0));
     assert_eq!(usage.output, Some(3.0));
     assert_eq!(usage.total, Some(8.0));
-    // 响应流 Markdown 缓存。
-    let flow = &state.derived.flow;
+    // 响应流原文立即可用，但 Markdown 排版推迟到响应标签页实际展示时。
+    let flow = &mut state.derived.flow;
     assert_eq!(flow.content, "world");
-    assert!(flow.content_doc.is_some());
+    assert!(
+        flow.content_doc.is_none(),
+        "默认请求标签页不解析响应 Markdown"
+    );
+    flow.ensure_docs();
+    assert!(state.derived.flow.content_doc.is_some());
+    state.select_tab(DetailTab::Response);
+    state.select_tab(DetailTab::Attempts);
+    assert!(
+        state.derived.flow.content_doc.is_none(),
+        "离开响应标签页后释放排版文档"
+    );
     // 尝试列表来自详情 RPC。
     assert_eq!(state.derived.attempts.len(), 1);
     assert_eq!(state.attempt_cards.len(), 1);
@@ -194,6 +205,125 @@ fn detail_applies_modes_previews_summary_and_attempts() {
     state.sync_derived(Some(&item));
     assert_eq!(state.request_mode, RequestBodyMode::Json);
     assert_eq!(state.derived.summary.terminal.as_str(), "complete");
+}
+
+#[test]
+fn on_leave_releases_detail_caches_and_discards_in_flight_replies() {
+    let mut state = CallLogDetailUiState::new();
+    state.bind_request("req-1");
+    let detail_seq = state.begin_detail_fetch();
+    assert!(state.apply_detail(
+        detail_seq,
+        Ok(Some(detail_with(json!({
+            "request_body_text": "{\"messages\":[]}",
+            "response_body_text": "{\"choices\":[{\"message\":{\"content\":\"world\"}}]}",
+            "retryAttempts": [
+                {"attempt": 1, "delayMs": 0.0, "durationMs": 12.0, "final": true, "provider": "p1", "statusCode": 200}
+            ]
+        }))))
+    ));
+    let trace_seq = state.begin_trace_fetch(false);
+    assert!(
+        state.apply_trace(
+            trace_seq,
+            0,
+            Ok(serde_json::from_value::<RequestLogTracePage>(json!({
+                "items": [{"kind": "sse_event", "payload": {}}],
+                "nextOffset": null,
+                "total": 1
+            }))
+            .unwrap())
+        )
+    );
+    let item = entry("req-1", "completed", true);
+    state.sync_derived(Some(&item));
+    state.curl_dialog = Some("curl".to_owned());
+    assert!(state.detail.is_some());
+    assert!(!state.trace_items.is_empty());
+    assert!(state.derived.key.is_some());
+    assert!(!state.attempt_cards.is_empty());
+
+    state.on_leave();
+    assert!(state.bound_request_id.is_none());
+    assert!(state.detail.is_none());
+    assert!(state.trace_items.is_empty());
+    assert!(state.derived.key.is_none());
+    assert!(state.attempt_cards.is_empty());
+    assert!(state.curl_dialog.is_none());
+    // 离开前发出的在途回包因世代前进被丢弃，不会重新占据详情缓存。
+    assert!(!state.apply_detail(detail_seq, Ok(Some(detail_with(json!({}))))));
+    assert!(!state.apply_trace(trace_seq, 0, Ok(RequestLogTracePage::default())));
+    assert!(state.detail.is_none());
+    assert!(state.trace_items.is_empty());
+}
+
+#[test]
+fn release_reclaimable_keeps_binding_and_refetches_detail() {
+    let mut state = CallLogDetailUiState::new();
+    state.bind_request("req-1");
+    let detail_seq = state.begin_detail_fetch();
+    assert!(state.apply_detail(
+        detail_seq,
+        Ok(Some(detail_with(json!({"request_body_text": "{}"}))))
+    ));
+    state.sync_derived(Some(&entry("req-1", "completed", true)));
+    state.active_tab = DetailTab::Response;
+
+    state.release_reclaimable();
+    assert_eq!(state.bound_request_id.as_deref(), Some("req-1"));
+    assert_eq!(state.active_tab, DetailTab::Response);
+    assert!(state.detail.is_none());
+    assert!(state.derived.key.is_none());
+    assert!(!state.detail_requested);
+    assert!(!state.trace_requested);
+    // 旧回包被丢弃；下一帧按需重新发起详情与流事件取数。
+    assert!(!state.apply_detail(detail_seq, Ok(Some(detail_with(json!({}))))));
+    let item = entry("req-1", "completed", true);
+    let mut outcome = CallLogDetailOutcome::default();
+    state.collect_fetch_actions(Some(&item), &mut outcome);
+    assert!(outcome.actions.iter().any(|action| matches!(
+        action,
+        CallLogDetailAction::FetchDetail { request_id } if request_id == "req-1"
+    )));
+    assert!(outcome.actions.iter().any(|action| matches!(
+        action,
+        CallLogDetailAction::FetchTrace { request_id, offset: 0, .. } if request_id == "req-1"
+    )));
+}
+
+#[test]
+fn large_response_preview_is_capped_without_dropping_raw_body() {
+    let long = "markdown paragraph ".repeat(3000);
+    let response = json!({
+        "choices": [{"message": {"content": long}, "finish_reason": "stop"}]
+    })
+    .to_string();
+    let mut state = CallLogDetailUiState::new();
+    state.bind_request("req-large");
+    let seq = state.begin_detail_fetch();
+    assert!(state.apply_detail(
+        seq,
+        Ok(Some(detail_with(json!({
+            "response_body_text": response,
+            "response_headers": {"content-type": "application/json"}
+        }))))
+    ));
+    state.sync_derived(Some(&entry("req-large", "completed", true)));
+    assert!(state.derived.flow.truncated, "超长响应预览应标记截断");
+    assert_eq!(
+        state.derived.flow.content.chars().count(),
+        MAX_FLOW_PREVIEW_CHARS
+    );
+    state.derived.flow.ensure_docs();
+    assert!(state.derived.flow.content_doc.is_some());
+    // 完整原文仍在 JSON 原文侧，不受预览截断影响。
+    assert!(
+        state
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.response_body_text.as_ref())
+            .is_some_and(|text| text.len() > MAX_FLOW_PREVIEW_CHARS)
+    );
 }
 
 #[test]

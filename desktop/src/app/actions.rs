@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::memory;
 
 impl DesktopApp {
     /// 应用设置域产出的意图（地址应用 / 服务控制 / 偏好 / 导出 / 代理测试）。
@@ -170,7 +171,8 @@ impl DesktopApp {
     pub(super) fn sync_route_data(&mut self) {
         let route = self.ui_state.route.clone();
         if route != self.last_route {
-            self.last_route = route.clone();
+            let previous = std::mem::replace(&mut self.last_route, route.clone());
+            self.release_route_caches(&previous, &route);
             match &route {
                 Route::CallLogs => {
                     self.state.invalidator.clear_dirty(&["callLogs"]);
@@ -211,6 +213,23 @@ impl DesktopApp {
                 self.start_usage_stats_fetch(FetchPlan::both());
             }
             _ => {}
+        }
+    }
+
+    /// 离开重数据路由时释放其可重建缓存：详情/统计页的数据与解析缓存
+    /// 在离开后重新进入会按需重新取数，不随页面切换长期常驻。
+    fn release_route_caches(&mut self, previous: &Route, _next: &Route) {
+        let mut released = false;
+        if matches!(previous, Route::CallLogDetail { .. }) {
+            self.ui_state.call_log_detail.on_leave();
+            released = true;
+        }
+        if matches!(previous, Route::UsageStats) {
+            self.ui_state.usage_stats.release_reclaimable();
+            released = true;
+        }
+        if released {
+            memory::collect_free_pages();
         }
     }
 

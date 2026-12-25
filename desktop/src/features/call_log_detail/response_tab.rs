@@ -163,6 +163,13 @@ pub(crate) fn view(
                 {
                     empty_body_hint(ui, lang, None, TextKey::NoResponseBody);
                 } else {
+                    if derived.flow.truncated {
+                        ui.text(t(lang, TextKey::ResponsePreviewTruncated).to_owned())
+                            .text_size(11.0)
+                            .text_color(muted)
+                            .w_fill();
+                    }
+                    derived.flow.ensure_docs();
                     flow_view(
                         ui,
                         &derived.flow,

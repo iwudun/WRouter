@@ -53,8 +53,10 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
 # 同进程托管后端（与旧壳 backend.rs 同一套 run_serve_with_shutdown）。
 wr-server = { path = "../backend/crates/wr-server" }
-# 替换 glibc 默认分配器：避免多 arena 跨线程释放后的 RSS 高水位留存。
+# 替换 glibc 默认分配器：避免多 arena 跨线程释放后的高水位留存。
 mimalloc = "0.1"
+# 空闲回收点调用 mi_collect(true)，把 mimalloc 已释放的空闲段交还系统。
+libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 # 视图模型纯逻辑 crate（P2 起：管理面 DTO、展示归一、日志解析、格式化）。
 wr-viewmodel = { path = "../backend/crates/wr-viewmodel" }
 # 壳运行日志并入后端同目录的 tracing 管道（§3.1）。

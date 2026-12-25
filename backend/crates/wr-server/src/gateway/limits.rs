@@ -4,11 +4,9 @@
 //! 转发前就可以拒掉请求,不消耗上游调用:429(限流)/ 402(预算超支)。
 //!
 //! 窗口算法是**固定窗口**(不是滑动):桶起点 `now_ms - now_ms % window_ms`,
-//! 键 `"{identity}:{scope}:{metric}:{window_start}"`,所以窗口换了自然从 0
-//! 重新计数。`InMemoryPrecheckStorage.increment` 里那句
-//! `counter.window_start < window_start` 的换桶分支实际不可达(键里已经带
-//! 了窗口起点),因此**老桶不会被回收** —— 这个 Python 事实原样保留,
-//! 由 R4.11 的条目上限与进程重启兜住。
+//! 内存桶键为 `"{identity}:{scope}:{metric}"`,桶内记录 `window_start` 与累计值;
+//! 窗口换了就在原键上重置为 0 —— 老窗口不会累积残留条目(镜像 Python 的
+//! 换桶语义,但不保留其只增不减的字典)。
 //!
 //! 两个作用域:
 //! - `global`:来自 `reliability.precheck.rate_limit_rules`,受
@@ -84,23 +82,35 @@ pub enum PrecheckResult {
 
 /// 窗口计数存储(默认内存;接口留出来,后续可换 Redis)。
 pub trait PrecheckStorage: Send + Sync {
+    /// 累加 `key` 在窗口 `window_start` 内的量；同一 key 换窗口时从 0 重新计。
     fn increment(&self, key: &str, amount: i64, window_start: i64) -> i64;
     fn add_cost(&self, identity: &str, amount: f64) -> f64;
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct WindowCounter {
+    window_start: i64,
+    value: i64,
+}
+
 #[derive(Default)]
 pub struct InMemoryPrecheckStorage {
-    counters: Mutex<HashMap<String, i64>>,
+    counters: Mutex<HashMap<String, WindowCounter>>,
     cost: Mutex<HashMap<String, f64>>,
 }
 
 impl PrecheckStorage for InMemoryPrecheckStorage {
-    /// 键里已含窗口起点 → 换窗口就是换键,老键不再命中。
-    fn increment(&self, key: &str, amount: i64, _window_start: i64) -> i64 {
+    /// 同一桶键只保留当前窗口的计数，换窗口时原地重置，字典大小由
+    /// (identity, scope, metric) 组合数上界约束。
+    fn increment(&self, key: &str, amount: i64, window_start: i64) -> i64 {
         let mut guard = self.counters.lock().unwrap_or_else(|e| e.into_inner());
-        let value = guard.get(key).copied().unwrap_or(0) + amount;
-        guard.insert(key.to_owned(), value);
-        value
+        let counter = guard.entry(key.to_owned()).or_default();
+        if counter.window_start != window_start {
+            counter.window_start = window_start;
+            counter.value = 0;
+        }
+        counter.value += amount;
+        counter.value
     }
 
     fn add_cost(&self, identity: &str, amount: f64) -> f64 {
@@ -268,7 +278,7 @@ impl Prechecker {
             if amount <= 0 {
                 continue;
             }
-            let key = format!("{identity}:{scope}:{metric}:{window_start}");
+            let key = format!("{identity}:{scope}:{metric}");
             let used = {
                 let guard = self.storage.lock().unwrap_or_else(|e| e.into_inner());
                 guard.increment(&key, amount, window_start)
@@ -383,4 +393,32 @@ fn map_of(entries: Vec<(&str, Value)>) -> Map<String, Value> {
         map.insert(key.to_owned(), value);
     }
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_memory_counter_resets_in_place_on_window_rollover() {
+        let storage = InMemoryPrecheckStorage::default();
+        assert_eq!(storage.increment("id:global:rpm", 2, 0), 2);
+        assert_eq!(storage.increment("id:global:rpm", 3, 0), 5);
+        // 换窗口：键不变、值从头计，不留下旧窗口条目。
+        assert_eq!(storage.increment("id:global:rpm", 1, 60_000), 1);
+        let counters = storage.counters.lock().unwrap();
+        assert_eq!(counters.len(), 1);
+        let bucket = counters.get("id:global:rpm").expect("同键应保留");
+        assert_eq!(bucket.window_start, 60_000);
+        assert_eq!(bucket.value, 1);
+    }
+
+    #[test]
+    fn distinct_identities_and_metrics_keep_separate_buckets() {
+        let storage = InMemoryPrecheckStorage::default();
+        assert_eq!(storage.increment("a:global:rpm", 1, 0), 1);
+        assert_eq!(storage.increment("b:global:rpm", 1, 0), 1);
+        assert_eq!(storage.increment("a:key:tpm", 10, 0), 10);
+        assert_eq!(storage.counters.lock().unwrap().len(), 3);
+    }
 }

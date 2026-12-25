@@ -85,7 +85,18 @@ pub fn spawn(
     let thread = std::thread::Builder::new()
         .name("wrouter-backend".to_owned())
         .spawn(move || {
+            // 内嵌后端只服务本机管理面与网关；按核数开满 Tokio worker 会
+            // 给每个线程留栈和 allocator 堆，这里封顶 4 个并限制阻塞池。
+            let workers = std::thread::available_parallelism()
+                .map_or(2, |value| value.get())
+                .clamp(2, 4);
             let runtime = match tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(workers)
+                .max_blocking_threads(8)
+                // worker 线程空闲时顺手回收自己堆里的 mimalloc 空闲页：
+                // 请求响应缓冲常在 worker 上分配、跨线程释放，UI 线程的
+                // mi_collect 收不到这些留存。
+                .on_thread_park(crate::platform::memory::collect_free_pages_throttled)
                 .enable_all()
                 .build()
             {

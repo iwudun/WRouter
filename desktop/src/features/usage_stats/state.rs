@@ -205,6 +205,32 @@ impl UsageStatsUiState {
         true
     }
 
+    /// 释放双快照与全部派生缓存，保留筛选、范围与排序选择；回到页面时
+    /// 按原筛选重新取数（窗口不可见/离开页面时调用）。
+    pub fn release_reclaimable(&mut self) {
+        self.stats_seq = self.stats_seq.wrapping_add(1);
+        self.activity_seq = self.activity_seq.wrapping_add(1);
+        self.stats_loading = false;
+        self.activity_loading = false;
+        self.stats_error = None;
+        self.activity_error = None;
+        self.stats = create_empty_usage_stats(&self.range);
+        self.activity = create_empty_usage_stats(ACTIVITY_RANGE);
+        self.stats_revision = self.stats_revision.wrapping_add(1);
+        self.activity_revision = self.activity_revision.wrapping_add(1);
+        self.derived_stats_revision = 0;
+        self.derived_activity_revision = 0;
+        self.client_rows = Vec::new();
+        self.trend_tokens = TrendData::default();
+        self.trend_requests = TrendData::default();
+        self.model_options = Vec::new();
+        self.client_options = Vec::new();
+        self.day_dialog = None;
+        self.picker_pending_start = None;
+        self.picker_month = None;
+        self.chart = Default::default();
+    }
+
     /// 范围快照的 RPC 参数：`[range, filter]`。
     pub fn stats_request_args(&self) -> Vec<Value> {
         vec![

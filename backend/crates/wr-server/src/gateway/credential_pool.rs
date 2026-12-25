@@ -115,6 +115,12 @@ pub fn counter_key(
     format!("{provider_id}::{account_id}::{rule_name}::{window_start_ms}")
 }
 
+/// 内存计数的稳定桶键（不含窗口起点）：换窗口时在原桶上重置，
+/// 不随运行时间累积旧窗口条目。
+fn counter_base_key(provider_id: &str, account_id: &str, rule_name: &str) -> String {
+    format!("{provider_id}::{account_id}::{rule_name}")
+}
+
 /// 该状态码是否应让凭据进冷却。
 pub fn should_cooldown(status_code: i64) -> bool {
     COOLDOWN_STATUS_CODES.contains(&status_code) || status_code >= 500
@@ -472,12 +478,16 @@ impl CredentialPool {
             return 0;
         }
         let window_start = (wall_ms() / window_ms) * window_ms;
-        let key = counter_key(provider_id, account_id, rule_name, window_start);
+        let key = counter_base_key(provider_id, account_id, rule_name);
         let mut guard = self.counters.lock().unwrap_or_else(|e| e.into_inner());
         let bucket = guard.entry(key).or_insert(CounterBucket {
             window_start_ms: window_start,
             value: 0,
         });
+        if bucket.window_start_ms != window_start {
+            bucket.window_start_ms = window_start;
+            bucket.value = 0;
+        }
         bucket.value += amount;
         bucket.value
     }
@@ -494,7 +504,7 @@ impl CredentialPool {
             return 0;
         }
         let window_start = (wall_ms() / window_ms) * window_ms;
-        let key = counter_key(provider_id, account_id, rule_name, window_start);
+        let key = counter_base_key(provider_id, account_id, rule_name);
         let guard = self.counters.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .get(&key)

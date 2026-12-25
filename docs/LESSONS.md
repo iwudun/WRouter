@@ -61,6 +61,7 @@
 | [L-045](#l-045) | 删除旧界面/构建链前先清隐藏耦合的脚本与产物 | 1 | — |
 | [L-046](#l-046) | 纯结构拆分先冻结基线、只做等价搬家，像素差异先回退不重录 | 1 | — |
 | [L-047](#l-047) | 同端口换 host 不能预绑定；切换失败立即回退旧地址 | 1 | — |
+| [L-048](#l-048) | 大响应预览须设预算；mimalloc 留存按分配线程回收 | 1 | — |
 
 ---
 
@@ -509,3 +510,12 @@
 - **why**：开启「允许局域网访问」把 host 从 `127.0.0.1` 改为 `0.0.0.0`（端口不变 3460）时，`applyGatewayAddress` 预绑定 `0.0.0.0:3460` 与自身仍在监听的 `127.0.0.1:3460` 重叠，报 HTTP 400 `Address already in use (os error 98)`；原实现把预绑定当成了所有地址切换的前置校验，忽略了同端口重叠场景。
 - **证据**：seen 1（2026-12-25，`backend/crates/wr-server/src/admin/service_control.rs` 的 `svc_apply_gateway_address` 同端口跳过预绑定；`src/lib.rs` 的 `run_gateway_face` 失败快速回退；`tests/service_control.rs::apply_gateway_address_same_port_switches_host`，Windows 与 WSL Linux 均通过）。
 - **应用**：所有“新旧 listener 同时存在或热切换”的服务控制逻辑；先判断新地址是否可能与旧监听重叠，重叠时只能先释放再绑定，并准备回滚重绑路径。
+
+### L-048
+
+**大响应预览必须设渲染预算；mimalloc 跨线程留存要按分配线程回收**
+
+- **规则**：① 日志详情的响应 Markdown 预览只渲染前 32,000 字符（完整正文仍在「JSON 原文」/下载），避免 CPUI 为一整段超大 Markdown 建出巨量文本/布局节点且 `clear()` 不缩容导致高水位常驻。② 离开日志详情/使用统计页时释放详情、派生与正文解析缓存，窗口不可见/最小化满 60 秒再统一释放并回收空闲内存。③ 用 mimalloc 时 UI 线程调用 `mi_collect(true)` 收不到其他线程堆里的留存：RPC 复用 worker 池空闲 300ms 后在自己的线程回收，内嵌 Tokio worker 用 `on_thread_park` 节流回收；单次请求新建线程也会制造独立堆，应改固定复用池。
+- **why**：0.3.2 Linux 实测 WRouter 空闲 100+MB、使用约 200MB；385KB 合成响应在旧版打开详情响应标签峰值 208MB、离开后仍 184MB。排查发现 CPUI `Context` 大量布局/文本缓存分配为大块且离开后不释放，同时 mimalloc 的 `malloc_huge/committed` 在 UI 线程 `mi_collect` 后几乎不降（留存来自 RPC/Tokio 线程堆）。加预览预算、页面/隐藏释放与线程级空闲回收后，同流程峰值 131MB、离开后 104MB，冷启动空闲 64MB。
+- **证据**：seen 1（2026-12-25，`desktop/src/features/call_log_detail/{state,response_tab}.rs`、`desktop/src/platform/memory.rs`、`desktop/src/runtime/threads.rs`、`desktop/src/backend/mod.rs`；WSL Ubuntu Xvfb 对照 0.3.2 AppImage 与本地 release 二进制）。
+- **应用**：给 CPUI 即时模式页面加大预览/大列表时先做字符或条目预算；使用 mimalloc 且存在多线程分配/跨线程释放时，回收点要放在各长期线程；页面切换/窗口不可见是释放可重建缓存的时机。

@@ -26,6 +26,8 @@ pub(super) enum LogBodyRequest {
         key: String,
         query: String,
     },
+    /// 清空解析缓存：只在切换详情或空闲回收时发送，不产出回包。
+    ClearCache,
 }
 
 #[derive(Debug)]
@@ -56,8 +58,15 @@ pub(super) enum LogBodyResponse {
     },
 }
 
-pub(super) fn compute(cache: &mut LogBodyCache, request: LogBodyRequest) -> LogBodyResponse {
-    match request {
+pub(super) fn compute(
+    cache: &mut LogBodyCache,
+    request: LogBodyRequest,
+) -> Option<LogBodyResponse> {
+    let response = match request {
+        LogBodyRequest::ClearCache => {
+            cache.clear();
+            return None;
+        }
         LogBodyRequest::Format { key, body } => {
             let view = cache.format(&key, Some(&body));
             LogBodyResponse::Formatted {
@@ -90,7 +99,8 @@ pub(super) fn compute(cache: &mut LogBodyCache, request: LogBodyRequest) -> LogB
             let result = cache.filter(&key, &query);
             LogBodyResponse::Filtered { key, query, result }
         }
-    }
+    };
+    Some(response)
 }
 
 /// 正文解析服务：`Sync` 模式（测试夹具，调用即算）或常驻工作线程（生产，完成后
@@ -152,7 +162,9 @@ impl LogBodyService {
             .spawn(move || {
                 let mut cache = LogBodyCache::new(4);
                 while let Ok(request) = rx.recv() {
-                    let response = compute(&mut cache, request);
+                    let Some(response) = compute(&mut cache, request) else {
+                        continue;
+                    };
                     if let Ok(mut queue) = thread_responses.lock() {
                         queue.push(response);
                     }
@@ -190,12 +202,17 @@ impl LogBodyService {
             let _ = sender.send(request);
             return;
         }
-        if let Some(cache) = self.cache.as_mut() {
-            let response = compute(cache, request);
-            if let Ok(mut queue) = self.responses.lock() {
-                queue.push(response);
-            }
+        if let Some(cache) = self.cache.as_mut()
+            && let Some(response) = compute(cache, request)
+            && let Ok(mut queue) = self.responses.lock()
+        {
+            queue.push(response);
         }
+    }
+
+    /// 清空解析缓存（同步模式立即清空；后台模式交给工作线程处理）。
+    pub fn clear_cache(&mut self) {
+        self.request(LogBodyRequest::ClearCache);
     }
 
     pub(super) fn drain(&mut self) -> Vec<LogBodyResponse> {

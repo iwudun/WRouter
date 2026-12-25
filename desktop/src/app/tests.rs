@@ -409,3 +409,47 @@ fn service_stopping_event_records_drain_start() {
     assert_eq!(st.drain_started, Some(base));
     assert!(!st.drain_timed_out);
 }
+
+#[test]
+fn hidden_window_reclaims_caches_after_delay_and_marks_data_dirty() {
+    let mut app = DesktopApp::for_harness(state());
+    app.state.invalidator.set_visible(true);
+    let base = Instant::now();
+    app.ui_state.call_log_detail.bind_request("req-1");
+    app.ui_state.call_log_detail.detail =
+        Some(serde_json::from_value(json!({"request_body_text": "{}"})).unwrap());
+
+    // 短暂不可见后恢复：不释放缓存。
+    app.sync_unseen_reclaim(true, base);
+    assert_eq!(app.unseen_since, Some(base));
+    app.sync_unseen_reclaim(false, base + Duration::from_secs(10));
+    assert!(app.unseen_since.is_none());
+    assert!(!app.unseen_reclaimed);
+    assert!(app.ui_state.call_log_detail.detail.is_some());
+
+    // 持续不可见满阈值：释放详情缓存（保留绑定以便回来自动重取）并标脏。
+    app.sync_unseen_reclaim(true, base);
+    app.process_timers(base);
+    app.sync_unseen_reclaim(true, base + UNSEEN_RECLAIM_DELAY - Duration::from_millis(1));
+    assert!(
+        app.ui_state.call_log_detail.detail.is_some(),
+        "未到阈值不释放"
+    );
+    app.sync_unseen_reclaim(true, base + UNSEEN_RECLAIM_DELAY);
+    assert!(app.unseen_reclaimed);
+    assert!(app.ui_state.call_log_detail.detail.is_none());
+    assert_eq!(
+        app.ui_state.call_log_detail.bound_request_id.as_deref(),
+        Some("req-1"),
+        "隐藏回收保留绑定，恢复可见后按需重取"
+    );
+    assert!(app.state.invalidator.is_stale(&["callLogs"]));
+    assert!(app.state.invalidator.is_stale(&["usage"]));
+
+    // 同一隐藏周期只回收一次；恢复可见后状态复位。
+    app.sync_unseen_reclaim(true, base + UNSEEN_RECLAIM_DELAY + Duration::from_secs(5));
+    assert!(app.unseen_reclaimed);
+    app.sync_unseen_reclaim(false, base + UNSEEN_RECLAIM_DELAY + Duration::from_secs(6));
+    assert!(app.unseen_since.is_none());
+    assert!(!app.unseen_reclaimed);
+}

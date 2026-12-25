@@ -1159,6 +1159,55 @@ fn detail_error_retry_refetches_detail() {
 }
 
 #[test]
+fn leaving_detail_releases_cache_and_reentering_refetches() {
+    let (mut h, client) = open_detail(
+        Some(json!({
+            "request_body_text": "{\"messages\":[]}",
+            "response_body_text": "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}"
+        })),
+        json!({"items": [], "nextOffset": null, "total": 0}),
+        entry_json(json!({})),
+        Lang::Zh,
+    );
+    let before = client.count(ApiMethod::GetRequestLogDetail);
+    assert!(h.app.ui_state.call_log_detail.detail.is_some());
+    assert!(
+        h.app
+            .ui_state
+            .call_log_detail
+            .derived
+            .request_body
+            .is_some()
+    );
+
+    click_named(&mut h, "返回调用日志");
+    frames(&mut h, 2);
+    let state = &h.app.ui_state.call_log_detail;
+    assert!(state.detail.is_none(), "离开详情释放详情数据");
+    assert!(state.derived.request_body.is_none(), "离开详情释放派生缓存");
+    assert!(state.trace_items.is_empty());
+    assert!(state.bound_request_id.is_none());
+
+    h.app.ui_state.navigate(Route::CallLogDetail {
+        request_id: "req_e7a7cdce".to_owned(),
+    });
+    frames(&mut h, 4);
+    assert!(
+        client.count(ApiMethod::GetRequestLogDetail) > before,
+        "重新进入详情按需重新取数"
+    );
+    assert!(h.app.ui_state.call_log_detail.detail.is_some());
+    assert!(
+        h.app
+            .ui_state
+            .call_log_detail
+            .derived
+            .request_body
+            .is_some()
+    );
+}
+
+#[test]
 fn reopening_detail_resets_tab_and_panel_state() {
     let (mut h, _) = open_detail(
         Some(json!({

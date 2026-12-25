@@ -76,6 +76,12 @@ impl UiState {
         }
     }
 
+    /// 释放各页可重建的重缓存（窗口不可见/空闲回收）；筛选与选择状态保留。
+    pub fn release_reclaimable_caches(&mut self) {
+        self.call_log_detail.release_reclaimable();
+        self.usage_stats.release_reclaimable();
+    }
+
     /// 测试夹具：默认剪贴板写入恒成功（不触碰系统剪贴板）。
     pub fn for_harness() -> Self {
         Self::new(Box::new(|_| true))

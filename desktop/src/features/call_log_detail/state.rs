@@ -97,6 +97,10 @@ pub struct CallLogDetailOutcome {
     pub actions: Vec<CallLogDetailAction>,
 }
 
+/// 响应内容预览的字符预算：超出部分只在「JSON 原文」/下载里看，避免 CPUI
+/// 为一整段超大 Markdown 建出巨量文本/布局节点并长期保留高水位。
+pub(crate) const MAX_FLOW_PREVIEW_CHARS: usize = 32 * 1024;
+
 /// 响应流分组 + Markdown 解析缓存（派生，不每帧重解析）。
 #[derive(Default, Clone)]
 pub(crate) struct ResponseFlowData {
@@ -107,6 +111,26 @@ pub(crate) struct ResponseFlowData {
     pub tools: Vec<(String, String)>,
     pub content_doc: Option<MarkdownDoc>,
     pub reasoning_doc: Option<MarkdownDoc>,
+    /// 预览内容（正文/思考/拒绝/工具参数任一）超过预算被截断。
+    pub truncated: bool,
+}
+
+impl ResponseFlowData {
+    /// 仅在实际展示响应内容预览时解析 Markdown；请求/尝试标签页不承担这份开销。
+    pub(crate) fn ensure_docs(&mut self) {
+        if self.content_doc.is_none() && !self.content.is_empty() {
+            self.content_doc = Some(MarkdownDoc::parse(&self.content));
+        }
+        if self.reasoning_doc.is_none() && !self.reasoning.is_empty() {
+            self.reasoning_doc = Some(MarkdownDoc::parse(&self.reasoning));
+        }
+    }
+
+    /// 离开响应标签页/空闲回收时释放排版文档，原文保留，切回时按需重建。
+    pub(crate) fn release_docs(&mut self) {
+        self.content_doc = None;
+        self.reasoning_doc = None;
+    }
 }
 
 /// 派生数据缓存（正文适配 / 预览 / 摘要 / 尝试列表 / 响应流）。
@@ -268,37 +292,47 @@ impl CallLogDetailUiState {
         self.bound_request_id = Some(request_id.to_owned());
     }
 
-    /// 离开详情页（返回列表）：视图态复位到默认（对齐旧版重新挂载），保留
-    /// detail / trace 数据缓存；失败或未完成的取数清掉错误与闩锁，重开即重试。
-    pub fn on_leave(&mut self) {
-        self.curl_dialog = None;
-        self.trace_dialog = None;
-        self.active_tab = DetailTab::Request;
-        self.request_mode = RequestBodyMode::Conversation;
-        self.response_mode = ResponseBodyMode::Preview;
-        self.mode_synced_version = 0;
+    /// 释放目标、轨迹、派生解析与正文解析服务缓存；保留绑定请求、标签与
+    /// 正文模式，重新可见时重新取数即可恢复。
+    pub fn release_reclaimable(&mut self) {
+        self.detail_seq = self.detail_seq.wrapping_add(1);
+        self.trace_seq = self.trace_seq.wrapping_add(1);
+        self.detail = None;
+        self.detail_loading = false;
+        self.detail_error = None;
+        self.detail_requested = false;
+        self.trace_items = Vec::new();
+        self.trace_loading = false;
+        self.trace_loading_more = false;
+        self.trace_error = None;
+        self.trace_has_more = false;
+        self.trace_next_offset = None;
+        self.trace_total = 0;
+        self.trace_requested = false;
         self.conversation.reset();
         self.request_body_panel.reset();
         self.response_body_panel.reset();
         self.request_headers_open = false;
         self.response_headers_open = false;
         self.flow_reasoning_open = false;
-        for card in &mut self.attempt_cards {
-            *card = AttemptCardUiState::default();
-        }
-        self.trace_open.clear();
+        self.attempt_cards = Vec::new();
+        self.trace_open = HashSet::new();
         self.copied = None;
-        if self.detail.is_none() {
-            self.detail_requested = false;
-            self.detail_loading = false;
-        }
-        self.detail_error = None;
-        if self.trace_error.is_some() || self.trace_items.is_empty() {
-            self.trace_requested = false;
-            self.trace_loading = false;
-            self.trace_loading_more = false;
-        }
-        self.trace_error = None;
+        self.curl_dialog = None;
+        self.trace_dialog = None;
+        self.derived = DetailDerived::default();
+        self.mode_synced_version = 0;
+        self.log_body_service.clear_cache();
+    }
+
+    /// 离开详情页（返回列表或切到其他路由）：视图态复位并释放全部目标
+    /// 数据与派生缓存，重新进入时重新取数。
+    pub fn on_leave(&mut self) {
+        self.release_reclaimable();
+        self.active_tab = DetailTab::Request;
+        self.request_mode = RequestBodyMode::Conversation;
+        self.response_mode = ResponseBodyMode::Preview;
+        self.bound_request_id = None;
     }
 
     /// 发起 detail 取数（返回本次世代）。
@@ -388,6 +422,9 @@ impl CallLogDetailUiState {
         self.active_tab = tab;
         self.conversation.reset();
         self.flow_reasoning_open = false;
+        if tab != DetailTab::Response {
+            self.derived.flow.release_docs();
+        }
     }
 
     pub fn open_curl_dialog(&mut self, curl: String) {
@@ -564,13 +601,30 @@ fn build_flow(preview: &RequestBodyPreview) -> ResponseFlowData {
     let content = content.join("\n\n");
     let reasoning = reasoning.join("\n\n");
     let refusal = refusal.join("\n\n");
+    let (content, content_truncated) = truncate_chars(content, MAX_FLOW_PREVIEW_CHARS);
+    let (reasoning, reasoning_truncated) = truncate_chars(reasoning, MAX_FLOW_PREVIEW_CHARS);
+    let (refusal, refusal_truncated) = truncate_chars(refusal, MAX_FLOW_PREVIEW_CHARS);
+    let mut truncated = content_truncated || reasoning_truncated || refusal_truncated;
+    for (_, text) in &mut tools {
+        let (cut, cut_off) = truncate_chars(std::mem::take(text), MAX_FLOW_PREVIEW_CHARS);
+        *text = cut;
+        truncated |= cut_off;
+    }
     ResponseFlowData {
-        content_doc: (!content.is_empty()).then(|| MarkdownDoc::parse(&content)),
-        reasoning_doc: (!reasoning.is_empty()).then(|| MarkdownDoc::parse(&reasoning)),
+        content_doc: None,
+        reasoning_doc: None,
         content,
         reasoning,
         refusal,
         tools,
+        truncated,
+    }
+}
+
+fn truncate_chars(text: String, max_chars: usize) -> (String, bool) {
+    match text.char_indices().nth(max_chars) {
+        Some((byte_index, _)) => (text[..byte_index].to_owned(), true),
+        None => (text, false),
     }
 }
 

@@ -651,6 +651,11 @@ impl LogBodyCache {
         self.items.retain(|(existing, _)| existing != key);
     }
 
+    /// 释放全部解析缓存（切换详情/空闲回收时调用）。
+    pub fn clear(&mut self) {
+        self.items = Vec::new();
+    }
+
     fn item(&self, key: &str) -> Option<&LogBodyCacheItem> {
         self.items
             .iter()

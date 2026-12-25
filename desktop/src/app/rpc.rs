@@ -25,6 +25,14 @@ impl DesktopApp {
             let result = client.call(method, args);
             let elapsed_ms = started.elapsed().as_millis() as u64;
             self.apply_rpc_done(request_id, method, result, elapsed_ms, Instant::now());
+        } else if let Some(pool) = &self.rpc_pool {
+            pool.submit(
+                self.post.clone(),
+                self.client.clone(),
+                request_id,
+                method,
+                args,
+            );
         } else {
             spawn_rpc(
                 self.post.clone(),

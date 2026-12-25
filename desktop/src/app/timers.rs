@@ -93,6 +93,13 @@ impl DesktopApp {
                 self.deadlines.set(DeadlineKind::DrainTimeout, at);
             }
         }
+        self.deadlines.clear(&DeadlineKind::UnseenReclaim);
+        if let Some(since) = self.unseen_since
+            && !self.unseen_reclaimed
+        {
+            let at = (since + UNSEEN_RECLAIM_DELAY).max(now + Duration::from_millis(1));
+            self.deadlines.set(DeadlineKind::UnseenReclaim, at);
+        }
         if let Some(timers) = &self.timers {
             timers.set_deadline(self.deadlines.next());
         }

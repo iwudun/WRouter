@@ -7,6 +7,7 @@ pub mod autostart;
 pub mod clipboard;
 pub mod export;
 pub mod locale;
+pub mod memory;
 pub mod opener;
 pub mod single_instance;
 pub mod theme;

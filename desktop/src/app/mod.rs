@@ -54,12 +54,12 @@ use crate::features::shell::{
 };
 use crate::features::usage_stats::{FetchPlan, UsageStatsAction};
 use crate::log;
-use crate::platform::{autostart, export};
+use crate::platform::{autostart, export, memory};
 use crate::runtime::channel::{Post, Update};
 use crate::runtime::invalidation::{DomainInvalidator, STATUS_MIN_INTERVAL};
 use crate::runtime::slot::FetchSlot;
 use crate::runtime::threads::{
-    QuietPollerHandle, SseHandle, TimerWorker, spawn_quiet_poller, spawn_rpc,
+    QuietPollerHandle, RpcPool, SseHandle, TimerWorker, spawn_quiet_poller, spawn_rpc,
 };
 use crate::runtime::timers::DeadlineTable;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -77,7 +77,8 @@ mod timers;
 pub use dialogs::ExportDialogResult;
 pub use state::{
     AppState, BackendPhase, ConnectionView, DEGRADED_POLL_INTERVAL, DRAIN_TIMEOUT, DeadlineKind,
-    UNREACHABLE_AFTER, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH,
+    UNREACHABLE_AFTER, UNSEEN_RECLAIM_DELAY, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH,
+    WINDOW_WIDTH,
 };
 use state::{PendingRequest, SlotKind, UsageStatsKind, parse_dto};
 
@@ -104,6 +105,7 @@ pub struct DesktopApp {
     backend: Option<BackendHandle>,
     sse: Option<SseHandle>,
     timers: Option<TimerWorker>,
+    rpc_pool: Option<RpcPool>,
     pollers: Vec<QuietPollerHandle>,
     instance: Option<SingleInstance>,
     pending: HashMap<u64, PendingRequest>,
@@ -126,6 +128,9 @@ pub struct DesktopApp {
     pub autostart_calls: Vec<bool>,
     /// 上一帧路由（视图切换时触发对应域取数 / 脏域重取，S7）。
     last_route: Route,
+    /// 窗口不可见/最小化的起始时刻与本次隐藏周期是否已回收。
+    unseen_since: Option<Instant>,
+    unseen_reclaimed: bool,
     web_port: u16,
     token: String,
 }
@@ -160,6 +165,7 @@ impl DesktopApp {
             backend: Some(runtime.backend),
             sse: Some(sse),
             timers: Some(timers),
+            rpc_pool: Some(RpcPool::spawn()),
             pollers: Vec::new(),
             instance: runtime.instance,
             pending: HashMap::new(),
@@ -177,6 +183,8 @@ impl DesktopApp {
             last_autostart: None,
             autostart_calls: Vec::new(),
             last_route: Route::Quickstart,
+            unseen_since: None,
+            unseen_reclaimed: false,
             web_port: runtime.web_port,
             token: runtime.token,
         };
@@ -222,6 +230,7 @@ impl DesktopApp {
             backend: None,
             sse: None,
             timers: None,
+            rpc_pool: None,
             pollers: Vec::new(),
             instance: None,
             pending: HashMap::new(),
@@ -239,6 +248,8 @@ impl DesktopApp {
             last_autostart: None,
             autostart_calls: Vec::new(),
             last_route: Route::Quickstart,
+            unseen_since: None,
+            unseen_reclaimed: false,
             web_port: 0,
             token: String::new(),
         }
@@ -342,6 +353,30 @@ impl DesktopApp {
     pub fn route(&self) -> &Route {
         &self.ui_state.route
     }
+
+    /// 窗口不可见/最小化状态机（对齐 Winc 的 unseen reclaim）：持续不可见
+    /// 满 [`UNSEEN_RECLAIM_DELAY`] 后释放可重建缓存并强制回收 mimalloc 空闲页；
+    /// 恢复可见时把积压的脏域补取回来。
+    pub(super) fn sync_unseen_reclaim(&mut self, unseen: bool, now: Instant) {
+        if !unseen {
+            if self.unseen_since.take().is_some() {
+                self.unseen_reclaimed = false;
+                let prefixes = self.state.invalidator.set_visible(true);
+                self.fetch_dirty(prefixes);
+            }
+            return;
+        }
+        let _ = self.state.invalidator.set_visible(false);
+        let since = *self.unseen_since.get_or_insert(now);
+        if !self.unseen_reclaimed && now.saturating_duration_since(since) >= UNSEEN_RECLAIM_DELAY {
+            self.unseen_reclaimed = true;
+            self.ui_state.release_reclaimable_caches();
+            memory::collect_free_pages();
+            self.state.invalidator.mark_dirty(&["callLogs"]);
+            self.state.invalidator.mark_dirty(&["usage"]);
+            log::memory_reclaimed(now.saturating_duration_since(since).as_millis());
+        }
+    }
 }
 
 struct NoopClient;
@@ -423,6 +458,8 @@ impl App for DesktopApp {
         for update in drained {
             self.apply_update(update, now);
         }
+        let unseen = !app.is_window_visible(Window::MAIN) || app.is_window_minimized(Window::MAIN);
+        self.sync_unseen_reclaim(unseen, now);
         self.process_timers(now);
 
         // 后端已退出且无待确认的异常提示 → 退出进程；有提示则等用户在弹窗里确认。

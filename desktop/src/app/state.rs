@@ -7,7 +7,11 @@ pub enum DeadlineKind {
     Unreachable,
     DegradedPoll,
     DrainTimeout,
+    UnseenReclaim,
 }
+
+/// 窗口不可见/最小化多久后释放可重建缓存并回收空闲内存。
+pub const UNSEEN_RECLAIM_DELAY: Duration = Duration::from_secs(60);
 
 /// 窗口尺寸（沿用现版 1280×820、最小 960×640）。
 pub const WINDOW_WIDTH: f32 = 1280.0;

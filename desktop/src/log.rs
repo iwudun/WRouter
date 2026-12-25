@@ -104,6 +104,15 @@ pub fn recoverable(message: &str) {
     warn!(target: TARGET, event = "recoverable", message, "壳可恢复错误");
 }
 
+pub fn memory_reclaimed(hidden_ms: u128) {
+    info!(
+        target: TARGET,
+        event = "memory_reclaimed",
+        hidden_ms = hidden_ms as u64,
+        "窗口不可见超时：释放可重建缓存并回收空闲内存"
+    );
+}
+
 pub fn fatal(message: &str) {
     error!(target: TARGET, event = "fatal", message, "壳致命错误");
 }
