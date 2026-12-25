@@ -1,5 +1,5 @@
 //! 基础控件预览页（方案 §7.1）：全部控件走 CPUI 内建 + 主题 token。
-//! 只用于控件截图基线与人工对照，不接入生产壳。
+//! 只用于控件预览与人工对照，不接入生产壳。
 
 use crate::ui::components::select::UiSelectExt;
 use cpui::Ui;

@@ -28,7 +28,7 @@
 
 ## 发布状态摘要
 
-当前源码版本 **v0.3.2**(`package.json`)。Windows 与 Linux 桌面端共用 CPUI 原生桌面壳(无 WebView2、无 Web 控制台);Linux 另保留无界面形态(单 musl 静态二进制 + systemd 用户单元,只提供 HTTP API;0.3.2 起不随 Release 发布),Docker 仍为无界面镜像。
+当前源码版本 **v0.3.3**(`package.json`)。Windows 与 Linux 桌面端共用 CPUI 原生桌面壳(无 WebView2、无 Web 控制台);Linux 另保留无界面形态(单 musl 静态二进制 + systemd 用户单元,只提供 HTTP API;0.3.2 起不随 Release 发布),Docker 仍为无界面镜像。
 
 | 平台 | 状态 | 备注 |
 |---|---|---|

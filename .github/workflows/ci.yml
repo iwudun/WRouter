@@ -60,7 +60,7 @@ jobs:
         working-directory: backend
 
   # P1 起：CPUI 原生桌面壳（desktop/ workspace 的 wrouter-desktop crate）。
-  # Windows runner 覆盖 msvc 目标、资源嵌入与交互/快照基线。
+  # Windows runner 覆盖 msvc 目标、资源嵌入与交互集成测试。
   desktop:
     runs-on: windows-latest
     steps:
@@ -81,7 +81,7 @@ jobs:
           cargo clippy -- -D warnings
           cargo test
 
-  # Linux 桌面壳：同一份 UI 源码在 Linux 目标上覆盖平台适配、快照基线（tests/snapshots/linux）。
+  # Linux 桌面壳：同一份 UI 源码在 Linux 目标上覆盖平台适配与集成测试。
   desktop-linux:
     runs-on: ubuntu-latest
     steps:

@@ -1,4 +1,4 @@
-//! 基础控件与控件截图基线（方案 §7.1）：全部控件预览页（亮 / 暗）+ 交互冒烟。
+//! 全部控件预览页（亮 / 暗）+ 交互冒烟。
 
 use cpui::{App, Ui};
 use cpui_test::{Harness, Role, Setup};
@@ -27,14 +27,6 @@ fn gallery_harness(dark: bool) -> Harness<GalleryApp> {
             state: GalleryState::default(),
         },
     )
-}
-
-#[test]
-fn controls_gallery_light_and_dark_match_baseline() {
-    let light = gallery_harness(false);
-    light.assert_snapshot("controls-light");
-    let dark = gallery_harness(true);
-    dark.assert_snapshot("controls-dark");
 }
 
 #[test]

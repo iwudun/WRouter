@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#system-requirements)
-[![Version](https://img.shields.io/badge/version-0.3.2-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.3-blue)](https://github.com/iwudun/WRouter/releases)
 
 **English** | [简体中文](README_ZH.md)
 

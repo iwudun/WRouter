@@ -26,7 +26,7 @@ Windows `x86_64-pc-windows-msvc` + `+crt-static`，Linux 构建/测试用 `--tar
 | `src/ui/` | 主题 token 映射、版式常量、字体装配、lucide→cpui 图标映射、i18n（`TextKey` 791 条，zh/en 穷尽匹配，手工维护）、基础控件、`format.rs`（`number_text`/`format_weight`） |
 | `src/features/` | 按域聚合的视图与状态：config / shell / quickstart / settings / gateway / prefs / api_keys / model_groups / providers / call_logs / usage_stats / call_log_detail。`providers/` 内分 `detail/`（视图+状态）、`state/`、`model/`、`model_ops/`；`api_keys/`、`model_groups/`、`call_log_detail/` 等长域同样按子模块组织（公开路径由 `mod.rs` re-export 保持） |
 | `src/widgets/` | 自绘组件：宽表、图表、使用日历、排行、Markdown（`markdown/`）、JSON 树、会话查看器（`conversation/`）、日志正文查看器（`log_body/`） |
-| `tests/` | cpui-test 集成用例（按键定位、虚拟时钟、像素快照基线按 OS 分目录 `snapshots/{windows,linux}`，各 68 张）、字体、SSE、后端生命周期；快照测试按域命名：`api_keys_model_groups_snapshots.rs`、`providers_list_snapshots.rs`、`provider_detail_snapshots.rs`、`call_logs_usage_stats_snapshots.rs`、`call_log_detail_snapshots.rs`、`quickstart_snapshots.rs`、`settings_snapshots.rs` |
+| `tests/` | cpui-test 集成用例（按键定位、虚拟时钟、几何与无障碍断言）、字体、SSE、后端生命周期 |
 
 ## 按问题找入口
 
@@ -34,7 +34,7 @@ Windows `x86_64-pc-windows-msvc` + `+crt-static`，Linux 构建/测试用 `--tar
 |---|---|
 | 管理面 RPC / 结果落地 | `client/management.rs` 方法表 → `app/rpc.rs` 分发 → `app/rpc/<域>.rs` → `features/<域>/state*` → `view*.rs` → `wr-viewmodel` → `desktop/tests/` 对应用例 |
 | 文案 / i18n | `ui/i18n/{keys,zh,en}.rs` 四步（枚举 → zh → en → `ALL`）+ `ui/i18n/mod.rs` 守卫测试；改键前全仓 grep 引用 |
-| 界面区块 | `features/<域>/view*.rs` 或 `ui/components/` / `widgets/`；对应快照：路由密钥/模型分组 → `api_keys_model_groups_snapshots.rs`；供应商列表 → `providers_list_snapshots.rs`；供应商详情 → `provider_detail_snapshots.rs`；调用日志/用量统计 → `call_logs_usage_stats_snapshots.rs`；日志详情 → `call_log_detail_snapshots.rs`；快速开始/设置 → `quickstart_snapshots.rs` / `settings_snapshots.rs` |
+| 界面区块 | `features/<域>/view*.rs` 或 `ui/components/` / `widgets/`；交互测试按域放在 `desktop/tests/` |
 | 供应商域 | `features/providers/{page,detail,list,endpoints,models,model_form,models_fetch,credentials,connectivity,speedtest,advanced,dialogs}.rs`；状态/逻辑在 `detail/`、`state/`、`model/`、`model_ops/` |
 | 日志解析/预览 | `wr-viewmodel/src/logs/{stream_aggregate,body_preview,body_core,format,partial_json}.rs` + `dto/logs.rs`；界面 `widgets/{log_body,conversation,json_tree}` 与 `features/call_log_detail/` |
 
@@ -42,7 +42,7 @@ Windows `x86_64-pc-windows-msvc` + `+crt-static`，Linux 构建/测试用 `--tar
 
 - 生产文件目标 ≤ 800 行、硬上限 1,000 行（i18n 三表与测试文件豁免）；生产 ≥ 200 行函数清零为硬门，≥ 100 行函数仅作观察、不作门禁。
 - 子模块命名不得与同级视图模块同名；拆目录后保持原模块路径（`mod.rs` re-export 既有公开项）。
-- 新代码测试放置：状态机/纯逻辑单测用外挂 `*_tests.rs` 或 `<模块>/tests.rs`；视图辅助、快照与交互测试放 `desktop/tests/`；不批量迁移存量内联测试。
+- 新代码测试放置：状态机/纯逻辑单测用外挂 `*_tests.rs` 或 `<模块>/tests.rs`；视图辅助与交互测试放 `desktop/tests/`；不批量迁移存量内联测试。
 - 公共组件仅抽「≥ 3 个 feature 且 ≥ 20 行、视觉完全同构」的块（当前确认弹窗/section helper 未达门槛，不抽）。
 
 ## 常用命令
@@ -61,10 +61,6 @@ cargo test
 CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu cargo fmt -- --check
 CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu cargo clippy --all-targets -- -D warnings
 CARGO_BUILD_TARGET=x86_64-unknown-linux-gnu cargo test
-
-# 更新/核对快照基线（改动界面后；按当前 OS 写 snapshots/<system>/）
-CPUI_UPDATE_SNAPSHOTS=1 cargo test --test <name>   # 重录后逐张目检差异
-cargo test --test <name>                            # 默认模式逐像素对比
 
 # 构建 release 与安装包（仓库根）
 node scripts/build-desktop.mjs        # Windows：NSIS 安装包 + 裸 exe
@@ -91,4 +87,4 @@ AppImage 工具固定为 1.9.1 并校验 SHA-256；离线环境可用 `APPIMAGET
 - Linux 平台差异：数据目录 `~/.wrouter`、日志 `~/.wrouter/logs`；系统外观由 CPUI XDG Portal 解析并在「跟随系统」下回填；剪贴板走 X11/XWayland（无 X11 时 `wl-copy` 兜底）；开机自启写 `~/.config/autostart/wrouter.desktop`（AppImage 下 `Exec` 指向 `$APPIMAGE` 而非临时挂载路径）；外链走 `xdg-open`。Linux 桌面二进制仅动态依赖 glibc ≥ 2.28（其余图形库 dlopen）。
 - 分配器：桌面壳与 `wr-cli` 入口均注册 mimalloc 全局分配器，避免 glibc 多 arena 跨线程释放后的 RSS 高水位留存。
 - 桌面壳内置后端，与无界面 `wrouter.service` 不能同时运行；Linux 上先停 systemd 用户服务再启动桌面壳。
-- 快照测试含时间字段时必须固定时区/UTC 串，避免跨时区 CI 像素差异；宽内容页使用 `layout::inner_width(ui, compact)`（见 LESSONS L-043）。
+- 集成测试涉及时间展示时，夹具用固定 UTC 串或 `local_datetime_iso`，避免跨时区断言漂移；宽内容页使用 `layout::inner_width(ui, compact)`（见 LESSONS L-043）。

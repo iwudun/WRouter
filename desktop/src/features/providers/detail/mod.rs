@@ -247,7 +247,7 @@ fn header(
                     .text_size(13.5)
                     .font_semibold()
                     .truncate();
-                ui.badge(t(lang, TextKey::Provider));
+                ui.badge(t(lang, TextKey::Provider)).primary();
             });
         if let Some(next) = enabled_toggle(ui, enabled, !editable, lang)
             && editable

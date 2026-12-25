@@ -38,7 +38,7 @@ curl -s -X POST http://127.0.0.1:3462/api/wr/rpc \
 
 - **改界面没生效**:`npm run dev` 每次启动会重建 `wrouter-desktop`(壳与后端同进程,任何 Rust 改动都要重新编译);发布态确认安装包是新构建。
 - **装的程序管理面异常**:确认随包 `wrouter-capabilities.json` 与 exe 同目录;`packaging/verify-resource-origin.ps1` 可复现核查。旧版本遗留的 `frontend\` 目录与 VC DLL 会由新安装器清理。
-- **快照/字体细节**:字体使用内嵌官方未修改 TTF(MiSans + Inter Variable),不会回落到系统字体;许可声明见关于页与 `THIRD_PARTY_NOTICES.md`。
+- **字体细节**:字体使用内嵌官方未修改 TTF(MiSans + Inter Variable),不会回落到系统字体;许可声明见关于页与 `THIRD_PARTY_NOTICES.md`。
 
 ### 1.5 Linux 桌面端与无界面形态 / Docker 没有 GUI
 
@@ -212,7 +212,7 @@ Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:
 | TD-13 | OAuth / RBAC 未实现 | Accepted | 无 OAuth 账户连接器、无多用户/RBAC |
 | TD-14 | Linux 与 Docker 无网页控制台(0.3.0 破坏性变更) | Accepted | 网页控制台退场;Docker 与无界面 Linux 管理走 HTTP API(见 08);Linux 桌面端自 0.3.1 起使用与 Windows 相同的 CPUI 原生壳;旧 RPM `frontend` 目录随升级移除,手工复制的 systemd 单元需按新模板更新 |
 | TD-15 | Interactions 反向转换与 P6 扩展 | Accepted | P5 的 Interactions → OpenAI Chat/Responses、P6 的 Anthropic/Gemini → Interactions 未实施;跨协议暂不支持多模态、签名/加密推理、内置工具、状态引用与未知 step。原生 Relay 与 Chat/Responses 正向 JSON+SSE 已实现 |
-| TD-16 | CPUI 非文本选择与跨机视觉 | Accepted | 不做跨 widget 拖选(整块复制按钮 + 单段选择);像素快照基线按 OS 记录(windows/linux 各 68 张),跨机文字渲染可能有细微差异 |
+| TD-16 | CPUI 非文本选择与跨机视觉 | Accepted | 不做跨 widget 拖选(整块复制按钮 + 单段选择);跨机文字渲染可能有细微差异(像素快照基线已于 2026-12-25 全部裁剪) |
 | TD-17 | Linux 桌面端真机交互验收 | Open | 已在 WSL + Xvfb 验证 glibc 2.28 二进制启动、内嵌后端、剪贴板回环与全部桌面测试;GNOME/KDE 的 X11 与 Wayland 实机（输入法、文件对话框、自定义标题栏/缩放）待确认 |
 
 ## 3. 快速链接
