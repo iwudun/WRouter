@@ -340,6 +340,110 @@ fn apply_gateway_address_rebinds_and_persists() {
 }
 
 #[test]
+fn apply_gateway_address_same_port_switches_host() {
+    let (settings, web_port, gateway_port) = test_settings("apply-same-port");
+    let (stop_tx, handle) = spawn_server(settings);
+
+    assert!(
+        wait_for_health(web_port, Duration::from_secs(60)),
+        "管理面未就绪(port={web_port})"
+    );
+    assert!(
+        wait_for_gateway(gateway_port, Duration::from_secs(30)),
+        "初始网关未监听(port={gateway_port})"
+    );
+
+    // 同端口 127.0.0.1 → 0.0.0.0：新旧绑定地址重叠，不能预绑定，
+    // 必须排空旧监听后重绑，不能报 EADDRINUSE。
+    let to_lan = format!("[{{\"host\":\"0.0.0.0\",\"port\":{gateway_port}}}]");
+    let response = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "applyGatewayAddress",
+        &to_lan,
+    )
+    .expect("同端口切 0.0.0.0 请求失败");
+    assert!(
+        response.starts_with("HTTP/1.1 200"),
+        "同端口切 0.0.0.0 未返回 200: {response}"
+    );
+    assert!(
+        response.contains("\"gatewayBindHost\":\"0.0.0.0\""),
+        "回执未报告 0.0.0.0 绑定: {response}"
+    );
+    assert!(
+        response.contains(&format!(
+            "\"gatewayEndpoint\":\"http://127.0.0.1:{gateway_port}\""
+        )),
+        "通配绑定展示端点应回落回环: {response}"
+    );
+    assert!(
+        wait_for_gateway(gateway_port, Duration::from_secs(15)),
+        "切到 0.0.0.0 后网关不可达(port={gateway_port})"
+    );
+    assert!(
+        wait_for_health(web_port, Duration::from_secs(10)),
+        "切到 0.0.0.0 后管理面不可用(port={web_port})"
+    );
+    let control = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "getRuntimeControl",
+        "[]",
+    )
+    .expect("getRuntimeControl 请求失败");
+    assert!(
+        control.contains("\"gatewayBindHost\":\"0.0.0.0\""),
+        "运行时控制未报告 0.0.0.0 绑定: {control}"
+    );
+    let config = rpc_call(web_port, "test-service-control-token", "getConfig", "[]")
+        .expect("getConfig 请求失败");
+    assert!(
+        config.contains("\"HOST\":\"0.0.0.0\""),
+        "同端口切换的 host 未持久化: {config}"
+    );
+    assert!(
+        config.contains(&format!("\"PORT\":{gateway_port}")),
+        "同端口切换后端口不应变化: {config}"
+    );
+
+    // 再切回 127.0.0.1（同样是同端口重叠场景）。
+    let to_loopback = format!("[{{\"host\":\"127.0.0.1\",\"port\":{gateway_port}}}]");
+    let response = rpc_call(
+        web_port,
+        "test-service-control-token",
+        "applyGatewayAddress",
+        &to_loopback,
+    )
+    .expect("同端口切回 127.0.0.1 请求失败");
+    assert!(
+        response.starts_with("HTTP/1.1 200"),
+        "同端口切回 127.0.0.1 未返回 200: {response}"
+    );
+    assert!(
+        response.contains("\"gatewayBindHost\":\"127.0.0.1\""),
+        "切回后回执未报告 127.0.0.1 绑定: {response}"
+    );
+    assert!(
+        wait_for_gateway(gateway_port, Duration::from_secs(15)),
+        "切回 127.0.0.1 后网关不可达(port={gateway_port})"
+    );
+    let config = rpc_call(web_port, "test-service-control-token", "getConfig", "[]")
+        .expect("切回后 getConfig 请求失败");
+    assert!(
+        config.contains("\"HOST\":\"127.0.0.1\""),
+        "切回后的 host 未持久化: {config}"
+    );
+
+    let _ = stop_tx.send(());
+    let result = handle.join().expect("后端线程 panic");
+    assert!(
+        result.is_ok(),
+        "run_serve_with_shutdown 返回错误: {result:?}"
+    );
+}
+
+#[test]
 fn stop_service_stops_the_process_by_itself() {
     let (settings, web_port, _gateway_port) = test_settings("stop");
     // **不注入任何停机信号** —— 服务必须靠页面「停止服务」自己停下来。

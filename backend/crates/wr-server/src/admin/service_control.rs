@@ -87,8 +87,9 @@ pub fn svc_set_gateway_enabled(state: &AdminState, args: &[Value]) -> Result<Val
     }))
 }
 
-/// RPC `applyGatewayAddress`:校验并预绑定新地址，保存配置后热切换网关面。
-/// 管理面监听保持不变；失败时恢复旧配置，旧 listener 继续服务。
+/// RPC `applyGatewayAddress`:校验网关地址并热切换网关面。换端口时预绑定新
+/// listener；同端口换 host 时新旧绑定地址重叠，交给网关任务排空旧监听后自绑。
+/// 管理面监听保持不变；失败时恢复旧配置并重新绑回旧地址。
 pub async fn svc_apply_gateway_address(
     state: &AdminState,
     args: &[Value],
@@ -145,10 +146,18 @@ pub async fn svc_apply_gateway_address(
         }));
     }
 
-    // 先真正绑定新端口，失败时旧监听完全不受影响。
-    let listener = TcpListener::bind((host.as_str(), port))
-        .await
-        .map_err(|error| format!("无法绑定 {host}:{port}：{error}"))?;
+    // 换端口时先真正绑定新端口，失败时旧监听完全不受影响。
+    // 同端口换 host 时新旧绑定地址重叠（如 127.0.0.1 ↔ 0.0.0.0），
+    // 旧监听释放前无法预绑定，交给网关任务排空旧监听后再自绑。
+    let listener = if port == current.port {
+        None
+    } else {
+        Some(
+            TcpListener::bind((host.as_str(), port))
+                .await
+                .map_err(|error| format!("无法绑定 {host}:{port}：{error}"))?,
+        )
+    };
     let address = GatewayAddress {
         host: host.clone(),
         port,

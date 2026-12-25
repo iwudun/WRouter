@@ -589,7 +589,8 @@ async fn wait_for_value(
 ///   收尾)→ 释放监听 → 管理面继续服务(用户仍能看状态/改配置/恢复);
 /// - **恢复**:重新 bind 当前地址并继续服务。若 bind 失败(端口被别人占走),
 ///   记 error 状态并重试,**不影响管理面**;
-/// - **热切换**:管理面先预绑定新 listener，本任务排空旧连接后切换到新 listener;
+/// - **热切换**:换端口时管理面预绑定新 listener；同端口换 host 时新旧
+///   绑定地址重叠，改由本任务排空旧监听后自行 bind。排空旧连接后切换到新监听;
 /// - **整进程停机**:`global_stop` 到达 → 与管理面一起优雅退出。
 async fn run_gateway_face(
     router: axum::Router,
@@ -640,25 +641,34 @@ async fn run_gateway_face(
                 match tokio::net::TcpListener::bind((address.host.as_str(), address.port)).await {
                     Ok(listener) => listener,
                     Err(error) => {
-                        tracing::warn!(
-                            target: "wrouter.gateway",
-                            %error,
-                            address = %address.endpoint_url(),
-                            "网关面恢复失败(保持暂停,稍后重试)"
-                        );
-                        control.set_gateway_error(Some(format!(
-                            "bind {} failed: {error}",
-                            address.endpoint_url()
-                        )));
+                        let is_apply_failure = pending_apply.is_some();
+                        let bind_error = format!("bind {} failed: {error}", address.endpoint_url());
+                        if is_apply_failure {
+                            tracing::warn!(
+                                target: "wrouter.gateway",
+                                %error,
+                                address = %address.endpoint_url(),
+                                "网关面地址切换失败,回退旧地址"
+                            );
+                        } else {
+                            tracing::warn!(
+                                target: "wrouter.gateway",
+                                %error,
+                                address = %address.endpoint_url(),
+                                "网关面恢复失败(保持暂停,稍后重试)"
+                            );
+                        }
+                        control.set_gateway_error(Some(bind_error.clone()));
                         control.set_gateway_running(false);
                         if let Some(respond) = pending_apply.take() {
-                            let _ = respond.send(Err(format!(
-                                "bind {} failed: {error}",
-                                address.endpoint_url()
-                            )));
+                            let _ = respond.send(Err(bind_error));
                         }
                         control.set_gateway_applying(false);
-                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        // 地址切换失败时管理面已回滚配置，pending_address 已清空，
+                        // 立即重绑 current_address(旧地址)；普通恢复失败保留 3 秒退避。
+                        if !is_apply_failure {
+                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        }
                         continue;
                     }
                 }
@@ -715,7 +725,7 @@ async fn run_gateway_face(
                     to = %request.address.endpoint_url(),
                     "网关面地址切换已受理,排空旧连接"
                 );
-                pending_listener = Some(request.listener);
+                pending_listener = request.listener;
                 pending_address = Some(request.address);
                 pending_apply = Some(request.respond);
                 control.set_gateway_applying(true);

@@ -139,11 +139,12 @@ impl GatewayAddress {
     }
 }
 
-/// 网关任务收到的热切换请求。listener 已由管理面预绑定，切换到它不会
-/// 因为端口竞争失败；respond 在新的监听真正生效后回执。
+/// 网关任务收到的热切换请求。换端口时 listener 已由管理面预绑定，切换到它
+/// 不会因为端口竞争失败；同端口换 host 时新旧绑定地址重叠，listener 为
+/// `None`，由网关任务排空旧监听后自行 bind。respond 在新的监听真正生效后回执。
 pub struct GatewayAddressApply {
     pub address: GatewayAddress,
-    pub listener: TcpListener,
+    pub listener: Option<TcpListener>,
     pub respond: oneshot::Sender<Result<(), String>>,
 }
 
@@ -272,11 +273,12 @@ impl ServiceControl {
             .take()
     }
 
-    /// 提交已预绑定的新 listener，返回新监听生效后的回执。
+    /// 提交换绑地址请求（listener 为 `None` 时由网关任务排空旧监听后自绑），
+    /// 返回新监听生效后的回执。
     pub fn apply_gateway_address(
         &self,
         address: GatewayAddress,
-        listener: TcpListener,
+        listener: Option<TcpListener>,
     ) -> Result<oneshot::Receiver<Result<(), String>>, String> {
         let (respond, receiver) = oneshot::channel();
         self.gateway_apply_tx
