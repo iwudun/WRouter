@@ -1,6 +1,7 @@
 //! 基础控件预览页（方案 §7.1）：全部控件走 CPUI 内建 + 主题 token。
 //! 只用于控件截图基线与人工对照，不接入生产壳。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::Ui;
 
 use crate::ui::components::{field, surface};
@@ -100,7 +101,9 @@ pub fn gallery(ui: &mut Ui<'_>, state: &mut GalleryState) {
                 ui.switch(&mut state.switch, "Switch");
                 ui.checkbox(&mut state.checkbox, "Checkbox");
                 let select_options = [("a", "Alpha"), ("b", "Beta")];
-                ui.select(&mut state.select, &select_options).w(140.0);
+                ui.select_adaptive(&mut state.select, &select_options)
+                    .w(140.0)
+                    .changed();
                 let combo_options = [("a", "Alpha"), ("b", "Beta"), ("c", "Gamma")];
                 ui.combobox(&mut state.combo, &combo_options)
                     .placeholder("Combobox")

@@ -193,69 +193,96 @@ fn step_cards(
 ) {
     let lang = input.lang;
     let theme = ui.theme();
-    let columns = if input.compact { 1 } else { 3 };
-    ui.grid_cols(columns).w_fill().children(|ui| {
-        for def in &STEPS {
-            let active = state.tab == def.tab;
-            let icon_color = if active {
-                theme.accent
-            } else {
-                theme.muted_foreground
-            };
-            let mut cell = ui.container(
-                Style::column()
-                    .w_fill()
-                    .items_start()
-                    .gap(6.0)
-                    .p(16.0)
-                    .bg(theme.surface),
-            );
-            if active {
-                cell = cell.bg(theme.accent.alpha(0.05));
-            } else {
-                cell = cell.hover(|style| style.bg(theme.muted.alpha(0.4)));
+    if input.compact {
+        ui.column().w_fill().children(|ui| {
+            for (index, def) in STEPS.iter().enumerate() {
+                if index > 0 {
+                    ui.container(Style::row().w_fill().h(1.0).bg(theme.border));
+                }
+                step_card(ui, def, lang, state, outcome);
             }
-            let ((), response) = cell.children_with_response(|ui| {
-                let title = format!("{}、{}", def.step, t(lang, def.title));
-                if ui
-                    .button(title)
-                    .icon(icons::icon_source(def.icon, icon_color))
-                    .ghost()
-                    .aria_role(Role::Tab)
-                    .clicked()
-                {
-                    state.tab = def.tab;
+        });
+    } else {
+        ui.row().w_fill().min_w(0.0).items_stretch().children(|ui| {
+            for (index, def) in STEPS.iter().enumerate() {
+                if index > 0 {
+                    ui.container(Style::row().w(1.0).bg(theme.border))
+                        .self_stretch();
                 }
-                ui.text(t(lang, def.description))
-                    .text_size(11.0)
-                    .line_height(16.0)
-                    .text_color(theme.muted_foreground);
-                let mut action = ui.button(t(lang, def.action)).small();
-                if active {
-                    action = action
-                        .primary()
-                        .icon_end(icons::icon_source("ArrowRight", theme.accent_foreground));
-                } else {
-                    action = action
-                        .outline()
-                        .icon_end(icons::icon_source("ArrowRight", theme.foreground));
+                step_card(ui, def, lang, state, outcome);
+            }
+        });
+    }
+}
+
+fn step_card(
+    ui: &mut Ui<'_>,
+    def: &StepDef,
+    lang: Lang,
+    state: &mut QuickstartUiState,
+    outcome: &mut QuickstartOutcome,
+) {
+    let theme = ui.theme();
+    let active = state.tab == def.tab;
+    let icon_color = if active {
+        theme.accent
+    } else {
+        theme.muted_foreground
+    };
+    let mut cell = ui.container(
+        Style::column()
+            .w_fill()
+            .min_w(0.0)
+            .self_stretch()
+            .items_start()
+            .gap(6.0)
+            .p(16.0)
+            .bg(theme.surface),
+    );
+    if active {
+        cell = cell.bg(theme.accent.alpha(0.05));
+    } else {
+        cell = cell.hover(move |style| style.bg(theme.muted.alpha(0.4)));
+    }
+    let ((), response) = cell.children_with_response(|ui| {
+        let title = format!("{}、{}", def.step, t(lang, def.title));
+        if ui
+            .button(title)
+            .icon(icons::icon_source(def.icon, icon_color))
+            .ghost()
+            .aria_role(Role::Tab)
+            .clicked()
+        {
+            state.tab = def.tab;
+        }
+        ui.text(t(lang, def.description))
+            .text_size(11.0)
+            .line_height(16.0)
+            .text_color(theme.muted_foreground);
+        let mut action = ui.button(t(lang, def.action)).small();
+        if active {
+            action = action
+                .primary()
+                .icon_end(icons::icon_source("ArrowRight", theme.accent_foreground));
+        } else {
+            action = action
+                .outline()
+                .icon_end(icons::icon_source("ArrowRight", theme.foreground));
+        }
+        if action.clicked() {
+            outcome.navigate = Some(match def.route {
+                StepRoute::SettingsGateway => {
+                    Route::Settings(crate::features::shell::SettingsPage::Gateway)
                 }
-                if action.clicked() {
-                    outcome.navigate = Some(match def.route {
-                        StepRoute::SettingsGateway => {
-                            Route::Settings(crate::features::shell::SettingsPage::Gateway)
-                        }
-                        StepRoute::ApiKeys => Route::ApiKeys,
-                        StepRoute::Providers => Route::Providers,
-                    });
-                }
+                StepRoute::ApiKeys => Route::ApiKeys,
+                StepRoute::Providers => Route::Providers,
             });
-            // 整张卡片（标题、说明与留白）都是切页签的有效区域；操作按钮导航时不切页签。
-            if response.clicked() {
-                state.tab = def.tab;
-            }
         }
     });
+    // 整张卡片（标题、说明与留白）都是切页签的有效区域；操作按钮导航时不切页签。
+    if response.clicked() {
+        state.tab = def.tab;
+    }
 }
 
 fn config_unavailable(

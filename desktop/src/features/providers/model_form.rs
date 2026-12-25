@@ -4,6 +4,7 @@
 //! 重名 / 空名 / 输出类型为空 / 价格非法时就地提示并禁用确认；保存成功后等
 //! `saveConfig` 回包再关弹窗，失败保留现场（S5）。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
 use wr_viewmodel::dto::config::AppConfig;
 use wr_viewmodel::dto::providers::{GatewayProviderConfig, ProviderEndpointProtocol as Wire};
@@ -354,7 +355,7 @@ fn binding_section(ui: &mut Ui<'_>, form: &mut ModelFormState, editable: bool, l
                 }
                 let select_label = t(lang, TextKey::ProtocolBinding).to_owned();
                 if ui
-                    .select(&mut value, &options)
+                    .select_adaptive(&mut value, &options)
                     .w_fill()
                     .disabled(!editable)
                     .aria_label(select_label)
@@ -374,7 +375,7 @@ fn binding_section(ui: &mut Ui<'_>, form: &mut ModelFormState, editable: bool, l
                 }
                 let select_label = t(lang, TextKey::DecisionProtocolBinding).to_owned();
                 if ui
-                    .select(&mut value, &options)
+                    .select_adaptive(&mut value, &options)
                     .w_fill()
                     .disabled(!editable)
                     .aria_label(select_label)

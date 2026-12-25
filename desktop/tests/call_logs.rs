@@ -572,6 +572,41 @@ fn credential_select_sends_id_and_keeps_stale_synthetic_option() {
 }
 
 #[test]
+fn model_filter_popup_width_adapts_to_long_options() {
+    let long_model =
+        "Provider One/very-long-model-name-that-is-wider-than-the-trigger-2026-preview";
+    let page = page_with(
+        vec![ok_entry()],
+        json!({
+            "options": {
+                "credentials": [{"id": "key_1", "name": "Key One"}],
+                "models": [long_model]
+            }
+        }),
+    );
+    let (mut h, _) = open_page(page, Lang::Zh);
+    let combo_rect = h.get(Role::ComboBox, "筛选调用日志模型").rect();
+    h.click(Role::ComboBox, "筛选调用日志模型");
+    h.frame();
+    let option_rect = h.get(Role::ListBoxOption, long_model).rect();
+    assert!(
+        option_rect.w > combo_rect.w,
+        "弹层宽度应随最长选项撑开：option={option_rect:?} trigger={combo_rect:?}"
+    );
+    assert!(
+        option_rect.w >= 300.0,
+        "长模型名不应被触发框 168px 截断：option={option_rect:?}"
+    );
+    h.click(Role::ListBoxOption, long_model);
+    h.frame();
+    assert_eq!(
+        h.app.ui_state.call_logs.filter.model.as_deref(),
+        Some(long_model),
+        "长选项可正常选中"
+    );
+}
+
+#[test]
 fn pagination_bar_shows_range_and_disables_edges() {
     let page = page_with(
         vec![ok_entry(), rejected_entry()],

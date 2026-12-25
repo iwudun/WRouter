@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
 use wr_viewmodel::api_keys::{
     AddApiKeyDraft, ApiKeyExpirationPreset, QuotaWindowChoice, create_api_key_list,
@@ -602,7 +603,7 @@ fn api_key_quota(
                 }
                 let window_label = t(lang, TextKey::StatisticsWindow).to_owned();
                 let window_changed = ui.field(window_label.clone()).children(|ui| {
-                    ui.select(&mut window_value, &window_options)
+                    ui.select_adaptive(&mut window_value, &window_options)
                         .disabled(disabled)
                         .aria_label(window_label)
                         .changed()
@@ -722,7 +723,7 @@ fn api_key_model_restrictions(
                 .p(10.0)
                 .rounded(theme.radius)
                 .border(1.0, theme.border)
-                .bg(theme.background.alpha(0.6)),
+                .bg(crate::ui::theme::tokens(&theme).surface_inset),
         )
         .children(|ui| {
             if model_options.len() > 8 {

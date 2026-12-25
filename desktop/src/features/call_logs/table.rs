@@ -11,7 +11,7 @@ use wr_viewmodel::datetime::format_datetime_seconds;
 use wr_viewmodel::dto::logs::CallLogEntry;
 use wr_viewmodel::format::{format_compact_number, format_cost, format_duration};
 
-use crate::features::call_logs::state::status_keys::status_label_key;
+use crate::features::call_logs::state::status_keys::{status_label_key, status_tone};
 use crate::features::call_logs::{CallLogsContext, CallLogsUiState};
 use crate::ui::ClipboardFn;
 use crate::ui::feedback;
@@ -435,15 +435,9 @@ pub fn row_cells(
     // 5) 状态徽标（悬停给 HTTP 码与结束原因）。
     wide_table::cell(ui, columns[5], |ui| {
         let label = t(lang, status_label_key(status));
-        let badge = ui.badge(label);
-        let badge = match status {
-            CallLogStatus::Pending => badge.warning(),
-            CallLogStatus::Processing => badge.primary(),
-            CallLogStatus::Completed => badge.success(),
-            CallLogStatus::Failed => badge.danger(),
-            CallLogStatus::Canceled => badge,
-        };
-        badge.when_some(status_tooltip(item), |badge, tip| badge.tooltip(tip));
+        ui.badge(label)
+            .tone(status_tone(status))
+            .when_some(status_tooltip(item), |badge, tip| badge.tooltip(tip));
     });
 
     // 6) 用量：两行（约数）；展开区用精确值。

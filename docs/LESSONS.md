@@ -62,6 +62,7 @@
 | [L-046](#l-046) | 纯结构拆分先冻结基线、只做等价搬家，像素差异先回退不重录 | 1 | — |
 | [L-047](#l-047) | 同端口换 host 不能预绑定；切换失败立即回退旧地址 | 1 | — |
 | [L-048](#l-048) | 大响应预览须设预算；mimalloc 留存按分配线程回收 | 1 | — |
+| [L-049](#l-049) | CPUI select 弹层宽度锁死触发框；长选项用自适应下拉 | 1 | — |
 
 ---
 
@@ -519,3 +520,12 @@
 - **why**：0.3.2 Linux 实测 WRouter 空闲 100+MB、使用约 200MB；385KB 合成响应在旧版打开详情响应标签峰值 208MB、离开后仍 184MB。排查发现 CPUI `Context` 大量布局/文本缓存分配为大块且离开后不释放，同时 mimalloc 的 `malloc_huge/committed` 在 UI 线程 `mi_collect` 后几乎不降（留存来自 RPC/Tokio 线程堆）。加预览预算、页面/隐藏释放与线程级空闲回收后，同流程峰值 131MB、离开后 104MB，冷启动空闲 64MB。
 - **证据**：seen 1（2026-12-25，`desktop/src/features/call_log_detail/{state,response_tab}.rs`、`desktop/src/platform/memory.rs`、`desktop/src/runtime/threads.rs`、`desktop/src/backend/mod.rs`；WSL Ubuntu Xvfb 对照 0.3.2 AppImage 与本地 release 二进制）。
 - **应用**：给 CPUI 即时模式页面加大预览/大列表时先做字符或条目预算；使用 mimalloc 且存在多线程分配/跨线程释放时，回收点要放在各长期线程；页面切换/窗口不可见是释放可重建缓存的时机。
+
+### L-049
+
+**CPUI 0.4.1 的 `ui.select` 弹层宽度锁死触发框；长选项必须改用自适应下拉**
+
+- **规则**：项目内下拉交互统一用 `ui::components::select::UiSelectExt::select_adaptive`（`use crate::ui::components::select::UiSelectExt;`）：触发框仍可 `.w(168.0)` / `.w_fill()` / `.small()` / `.disabled()` / `.disabled_options()` / `.aria_label()`，弹层改用 `ui.dropdown_menu` 按最长选项自动撑开并保留 `Role::ComboBox` / `Role::ListBoxOption` 与 `aria_value` 当前显示值；构建器标 `#[must_use]` 且不会自动占位，链尾必须调用 `.changed()` 或 `.response()`。不要再新增裸 `ui.select`。
+- **why**：CPUI 0.4.1 `select.rs` 把弹层宽度设为触发框本地宽度，调用日志模型筛选固定 168px 时 `Agnes/agnes-2.5-flash` 等长模型名在面板中被截断；`dropdown_menu` 的 `Place::Anchored` 面板按内容宽度自适应。
+- **证据**：seen 1（2026-12-25，`desktop/src/ui/components/select.rs`、`desktop/tests/call_logs.rs::model_filter_popup_width_adapts_to_long_options`）。
+- **应用**：新增或改造 CPUI 下拉筛选 / 表单选择；先确认弹层是否随最长选项自适应，再检查触发框与无障碍语义是否保留。

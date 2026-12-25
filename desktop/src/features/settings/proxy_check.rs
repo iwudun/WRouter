@@ -178,7 +178,7 @@ fn proxies_box(ui: &mut Ui<'_>, lang: Lang, check: &mut ProxyCheckState, presets
             .gap(8.0)
             .rounded(theme.radius)
             .border(1.0, theme.border)
-            .bg(theme.background.alpha(0.6)),
+            .bg(crate::ui::theme::tokens(&theme).surface_inset),
     )
     .children(|ui| {
         header_row(
@@ -285,7 +285,7 @@ fn targets_box(ui: &mut Ui<'_>, lang: Lang, check: &mut ProxyCheckState, targets
             .gap(8.0)
             .rounded(theme.radius)
             .border(1.0, theme.border)
-            .bg(theme.background.alpha(0.6)),
+            .bg(crate::ui::theme::tokens(&theme).surface_inset),
     )
     .children(|ui| {
         header_row(

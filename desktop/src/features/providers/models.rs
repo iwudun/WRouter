@@ -400,13 +400,7 @@ fn model_card(
     };
     let mut checkbox_changed = false;
     let mut card = ui.container(
-        Style::column()
-            .w_fill()
-            .min_w(0.0)
-            .gap(6.0)
-            .px(10.0)
-            .py(8.0)
-            .rounded(theme.radius)
+        crate::widgets::model_meta::model_card_style(&theme)
             .border(1.0, border_color)
             .bg(background),
     );
@@ -433,14 +427,11 @@ fn model_card(
                     .items_center()
                     .gap(4.0)
                     .children(|ui| {
-                        ui.container(Style::row().w_fill().min_w(0.0))
-                            .children(|ui| {
-                                ui.text(full_name.clone())
-                                    .text_size(12.5)
-                                    .font_medium()
-                                    .truncate()
-                                    .tooltip(full_name.clone());
-                            });
+                        ui.text(full_name.clone())
+                            .text_size(12.5)
+                            .font_medium()
+                            .truncate()
+                            .tooltip(full_name.clone());
                         if !check_mode {
                             let copied = feedback::is_copied(&detail.copied_model, &full_name);
                             let aria = if copied {
@@ -465,6 +456,7 @@ fn model_card(
                             }
                         }
                         if let Some(record) = check_record.as_ref() {
+                            ui.spacer();
                             check_badge(ui, lang, record);
                         }
                     });

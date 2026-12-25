@@ -14,10 +14,13 @@ const CONTROL_WIDTH: f32 = 44.0;
 
 /// 声明整行拖拽标题栏（含右侧三键）。
 pub fn title_bar(ui: &mut Ui<'_>, lang: Lang) {
+    let theme = ui.theme();
+    let chrome = crate::ui::theme::tokens(&theme).chrome;
     let maximized = ui.window_maximized();
     ui.row()
         .w_fill()
         .h(TITLE_BAR_HEIGHT)
+        .bg(chrome)
         .items_center()
         .drag_window()
         .children(|ui| {

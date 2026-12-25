@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::ui::components::select::UiSelectExt;
+
 impl ConversationUiState {
     /// 工具栏右侧的会话控件（搜索 / 角色筛选 / 开关 / 全部展开）。
     pub fn toolbar(&mut self, ui: &mut Ui<'_>, preview: &RequestBodyPreview, lang: Lang) {
@@ -28,7 +30,7 @@ impl ConversationUiState {
                     .w(190.0)
                     .small();
                 if ui
-                    .select(&mut role_filter, &role_options)
+                    .select_adaptive(&mut role_filter, &role_options)
                     .small()
                     .w(116.0)
                     .aria_label(role_aria)

@@ -2,6 +2,7 @@
 //! 头部（调用名 / 启用开关 / 删除）+ 聚合名 / 路由策略 / 目标模型池（拖拽排序、
 //! 快捷添加弹窗、自定义添加草稿行）+ L5 供应商变更草稿行。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Color, Style, Ui};
 use wr_viewmodel::dto::config::ModelGroupConfig;
 use wr_viewmodel::dto::providers::GatewayProviderConfig;
@@ -277,7 +278,7 @@ pub fn view(
                                 .collect();
                             let mut selected = strategy.to_owned();
                             let changed = ui
-                                .select(&mut selected, &options)
+                                .select_adaptive(&mut selected, &options)
                                 .w(240.0)
                                 .disabled(disabled)
                                 .aria_label(t(lang, TextKey::RoutingStrategy).to_owned())
@@ -348,6 +349,7 @@ fn panel_header(
             .truncate()
             .tooltip(format!("WRouter/{}", group.name.trim()));
         ui.badge(t(lang, TextKey::AggregateModel))
+            .primary()
             .tooltip(t(lang, TextKey::AggregateModel).to_owned());
         ui.spacer();
         let enabled = group_enabled(group);
@@ -497,7 +499,7 @@ fn target_provider_select(
     let mut provider_now = provider_value.to_owned();
     let provider_changed = {
         let mut select = ui
-            .select(&mut provider_now, &provider_select)
+            .select_adaptive(&mut provider_now, &provider_select)
             .w(160.0)
             .small()
             .disabled(disabled)
@@ -573,7 +575,7 @@ fn target_model_select(
     let mut model_now = model_value.to_owned();
     let model_disabled = disabled || provider_now.trim().is_empty();
     let model_changed = ui
-        .select(&mut model_now, &options)
+        .select_adaptive(&mut model_now, &options)
         .w(200.0)
         .small()
         .disabled(model_disabled)
@@ -873,7 +875,7 @@ fn quick_add_dialog(
                 .text_color(theme.muted_foreground);
                 let select_label = t(lang, TextKey::SelectModel).to_owned();
                 let changed = ui.field(t(lang, TextKey::Model).to_owned()).children(|ui| {
-                    ui.select(&mut quick_model, &model_options)
+                    ui.select_adaptive(&mut quick_model, &model_options)
                         .w_fill()
                         .aria_label(select_label)
                         .changed()

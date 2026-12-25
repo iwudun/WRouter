@@ -250,7 +250,8 @@ fn summary_bar(
                 ui.badge(t(lang, TextKey::Incomplete).to_owned()).warning();
             }
             ResponseTerminal::Unknown => {
-                let _ = ui.badge(t(lang, TextKey::TerminalStateUnknown).to_owned());
+                ui.badge(t(lang, TextKey::TerminalStateUnknown).to_owned())
+                    .warning();
             }
         }
         if let Some(reason) = summary.finish_reason.as_deref() {
@@ -429,7 +430,7 @@ fn flow_view(
                             .text_size(12.0)
                             .font_semibold()
                             .text_color(theme.accent);
-                        let _ = ui.badge(t(lang, TextKey::ToolCall).to_owned());
+                        ui.badge(t(lang, TextKey::ToolCall).to_owned()).primary();
                         ui.spacer();
                         let key = format!("flow-tool:{index}");
                         let copied_now = feedback::is_copied(copied, &key);
@@ -459,7 +460,8 @@ fn flow_view(
             });
         }
         if protocol == WireProtocol::Unknown {
-            let _ = ui.badge(t(lang, TextKey::ProtocolNotRecognizedParsedAsRawText).to_owned());
+            ui.badge(t(lang, TextKey::ProtocolNotRecognizedParsedAsRawText).to_owned())
+                .warning();
         }
     });
 }

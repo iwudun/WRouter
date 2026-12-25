@@ -491,6 +491,15 @@ fn lan_quick_switch_failure_shows_backend_reason_and_recovers() {
 fn model_card_shows_metadata_and_only_copy_action() {
     let (mut h, _) = zh_harness();
     h.click(Role::Tab, "3、获取模型");
+    let name = h.get(Role::Label, "Provider A/model-a");
+    let copy = h.get(Role::Button, "复制 Provider A/model-a");
+    let gap = copy.rect().x - (name.rect().x + name.rect().w);
+    assert!(
+        (0.0..=12.0).contains(&gap),
+        "复制按钮应紧挨模型名称: model={:?} copy={:?}",
+        name.rect(),
+        copy.rect()
+    );
     assert!(
         has_label(&h, "¥1 / ¥2"),
         "价格徽标显示输入 / 输出单价，labels={:?}",

@@ -1,6 +1,7 @@
 //! 设置 · 缓存与回退子页（方案 §8.1）：会话粘性 / 前缀钉扎 + 全局失败回退。
 //! 已退役的 Token 压缩 / 响应缓存不再展示。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::Ui;
 
 use crate::features::config::ConfigKernel;
@@ -146,7 +147,7 @@ pub fn view(
                         TextKey::WhatToDoWhenThePrimaryModelAttemptFailsRetryItWalkAFallbackModel,
                     ))
                     .children(|ui| {
-                        ui.select(&mut selected, &options)
+                        ui.select_adaptive(&mut selected, &options)
                             .disabled(!editable)
                             .aria_label(t(lang, TextKey::GlobalFallback).to_owned())
                             .changed()

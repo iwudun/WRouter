@@ -2,7 +2,7 @@
 
 use cpui::{Container, Style, Ui};
 
-use crate::ui::theme::card_shadow_color;
+use crate::ui::theme::{card_shadow_color, tokens};
 
 /// 标准卡片容器（`bg-card` + 1px border + radius 10 + shadow-card）。
 pub fn card<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
@@ -16,9 +16,10 @@ pub fn card<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
     )
 }
 
-/// 卡片外的浅色描边行（`rounded-md border border-border bg-muted/20`）。
+/// 卡片外的浅色描边行（圆角 8 + 展示框底色 + 弱边框）。
 pub fn inset_row<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
     let theme = ui.theme();
+    let tokens = tokens(&theme);
     ui.container(
         Style::row()
             .min_w(0.0)
@@ -27,14 +28,15 @@ pub fn inset_row<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
             .px(10.0)
             .py(6.0)
             .rounded(theme.radius)
-            .border(1.0, theme.border)
-            .bg(theme.muted.alpha(0.45)),
+            .border(1.0, tokens.border_subtle)
+            .bg(tokens.surface_inset),
     )
 }
 
 /// 虚线边框的轻量容器（空态与占位）。
 pub fn dashed_box<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
     let theme = ui.theme();
+    let tokens = tokens(&theme);
     ui.container(
         Style::column()
             .w_fill()
@@ -44,9 +46,9 @@ pub fn dashed_box<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
             .px(12.0)
             .py(24.0)
             .rounded(theme.radius)
-            .border(1.0, theme.border)
+            .border(1.0, tokens.border_subtle)
             .border_dashed()
-            .bg(theme.muted.alpha(0.25)),
+            .bg(tokens.surface_inset),
     )
 }
 

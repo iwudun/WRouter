@@ -672,6 +672,15 @@ fn model_row_copy_and_remove_flow() {
         true
     });
     h.frame();
+    let name = h.get(Role::Label, "Alpha/m1");
+    let copy = h.get(Role::Button, "Copy model name Alpha/m1");
+    let gap = copy.rect().x - (name.rect().x + name.rect().w);
+    assert!(
+        (0.0..=12.0).contains(&gap),
+        "复制按钮应紧挨模型名称: model={:?} copy={:?}",
+        name.rect(),
+        copy.rect()
+    );
     click_named(&mut h, Role::Button, "Copy model name Alpha/m1");
     h.frame();
     assert_eq!(records.lock().unwrap().clone(), vec!["Alpha/m1".to_owned()]);

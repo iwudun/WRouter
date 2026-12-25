@@ -105,7 +105,7 @@ fn render_toolbar(
                         .text_color(muted);
                 }
                 if body.truncated {
-                    ui.badge(t(lang, TextKey::Truncated).to_owned());
+                    ui.badge(t(lang, TextKey::Truncated).to_owned()).warning();
                 }
             }
             ui.spacer();

@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
 use wr_viewmodel::call_logs::{CALL_LOG_MIN_WIDTH, is_in_flight};
 use wr_viewmodel::format::{DisplayCurrency, NumberUnitLocale};
@@ -175,7 +176,7 @@ fn toolbar(
                 .collect();
             let model_aria = t(lang, TextKey::FilterCallLogModel).to_owned();
             if ui
-                .select(&mut model_value, &model_pairs)
+                .select_adaptive(&mut model_value, &model_pairs)
                 .w(168.0)
                 .small()
                 .aria_label(model_aria)
@@ -204,7 +205,7 @@ fn toolbar(
                 .collect();
             let credential_aria = t(lang, TextKey::FilterCallLogCredential).to_owned();
             if ui
-                .select(&mut credential_value, &credential_pairs)
+                .select_adaptive(&mut credential_value, &credential_pairs)
                 .w(150.0)
                 .small()
                 .aria_label(credential_aria)
@@ -408,7 +409,7 @@ fn footer(
             .collect();
         let size_aria = t(lang, TextKey::CallLogPageSize).to_owned();
         if ui
-            .select(&mut size_value, &size_pairs)
+            .select_adaptive(&mut size_value, &size_pairs)
             .w(84.0)
             .small()
             .aria_label(size_aria)

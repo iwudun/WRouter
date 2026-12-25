@@ -2,7 +2,8 @@
 //!
 //! 恒收起，已配置项由标题行摘要展示（只列非默认项）；展开后三字段依次排列。
 
-use cpui::{Style, Ui};
+use crate::ui::components::select::UiSelectExt;
+use cpui::{Response, Style, Ui, Widget};
 use wr_viewmodel::dto::config::AppConfig;
 use wr_viewmodel::dto::providers::{BUILTIN_CLIENT_FINGERPRINT_PRESETS, GatewayProviderConfig};
 
@@ -15,6 +16,7 @@ use crate::ui::components::field::field_label_hint;
 use crate::ui::components::headers_editor::headers_editor;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
+use cpui::accesskit::Role;
 
 #[allow(clippy::too_many_arguments)]
 pub fn view(
@@ -42,22 +44,17 @@ pub fn view(
             .gap(6.0)
             .children(|ui| {
                 let label = t(lang, TextKey::AdvancedSettings).to_owned();
-                let mut button = ui
-                    .button(label.clone())
-                    .ghost()
-                    .small()
-                    .icon(icons::icon_source(
-                        if state.advanced_open {
-                            "ChevronDown"
-                        } else {
-                            "ChevronRight"
-                        },
-                        muted,
-                    ));
+                let mut toggle = ui
+                    .add(AdvancedSettingsToggle {
+                        label: label.clone(),
+                        open: state.advanced_open,
+                    })
+                    .aria_role(Role::Button)
+                    .aria_label(label);
                 if !summary.is_empty() {
-                    button = button.tooltip(summary.join(" · "));
+                    toggle = toggle.tooltip(summary.join(" · "));
                 }
-                if button.aria_label(label).clicked() {
+                if toggle.clicked() {
                     state.toggle_advanced();
                 }
                 if !summary.is_empty() {
@@ -102,6 +99,43 @@ pub fn view(
             });
         }
     });
+}
+
+/// 高级设置折叠标题：与「API 密钥」同字号 / 字重，展开箭头紧随标题右侧。
+struct AdvancedSettingsToggle {
+    label: String,
+    open: bool,
+}
+
+impl Widget for AdvancedSettingsToggle {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let theme = ui.theme();
+        let muted = theme.muted_foreground;
+        let ((), response) = ui
+            .container(
+                Style::row()
+                    .items_center()
+                    .gap(4.0)
+                    .py(2.0)
+                    .pr(4.0)
+                    .rounded(theme.radius_sm),
+            )
+            .hover(move |style| style.bg(theme.muted.alpha(0.35)))
+            .children_with_response(|ui| {
+                ui.text(self.label).text_size(12.5).font_medium();
+                icons::draw(
+                    ui,
+                    if self.open {
+                        "ChevronDown"
+                    } else {
+                        "ChevronRight"
+                    },
+                    14.0,
+                    muted,
+                );
+            });
+        response
+    }
 }
 
 fn section_title(ui: &mut Ui<'_>, title: &str, hint: &str) {
@@ -177,7 +211,7 @@ fn proxy_field(
                     .children(|ui| {
                         let mode_label = t(lang, TextKey::NetworkProxy).to_owned();
                         if ui
-                            .select(&mut mode_value, &mode_options)
+                            .select_adaptive(&mut mode_value, &mode_options)
                             .w(180.0)
                             .disabled(!editable)
                             .aria_label(mode_label)
@@ -205,7 +239,7 @@ fn proxy_field(
                         }
                         let preset_label = t(lang, TextKey::CustomProxies).to_owned();
                         if ui
-                            .select(&mut preset_value, &preset_options)
+                            .select_adaptive(&mut preset_value, &preset_options)
                             .w_fill()
                             .disabled(preset_disabled || !editable)
                             .aria_label(preset_label)
@@ -321,7 +355,7 @@ fn fingerprint_field(
                 .children(|ui| {
                     let mode_label = t(lang, TextKey::ClientFingerprint).to_owned();
                     if ui
-                        .select(&mut mode_value, &mode_options)
+                        .select_adaptive(&mut mode_value, &mode_options)
                         .w(180.0)
                         .disabled(!editable)
                         .aria_label(mode_label)
@@ -343,7 +377,7 @@ fn fingerprint_field(
                     }
                     let preset_label = t(lang, TextKey::FingerprintPresets).to_owned();
                     if ui
-                        .select(&mut preset_value, &preset_options)
+                        .select_adaptive(&mut preset_value, &preset_options)
                         .w_fill()
                         .disabled(preset_disabled || !editable)
                         .aria_label(preset_label)

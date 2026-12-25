@@ -2,6 +2,7 @@
 //! 客户端 / 刷新 / 网关状态）+ 自滚动内容（数据总览 2×2、排行榜、活跃度
 //! 热力图、用量趋势）+ 当日明细弹窗。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Scrollbar, Style, Ui};
 use wr_viewmodel::dto::config::ApiKeyConfig;
 use wr_viewmodel::format::{
@@ -197,7 +198,7 @@ fn toolbar(
                     }
                     let credential_aria = t(lang, TextKey::RoutingKey).to_owned();
                     if ui
-                        .select(&mut credential, &credential_options)
+                        .select_adaptive(&mut credential, &credential_options)
                         .w(168.0)
                         .aria_label(credential_aria)
                         .changed()
@@ -214,7 +215,7 @@ fn toolbar(
                     }
                     let model_aria = t(lang, TextKey::Model).to_owned();
                     if ui
-                        .select(&mut model, &model_options)
+                        .select_adaptive(&mut model, &model_options)
                         .w(210.0)
                         .aria_label(model_aria)
                         .changed()
@@ -231,7 +232,7 @@ fn toolbar(
                     }
                     let client_aria = t(lang, TextKey::Client).to_owned();
                     if ui
-                        .select(&mut client, &client_options)
+                        .select_adaptive(&mut client, &client_options)
                         .w(210.0)
                         .aria_label(client_aria)
                         .changed()
@@ -263,7 +264,7 @@ fn toolbar(
                     if running {
                         ui.badge(label).success();
                     } else {
-                        ui.badge(label);
+                        ui.badge(label).warning();
                     }
                 }
             });

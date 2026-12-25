@@ -15,16 +15,25 @@ pub struct Tokens {
     pub text_muted: Color,
     /// 网格线。
     pub chart_grid: Color,
+    /// 标题栏与侧栏工作台底色（介于画布与卡片之间）。
+    pub chrome: Color,
+    /// 卡片内展示框 / 弱底色（比卡片略提亮，保持层次但不突兀）。
+    pub surface_inset: Color,
+    /// 卡片内弱分隔线 / 弱边框。
+    pub border_subtle: Color,
 }
 
 struct Palette {
     background: u32,
+    chrome: u32,
     foreground: u32,
     surface: u32,
+    surface_inset: u32,
     muted: u32,
     muted_foreground: u32,
     border: u32,
     border_strong: u32,
+    border_subtle: u32,
     accent: u32,
     /// 旧版 `--accent`：选中行的柔和主色底（亮 #eeedfd / 暗 #2b2c47）。
     accent_soft: u32,
@@ -41,47 +50,53 @@ struct Palette {
 }
 
 const LIGHT: Palette = Palette {
-    background: 0xf4f4f6,
-    foreground: 0x1c1c21,
+    background: 0xf0f1f5,
+    chrome: 0xf7f8fa,
+    foreground: 0x1b1c21,
     surface: 0xffffff,
-    muted: 0xf1f1f4,
-    muted_foreground: 0x85858d,
-    border: 0xe3e3e8,
-    border_strong: 0xd5d5dc,
+    surface_inset: 0xf7f8fb,
+    muted: 0xeceef3,
+    muted_foreground: 0x7c7f8a,
+    border: 0xdfe1e8,
+    border_strong: 0xc8cbd6,
+    border_subtle: 0xe8eaf0,
     accent: 0x4f46e5,
     accent_soft: 0xeeedfd,
     accent_foreground: 0xffffff,
-    secondary: 0xf1f1f4,
-    secondary_foreground: 0x4b4b53,
+    secondary: 0xedeff3,
+    secondary_foreground: 0x494c56,
     danger: 0xd64545,
     danger_foreground: 0xffffff,
     success: 0x189a58,
     warning: 0xb45309,
     ring: 0x4f46e5,
     tooltip: 0xffffff,
-    text_muted: 0x4b4b53,
+    text_muted: 0x4b4d58,
 };
 
 const DARK: Palette = Palette {
-    background: 0x1a1a1e,
+    background: 0x111115,
+    chrome: 0x17171c,
     foreground: 0xededf1,
-    surface: 0x232327,
-    muted: 0x2d2d33,
-    muted_foreground: 0x8b8b94,
-    border: 0x333339,
-    border_strong: 0x3f3f46,
+    surface: 0x1d1d23,
+    surface_inset: 0x23232a,
+    muted: 0x292931,
+    muted_foreground: 0x8f909c,
+    border: 0x2e2e37,
+    border_strong: 0x40404c,
+    border_subtle: 0x282831,
     accent: 0xa5b4fc,
     accent_soft: 0x2b2c47,
     accent_foreground: 0x14142a,
-    secondary: 0x2d2d33,
-    secondary_foreground: 0xb9b9c1,
-    danger: 0xf28b82,
+    secondary: 0x27272f,
+    secondary_foreground: 0xc7c7d1,
+    danger: 0xf2877e,
     danger_foreground: 0x1a1a1e,
-    success: 0x6fd99b,
-    warning: 0xf2b544,
+    success: 0x63d492,
+    warning: 0xf0b54e,
     ring: 0xa5b4fc,
-    tooltip: 0x26262b,
-    text_muted: 0xb9b9c1,
+    tooltip: 0x2e2e38,
+    text_muted: 0xbcbcc7,
 };
 
 /// 亮/暗两套主题；`dark` 为真取暗色。CPUI 主题里没有的 token 一并返回。
@@ -111,7 +126,7 @@ pub fn theme(dark: bool) -> (Theme, Tokens) {
     // 按 3px 宽度折算透明度到 0.16，避免形成过亮的光晕。
     theme.ring = Color::hex(p.ring).alpha(0.16);
     theme.shadow =
-        Color::hex(if dark { 0x000000 } else { 0x0f172a }).alpha(if dark { 0.32 } else { 0.12 });
+        Color::hex(if dark { 0x000000 } else { 0x0f172a }).alpha(if dark { 0.42 } else { 0.12 });
     // 旧版对话框遮罩：`bg-[#1a0f06]/45`。
     theme.scrim = Color::hex(0x1a0f06).alpha(0.45);
     theme.tooltip = Color::hex(p.tooltip);
@@ -127,12 +142,25 @@ pub fn theme(dark: bool) -> (Theme, Tokens) {
     theme.radius = 8.0;
     theme.radius_lg = 10.0;
 
-    let tokens = Tokens {
-        card_shadow: card_shadow_color(&theme),
-        text_muted: Color::hex(p.text_muted),
-        chart_grid: theme.border,
-    };
+    let tokens = tokens_for(&p, &theme);
     (theme, tokens)
+}
+
+/// 按当前主题取扩展 token（与 [`theme`] 返回的 `Tokens` 一致）。
+pub fn tokens(theme: &Theme) -> Tokens {
+    let p = if is_dark(theme) { &DARK } else { &LIGHT };
+    tokens_for(p, theme)
+}
+
+fn tokens_for(p: &Palette, theme: &Theme) -> Tokens {
+    Tokens {
+        card_shadow: card_shadow_color(theme),
+        text_muted: Color::hex(p.text_muted),
+        chart_grid: Color::hex(p.border_subtle),
+        chrome: Color::hex(p.chrome),
+        surface_inset: Color::hex(p.surface_inset),
+        border_subtle: Color::hex(p.border_subtle),
+    }
 }
 
 /// 旧版语义色（`--tone-*`），用于统计卡片图标等局部着色。
@@ -202,8 +230,8 @@ pub fn sidebar_theme(theme: &Theme, selected: bool) -> Theme {
 /// （CPUI 中性徽章固定用 muted 底 + foreground 字，这里单独作用域对齐）。
 pub fn muted_pill_theme(theme: &Theme) -> Theme {
     let mut scoped = *theme;
-    scoped.muted = Color::hex(if is_dark(theme) { 0x2c2c32 } else { 0xececf0 });
-    scoped.foreground = Color::hex(if is_dark(theme) { 0xb9b9c1 } else { 0x4b4b53 });
+    scoped.muted = Color::hex(if is_dark(theme) { 0x2b2b34 } else { 0xe9ebef });
+    scoped.foreground = Color::hex(if is_dark(theme) { 0xbcbcc7 } else { 0x4b4d58 });
     scoped
 }
 
@@ -226,18 +254,18 @@ pub fn is_dark(theme: &Theme) -> bool {
 /// 卡片 `shadow-card` 的影子颜色（旧版两层极浅黑：`0 1px 2px rgba(0,0,0,.04)`）。
 pub fn card_shadow_color(theme: &Theme) -> Color {
     if is_dark(theme) {
-        Color::hex(0x000000).alpha(0.12)
+        Color::hex(0x000000).alpha(0.22)
     } else {
-        Color::hex(0x000000).alpha(0.05)
+        Color::hex(0x000000).alpha(0.06)
     }
 }
 
 /// 浮层（日历 tooltip 等）投影：对齐旧版 `0 12px 34px rgba(15,23,42,.18)`。
 pub fn elevated_shadow_color(theme: &Theme) -> Color {
     if is_dark(theme) {
-        Color::hex(0x000000).alpha(0.42)
+        Color::hex(0x000000).alpha(0.50)
     } else {
-        Color::hex(0x0f172a).alpha(0.18)
+        Color::hex(0x0f172a).alpha(0.16)
     }
 }
 
@@ -267,12 +295,38 @@ mod tests {
     fn muted_pill_uses_old_network_muted_tokens() {
         let (light, _) = theme(false);
         let light = muted_pill_theme(&light);
-        assert_eq!(light.muted, Color::hex(0xececf0));
-        assert_eq!(light.foreground, Color::hex(0x4b4b53));
+        assert_eq!(light.muted, Color::hex(0xe9ebef));
+        assert_eq!(light.foreground, Color::hex(0x4b4d58));
         let (dark, _) = theme(true);
         let dark = muted_pill_theme(&dark);
-        assert_eq!(dark.muted, Color::hex(0x2c2c32));
-        assert_eq!(dark.foreground, Color::hex(0xb9b9c1));
+        assert_eq!(dark.muted, Color::hex(0x2b2b34));
+        assert_eq!(dark.foreground, Color::hex(0xbcbcc7));
+    }
+
+    #[test]
+    fn surface_layers_step_up_without_abrupt_contrast() {
+        let luma = |color: Color| color.r + color.g + color.b;
+        let (light, light_tokens) = theme(false);
+        assert!(
+            luma(light.border) < luma(light_tokens.border_subtle)
+                && luma(light_tokens.border_subtle) < luma(light.muted)
+                && luma(light.muted) < luma(light.background)
+                && luma(light.background) < luma(light_tokens.chrome)
+                && luma(light_tokens.chrome) <= luma(light_tokens.surface_inset)
+                && luma(light_tokens.surface_inset) < luma(light.surface),
+            "亮色层级：边框 → 弱边框 → muted → 画布 → chrome → 展示框 → 卡片"
+        );
+        let (dark, dark_tokens) = theme(true);
+        assert!(
+            luma(dark.background) < luma(dark_tokens.chrome)
+                && luma(dark_tokens.chrome) < luma(dark.surface)
+                && luma(dark.surface) < luma(dark_tokens.surface_inset)
+                && luma(dark_tokens.surface_inset) < luma(dark_tokens.border_subtle)
+                && luma(dark_tokens.border_subtle) < luma(dark.muted)
+                && luma(dark.muted) < luma(dark.border)
+                && luma(dark.border) < luma(dark.border_strong),
+            "暗色层级：画布 → chrome → 卡片 → 展示框 → 弱边框 → muted → 边框 → 强边框"
+        );
     }
 
     #[test]

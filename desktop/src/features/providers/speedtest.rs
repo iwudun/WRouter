@@ -232,7 +232,7 @@ fn speedtest_entry_row(
                     dialog.selected = entry.url.clone();
                 }
                 if is_fastest {
-                    ui.badge(t(lang, TextKey::Fastest));
+                    ui.badge(t(lang, TextKey::Fastest)).primary();
                 }
             });
         ui.row().items_center().gap(6.0).children(|ui| {

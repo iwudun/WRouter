@@ -187,8 +187,10 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
     };
 
     if compact {
+        let chrome = crate::ui::theme::tokens(&theme).chrome;
         ui.column().fill().min_w(0.0).children(|ui| {
-            sidebar::compact(ui, &props, ui_state);
+            ui.container(Style::column().w_fill().bg(chrome))
+                .children(|ui| sidebar::compact(ui, &props, ui_state));
             ui.separator();
             main_content(
                 ui,
@@ -202,8 +204,10 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
             );
         });
     } else {
+        let chrome = crate::ui::theme::tokens(&theme).chrome;
         ui.row().fill().min_w(0.0).children(|ui| {
-            sidebar::wide(ui, &props, ui_state);
+            ui.container(Style::row().h_fill().bg(chrome))
+                .children(|ui| sidebar::wide(ui, &props, ui_state));
             ui.container(Style::column().w(1.0).h_fill().bg(theme.border));
             main_content(
                 ui,

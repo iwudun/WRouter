@@ -738,12 +738,11 @@ fn attempts_section(
                             .font_semibold();
                     });
                     attempt_cell(ui, widths[1], |ui| {
-                        let label = if row.kind == AttemptKind::Original {
-                            t(lang, TextKey::Original)
+                        if row.kind == AttemptKind::Original {
+                            ui.badge(t(lang, TextKey::Original));
                         } else {
-                            t(lang, TextKey::RetryRequest)
-                        };
-                        ui.badge(label);
+                            ui.badge(t(lang, TextKey::RetryRequest)).primary();
+                        }
                     });
                     attempt_cell(ui, widths[2], |ui| {
                         let tip = if row.model_text == row.provider || row.model_text == "-" {

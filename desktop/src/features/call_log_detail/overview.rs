@@ -10,7 +10,7 @@ use wr_viewmodel::dto::logs::CallLogEntry;
 use wr_viewmodel::format::{format_cost, format_duration, format_exact_number};
 
 use crate::features::call_log_detail::state::CallLogDetailContext;
-use crate::features::call_logs::state::status_keys::status_label_key;
+use crate::features::call_logs::state::status_keys::{status_label_key, status_tone};
 use crate::ui::components::surface;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -51,13 +51,9 @@ fn overview_title_row(ui: &mut Ui<'_>, lang: Lang, item: &CallLogEntry) {
                 let badge = ui.badge(chain.to_owned());
                 let _ = badge;
             }
-            let status = status_label_key(effective_status(item));
-            let badge = ui.badge(t(lang, status).to_owned());
-            if item.ok {
-                badge.success();
-            } else {
-                badge.danger();
-            }
+            let status = effective_status(item);
+            ui.badge(t(lang, status_label_key(status)).to_owned())
+                .tone(status_tone(status));
         });
 }
 
@@ -341,7 +337,17 @@ fn overview_token_stats(
         false,
         None,
     );
-    let cache_badge = entry_cache_hit_rate(item).map(|rate| format!("{:.1}%", rate.ratio * 100.0));
+    let cache_rate = entry_cache_hit_rate(item);
+    let cache_badge = cache_rate
+        .map(|rate| format!("{:.1}%", rate.ratio * 100.0))
+        .map(|text| {
+            let tone = if cache_rate.is_some_and(|rate| rate.ratio > 0.0) {
+                cpui::Tone::Success
+            } else {
+                cpui::Tone::Neutral
+            };
+            (text, tone)
+        });
     let cache_sub = (item.cache_write_tokens > 0).then(|| {
         format!(
             "{} {}",
@@ -356,7 +362,9 @@ fn overview_token_stats(
         t(lang, TextKey::CacheRead),
         &exact(item.cache_read_tokens),
         cache_sub.as_deref(),
-        cache_badge.as_deref(),
+        cache_badge
+            .as_ref()
+            .map(|(text, tone)| (text.as_str(), *tone)),
         false,
         None,
     );
@@ -418,7 +426,7 @@ fn stat(
     label: &str,
     value: &str,
     sub: Option<&str>,
-    badge: Option<&str>,
+    badge: Option<(&str, cpui::Tone)>,
     mono: bool,
     tooltip: Option<String>,
 ) {
@@ -462,8 +470,8 @@ fn stat(
                             .w_fill()
                             .tooltip(value.to_owned());
                     }
-                    if let Some(badge) = badge {
-                        ui.badge(badge.to_owned()).success();
+                    if let Some((badge, tone)) = badge {
+                        ui.badge(badge.to_owned()).tone(tone);
                     }
                     if let Some(sub) = sub {
                         ui.text(format!("({sub})"))

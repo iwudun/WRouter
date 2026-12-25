@@ -344,4 +344,17 @@ pub mod status_keys {
             CallLogStatus::Canceled => TextKey::Canceled,
         }
     }
+
+    /// 调用日志五档状态的徽章语义色（列表 / 展开区 / 详情概览共用）。
+    pub fn status_tone(status: wr_viewmodel::call_logs::CallLogStatus) -> cpui::Tone {
+        use cpui::Tone;
+        use wr_viewmodel::call_logs::CallLogStatus;
+        match status {
+            CallLogStatus::Pending => Tone::Warning,
+            CallLogStatus::Processing => Tone::Accent,
+            CallLogStatus::Completed => Tone::Success,
+            CallLogStatus::Failed => Tone::Danger,
+            CallLogStatus::Canceled => Tone::Neutral,
+        }
+    }
 }

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
 use wr_viewmodel::dto::config::{ProxyPreset, ProxyUpstreamConfig};
 
@@ -131,7 +132,7 @@ fn default_proxy_card(
                         "none"
                     };
                     if ui
-                        .select(&mut selected_mode, &mode_options)
+                        .select_adaptive(&mut selected_mode, &mode_options)
                         .disabled(!editable)
                         .w(150.0)
                         .aria_label(t(lang, TextKey::DefaultProxyPolicy).to_owned())
@@ -169,7 +170,7 @@ fn default_proxy_card(
                         ));
                     }
                     if ui
-                        .select(&mut preset_selected, &preset_options)
+                        .select_adaptive(&mut preset_selected, &preset_options)
                         .disabled(!editable || upstream.mode != "preset")
                         .w(220.0)
                         .aria_label(t(lang, TextKey::CustomProxies).to_owned())
@@ -324,8 +325,8 @@ fn preset_row(
             .p(10.0)
             .gap(6.0)
             .rounded(theme.radius)
-            .border(1.0, theme.border.alpha(0.6))
-            .bg(theme.background.alpha(0.5)),
+            .border(1.0, crate::ui::theme::tokens(&theme).border_subtle)
+            .bg(crate::ui::theme::tokens(&theme).surface_inset),
     )
     .children(|ui| {
         if ctx.compact {
@@ -621,7 +622,7 @@ fn check_targets_card(
                             wr_viewmodel::proxy_presets::PROXY_TEST_TARGETS.contains(&url.as_str());
                         surface::inset_row(ui)
                             .w_fill()
-                            .bg(theme.background.alpha(0.5))
+                            .bg(crate::ui::theme::tokens(&theme).surface_inset)
                             .children(|ui| {
                                 ui.text(url.clone())
                                     .mono()

@@ -1,6 +1,7 @@
 //! 详情页弹窗（P9 方案 §13.1）：cURL 重放预览（原样 + 非流式变体复制）与
 //! 流事件查看器（分页 + 逐条 JSON + 全量复制 / 导出）。同一时刻只开一个模态。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
 use wr_viewmodel::call_log_detail::{strip_stream_field, trace_export_text, trace_item_text};
 use wr_viewmodel::dto::logs::RequestLogTraceItem;
@@ -263,7 +264,7 @@ fn render_trace_dialog(
                         .collect();
                     let mut size_value = state.page_size.to_string();
                     if ui
-                        .select(&mut size_value, &size_pairs)
+                        .select_adaptive(&mut size_value, &size_pairs)
                         .w(76.0)
                         .small()
                         .aria_label(t(lang, TextKey::PerPage).to_owned())

@@ -12,4 +12,5 @@ pub mod gallery;
 pub mod headers_editor;
 pub mod password_field;
 pub mod refresh_button;
+pub mod select;
 pub mod surface;

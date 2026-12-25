@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::{Key, Response, Style, Ui, Widget, accesskit::Role};
 use wr_viewmodel::dto::providers::{GatewayProviderConfig, ProviderCredentialConfig};
 use wr_viewmodel::providers::{
@@ -87,7 +88,7 @@ pub fn view(
                     ];
                     let strategy_label = t(lang, TextKey::KeyStrategy).to_owned();
                     if ui
-                        .select(&mut mode_value, &mode_options)
+                        .select_adaptive(&mut mode_value, &mode_options)
                         .w(132.0)
                         .disabled(!editable)
                         .aria_label(strategy_label)

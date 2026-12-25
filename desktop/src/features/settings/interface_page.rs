@@ -1,6 +1,7 @@
 //! 设置 · 界面子页（方案 D18 / §8.1）：主题、语言、数字单位写 `ui-prefs.json`
 //! 即时生效；费用展示写配置。
 
+use crate::ui::components::select::UiSelectExt;
 use cpui::Ui;
 use wr_viewmodel::format::DisplayCurrency;
 
@@ -40,7 +41,7 @@ pub fn view(
             ];
             let mut selected = ctx.prefs.theme.as_str();
             if ui
-                .select(&mut selected, &options)
+                .select_adaptive(&mut selected, &options)
                 .w_fill()
                 .aria_label(t(lang, TextKey::SettingsTheme).to_owned())
                 .changed()
@@ -71,7 +72,7 @@ pub fn view(
             ];
             let mut selected = ctx.prefs.language.as_str();
             if ui
-                .select(&mut selected, &options)
+                .select_adaptive(&mut selected, &options)
                 .w_fill()
                 .aria_label(t(lang, TextKey::SettingsLanguage).to_owned())
                 .changed()
@@ -94,7 +95,7 @@ pub fn view(
             ];
             let mut selected = ctx.prefs.number_units.as_str();
             if ui
-                .select(&mut selected, &options)
+                .select_adaptive(&mut selected, &options)
                 .w_fill()
                 .aria_label(t(lang, TextKey::SettingsNumberUnits).to_owned())
                 .changed()
@@ -140,7 +141,7 @@ pub fn view(
                         let changed = ui
                             .field(t(lang, TextKey::DisplayCurrency).to_owned())
                             .children(|ui| {
-                                ui.select(&mut selected, &options)
+                                ui.select_adaptive(&mut selected, &options)
                                     .disabled(!editable)
                                     .aria_label(t(lang, TextKey::DisplayCurrency).to_owned())
                                     .changed()

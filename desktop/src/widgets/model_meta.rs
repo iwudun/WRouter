@@ -14,6 +14,19 @@ use wr_viewmodel::providers::{
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
+/// 模型卡片共用容器样式（快速开始与模型管理）：统一最小高度、内边距、行距与圆角。
+pub fn model_card_style(theme: &cpui::Theme) -> Style {
+    Style::column()
+        .w_fill()
+        .min_w(0.0)
+        .min_h(76.0)
+        .gap(8.0)
+        .px(12.0)
+        .py(8.0)
+        .rounded(theme.radius)
+        .justify_center()
+}
+
 /// 价格徽标（`Unpriced` 或 `¥x / ¥y` + 悬停明细）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PriceBadge {

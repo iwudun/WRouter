@@ -188,7 +188,7 @@ fn models_fetch_list(
                                     .tooltip(model.clone());
                             });
                         if added {
-                            ui.badge(t(lang, TextKey::Added));
+                            ui.badge(t(lang, TextKey::Added)).success();
                         }
                     });
             }
