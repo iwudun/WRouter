@@ -47,6 +47,10 @@ struct Palette {
     ring: u32,
     tooltip: u32,
     text_muted: u32,
+    source_local_bg: u32,
+    source_local_fg: u32,
+    source_lan_bg: u32,
+    source_lan_fg: u32,
 }
 
 const LIGHT: Palette = Palette {
@@ -72,6 +76,10 @@ const LIGHT: Palette = Palette {
     ring: 0x4f46e5,
     tooltip: 0xffffff,
     text_muted: 0x4b4d58,
+    source_local_bg: 0xd0e6f3,
+    source_local_fg: 0x146085,
+    source_lan_bg: 0xe2dcf5,
+    source_lan_fg: 0x6949b6,
 };
 
 const DARK: Palette = Palette {
@@ -97,6 +105,10 @@ const DARK: Palette = Palette {
     ring: 0xa5b4fc,
     tooltip: 0x2e2e38,
     text_muted: 0xbcbcc7,
+    source_local_bg: 0x202c35,
+    source_local_fg: 0x7dd3fc,
+    source_lan_bg: 0x2a2835,
+    source_lan_fg: 0xc4b5fd,
 };
 
 /// 亮/暗两套主题；`dark` 为真取暗色。CPUI 主题里没有的 token 一并返回。
@@ -226,6 +238,28 @@ pub fn sidebar_theme(theme: &Theme, selected: bool) -> Theme {
     scoped
 }
 
+/// 请求来源徽章类别（20261226_01 S4 专用双色：本地天青蓝 / 局域网紫罗兰）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceBadge {
+    Local,
+    Lan,
+}
+
+/// 请求来源徽章作用域主题：沿用 CPUI 中性徽章（muted 底 + foreground 字）承载
+/// 专用来源色对（由 `ToneColor::Blue / Purple` 按 14% tint + 可读文字推导），
+/// 亮暗各一套，不占用 Success / Warning / Danger / Accent 状态语义色。
+pub fn source_badge_theme(theme: &Theme, badge: SourceBadge) -> Theme {
+    let p = if is_dark(theme) { &DARK } else { &LIGHT };
+    let (bg, fg) = match badge {
+        SourceBadge::Local => (p.source_local_bg, p.source_local_fg),
+        SourceBadge::Lan => (p.source_lan_bg, p.source_lan_fg),
+    };
+    let mut scoped = *theme;
+    scoped.muted = Color::hex(bg);
+    scoped.foreground = Color::hex(fg);
+    scoped
+}
+
 /// 旧版日志条目灰底胶囊：`--network-panel-muted` 底 + `--network-text-muted` 文本
 /// （CPUI 中性徽章固定用 muted 底 + foreground 字，这里单独作用域对齐）。
 pub fn muted_pill_theme(theme: &Theme) -> Theme {
@@ -301,6 +335,28 @@ mod tests {
         let dark = muted_pill_theme(&dark);
         assert_eq!(dark.muted, Color::hex(0x2b2b34));
         assert_eq!(dark.foreground, Color::hex(0xbcbcc7));
+    }
+
+    #[test]
+    fn source_badge_uses_dedicated_light_dark_pairs() {
+        let (light, _) = theme(false);
+        let local = source_badge_theme(&light, SourceBadge::Local);
+        assert_eq!(local.muted, Color::hex(0xd0e6f3));
+        assert_eq!(local.foreground, Color::hex(0x146085));
+        let lan = source_badge_theme(&light, SourceBadge::Lan);
+        assert_eq!(lan.muted, Color::hex(0xe2dcf5));
+        assert_eq!(lan.foreground, Color::hex(0x6949b6));
+        assert_ne!(local.muted, lan.muted);
+
+        let (dark, _) = theme(true);
+        let local = source_badge_theme(&dark, SourceBadge::Local);
+        assert_eq!(local.muted, Color::hex(0x202c35));
+        assert_eq!(local.foreground, Color::hex(0x7dd3fc));
+        let lan = source_badge_theme(&dark, SourceBadge::Lan);
+        assert_eq!(lan.muted, Color::hex(0x2a2835));
+        assert_eq!(lan.foreground, Color::hex(0xc4b5fd));
+        assert_ne!(local.muted, lan.muted);
+        assert_ne!(local.foreground, lan.foreground);
     }
 
     #[test]

@@ -141,3 +141,375 @@ async fn auth_disabled_key_is_403_and_empty_registry_requires_key() {
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(dir2);
 }
+
+// ---------------------------------------------------------------------------
+// 请求来源区分与密钥来源限制（20261226_01）
+// ---------------------------------------------------------------------------
+
+const LOCAL_PEER: &str = "127.0.0.1:43100";
+const LAN_PEER: &str = "192.168.1.50:43100";
+
+async fn wait_log_entry(dir: &std::path::Path, request_id: &str) -> Value {
+    use wr_app::ports::RequestLogStore as _;
+    let store = wr_infra::sqlite::SqliteStore::open(dir).await.unwrap();
+    let filter = json!({"page": 1, "pageSize": 50, "status": "all"});
+    for _ in 0..120 {
+        let page = store.query_request_logs(&filter, &[]).await.unwrap();
+        if let Some(item) = page["items"].as_array().and_then(|items| {
+            items
+                .iter()
+                .find(|item| item["requestId"] == json!(request_id))
+                .cloned()
+        }) {
+            store.close().await;
+            return item;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    store.close().await;
+    panic!("request log {request_id} not found");
+}
+
+#[tokio::test]
+async fn request_source_is_logged_for_local_and_lan_requests() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ok_chat()))
+        .mount(&server)
+        .await;
+    let (app, dir) = build_app(
+        "source-log",
+        json!([provider_entry(&server.uri(), json!({}))]),
+        json!([{"key": "sk-test-1", "enabled": true, "name": "t"}]),
+    )
+    .await;
+
+    let (status, _, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LOCAL_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[
+            ("x-api-key", "sk-test-1"),
+            ("x-request-id", "req-source-local"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let local = wait_log_entry(&dir, "req-source-local").await;
+    assert_eq!(local["requestSource"], json!("local"));
+
+    let (status, _, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LAN_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[
+            ("x-api-key", "sk-test-1"),
+            ("x-request-id", "req-source-lan"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let lan = wait_log_entry(&dir, "req-source-lan").await;
+    assert_eq!(lan["requestSource"], json!("lan"));
+
+    // 原始 payload 键名 request_source。
+    use wr_app::ports::RequestLogStore as _;
+    let store = wr_infra::sqlite::SqliteStore::open(&dir).await.unwrap();
+    let rows = store.list_request_logs(10).await.unwrap();
+    let local_raw = rows
+        .iter()
+        .find(|row| row["request_id"] == json!("req-source-local"))
+        .expect("local raw row");
+    assert_eq!(local_raw["request_source"], json!("local"));
+    let lan_raw = rows
+        .iter()
+        .find(|row| row["request_id"] == json!("req-source-lan"))
+        .expect("lan raw row");
+    assert_eq!(lan_raw["request_source"], json!("lan"));
+    store.close().await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn allowed_source_key_rejects_wrong_source_with_403_and_audit_row() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ok_chat()))
+        .mount(&server)
+        .await;
+    let (app, dir) = build_app(
+        "source-restrict",
+        json!([provider_entry(&server.uri(), json!({}))]),
+        json!([
+            {"key": "sk-local", "enabled": true, "name": "Local", "allowedSource": "local"},
+            {"key": "sk-lan", "enabled": true, "name": "Lan", "allowedSource": "lan"},
+            {"key": "sk-all", "enabled": true, "name": "All"}
+        ]),
+    )
+    .await;
+
+    // 仅本地密钥：局域网被拒，不触达上游；审计行带来源与独立 end_reason。
+    let (status, body, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LAN_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[
+            ("x-api-key", "sk-local"),
+            ("x-request-id", "req-local-denied"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        body["error"]["message"],
+        json!("API key is restricted to local requests.")
+    );
+    assert_eq!(server.received_requests().await.unwrap().len(), 0);
+    let denied = wait_log_entry(&dir, "req-local-denied").await;
+    assert_eq!(denied["statusCode"], json!(403));
+    assert_eq!(denied["status"], json!("failed"));
+    assert_eq!(denied["endReason"], json!("source_forbidden"));
+    assert_eq!(denied["requestSource"], json!("lan"));
+    assert_eq!(
+        denied["error"],
+        json!("API key is restricted to local requests.")
+    );
+
+    // 本地放行。
+    let (status, _, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LOCAL_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[("x-api-key", "sk-local"), ("x-request-id", "req-local-ok")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 仅局域网密钥：本地被拒、局域网放行。
+    let (status, body, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LOCAL_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[("x-api-key", "sk-lan"), ("x-request-id", "req-lan-denied")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        body["error"]["message"],
+        json!("API key is restricted to LAN requests.")
+    );
+    let (status, _, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LAN_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[("x-api-key", "sk-lan"), ("x-request-id", "req-lan-ok")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 未配置 allowedSource = 全部来源。
+    for peer in [LOCAL_PEER, LAN_PEER] {
+        let (status, _, _) = send_json_no_auth_from(
+            app.clone(),
+            Some(peer),
+            "/v1/chat/completions",
+            json!({"model": "prov-test/m-test"}),
+            &[("x-api-key", "sk-all")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "peer={peer}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn models_endpoint_honors_source_restriction() {
+    let server = MockServer::start().await;
+    let (app, dir) = build_app(
+        "source-models",
+        json!([provider_entry(&server.uri(), json!({}))]),
+        json!([{"key": "sk-local", "enabled": true, "name": "Local", "allowedSource": "local"}]),
+    )
+    .await;
+    let status_from = |peer: &'static str| {
+        let app = app.clone();
+        async move {
+            let mut request = Request::builder()
+                .method("GET")
+                .uri("/v1/models")
+                .header("x-api-key", "sk-local")
+                .body(Body::empty())
+                .unwrap();
+            let addr: std::net::SocketAddr = peer.parse().unwrap();
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(addr));
+            app.oneshot(request).await.unwrap().status()
+        }
+    };
+    assert_eq!(status_from(LAN_PEER).await, StatusCode::FORBIDDEN);
+    assert_eq!(status_from(LOCAL_PEER).await, StatusCode::OK);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn inflight_row_carries_request_source() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(ok_chat())
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server)
+        .await;
+    let (app, dir, deps) = build_app_with_deps(
+        "source-inflight",
+        json!([provider_entry(&server.uri(), json!({}))]),
+        json!([{"key": "sk-test-1", "enabled": true, "name": "t"}]),
+        json!([]),
+    )
+    .await;
+    let mut request = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .header("x-api-key", "sk-test-1")
+        .header("x-request-id", "req-inflight-source")
+        .body(Body::from(json!({"model": "prov-test/m-test"}).to_string()))
+        .unwrap();
+    let addr: std::net::SocketAddr = LOCAL_PEER.parse().unwrap();
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(addr));
+    let handle = tokio::spawn(async move { app.oneshot(request).await.unwrap().status() });
+    let mut found = None;
+    for _ in 0..80 {
+        if let Some(row) = deps
+            .in_flight_rows()
+            .into_iter()
+            .find(|row| row["requestId"] == json!("req-inflight-source"))
+        {
+            found = Some(row);
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let row = found.expect("在途行应出现");
+    assert_eq!(row["requestSource"], json!("local"));
+    assert_eq!(handle.await.unwrap(), StatusCode::OK);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn call_log_filters_by_source_and_stream() {
+    let server = MockServer::start().await;
+    let sse = concat!(
+        "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m-test\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"},\"finish_reason\":null}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .and(wiremock::matchers::body_partial_json(
+            json!({"stream": true}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(sse, "text/event-stream"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ok_chat()))
+        .mount(&server)
+        .await;
+    let (app, dir) = build_app(
+        "source-stream-filters",
+        json!([provider_entry(&server.uri(), json!({}))]),
+        json!([{"key": "sk-test-1", "enabled": true, "name": "t"}]),
+    )
+    .await;
+
+    // 非流式 + 本机（回环）。
+    let (status, _, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(LOCAL_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[
+            ("x-api-key", "sk-test-1"),
+            ("x-request-id", "req-filter-json"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // 流式 + 局域网（无 ConnectInfo 的既有 helper 按 lan fail-closed）。
+    let (status, _) = send_stream(app.clone(), "prov-test/m-test", "sk-test-1").await;
+    assert_eq!(status, StatusCode::OK);
+
+    use wr_app::ports::RequestLogStore as _;
+    let store = wr_infra::sqlite::SqliteStore::open(&dir).await.unwrap();
+    let mut ready = false;
+    for _ in 0..120 {
+        let page = store
+            .query_request_logs(&json!({"page": 1, "pageSize": 25}), &[])
+            .await
+            .unwrap();
+        if page["total"].as_i64().unwrap_or(0) >= 2 {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(ready, "两条日志应落库");
+
+    let page = store
+        .query_request_logs(&json!({"page": 1, "pageSize": 25, "source": "local"}), &[])
+        .await
+        .unwrap();
+    assert_eq!(page["total"], json!(1));
+    assert_eq!(page["items"][0]["requestSource"], json!("local"));
+    assert_eq!(page["items"][0]["isStream"], json!(false));
+    assert_eq!(page["statusCounts"]["all"], json!(1), "计数跟随其他筛选");
+
+    let page = store
+        .query_request_logs(&json!({"page": 1, "pageSize": 25, "source": "lan"}), &[])
+        .await
+        .unwrap();
+    assert_eq!(page["total"], json!(1));
+    assert_eq!(page["items"][0]["requestSource"], json!("lan"));
+    assert_eq!(page["items"][0]["isStream"], json!(true));
+
+    let page = store
+        .query_request_logs(&json!({"page": 1, "pageSize": 25, "stream": true}), &[])
+        .await
+        .unwrap();
+    assert_eq!(page["total"], json!(1));
+    assert_eq!(page["items"][0]["requestSource"], json!("lan"));
+
+    let page = store
+        .query_request_logs(&json!({"page": 1, "pageSize": 25, "stream": false}), &[])
+        .await
+        .unwrap();
+    assert_eq!(page["total"], json!(1));
+    assert_eq!(page["items"][0]["requestSource"], json!("local"));
+
+    let page = store
+        .query_request_logs(
+            &json!({"page": 1, "pageSize": 25, "source": "lan", "stream": false}),
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(page["total"], json!(0));
+    assert_eq!(page["statusCounts"]["all"], json!(0));
+    store.close().await;
+    let _ = std::fs::remove_dir_all(dir);
+}

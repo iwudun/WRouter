@@ -8,6 +8,7 @@ use std::collections::HashSet;
 
 use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
+use wr_viewmodel::RequestSource;
 use wr_viewmodel::api_keys::{
     AddApiKeyDraft, ApiKeyExpirationPreset, QuotaWindowChoice, create_api_key_list,
     format_quota_window_duration,
@@ -805,6 +806,30 @@ fn api_key_model_restrictions(
     });
 }
 
+fn api_key_source_scope(ui: &mut Ui<'_>, lang: Lang, draft: &mut AddApiKeyDraft) {
+    ui.column().w_fill().gap(6.0).children(|ui| {
+        section_title(
+            ui,
+            lang,
+            TextKey::RequestSource,
+            Some(TextKey::RequestSourceHint),
+        );
+        let mut scope = draft.allowed_source;
+        let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+            ui.segmented(&mut scope)
+                .aria_label(t(lang, TextKey::RequestSource).to_owned())
+                .children(|group| {
+                    group.item(None, t(lang, TextKey::All));
+                    group.item(Some(RequestSource::Local), t(lang, TextKey::LocalOnly));
+                    group.item(Some(RequestSource::Lan), t(lang, TextKey::LanOnly));
+                })
+        });
+        if changed {
+            draft.allowed_source = scope;
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn form_fields(
     ui: &mut Ui<'_>,
@@ -820,6 +845,7 @@ fn form_fields(
     disabled: bool,
 ) {
     api_key_basic_info(ui, lang, draft, name_touched, issues, disabled);
+    api_key_source_scope(ui, lang, draft);
     api_key_expiration(ui, lang, draft, issues, disabled);
     api_key_quota(ui, lang, compact, draft, issues, usd_cny_rate, disabled);
     api_key_model_restrictions(

@@ -739,7 +739,7 @@ pub async fn forward_json(
     // 凭据已在 describe_proxy_source 里掩掉,决策 #10)。
     log_extra.insert("proxy".to_owned(), Value::String(proxy_source));
     let extra = RequestLogExtra::default()
-        .with_identity(&identity.key_name)
+        .with_identity(identity)
         .with_preview(RequestLogRecorder::call_logs_enabled(&snapshot), &payload)
         .with_usage(usage, cost_usd)
         .with_cost(cost_outcome)
@@ -903,7 +903,7 @@ pub fn spawn_forward_json(
                         preview,
                         ..RequestLogExtra::default()
                     }
-                    .with_identity(&identity.key_name)
+                    .with_identity(&identity)
                     .with_extra(extra),
                 );
             }
@@ -953,7 +953,7 @@ pub(super) fn log_no_provider(
         RequestLogExtra::default()
             // Python 的异常分支同样带 payload(→ preview)与密钥名。
             // callLogs 关闭时跳过 preview/capture 构造(20261016_01 B-1)。
-            .with_identity(&identity.key_name)
+            .with_identity(identity)
             .with_preview(RequestLogRecorder::call_logs_enabled(snapshot), payload)
             .with_extra(no_provider)
             // 2026-10-14:失败行同样按捕获开关落请求正文(详情页排障)。

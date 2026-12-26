@@ -74,7 +74,7 @@ pub(super) fn record_stream_client_gone(
             error: Some("client_disconnected".to_owned()),
         },
         RequestLogExtra::default()
-            .with_identity(&identity.key_name)
+            .with_identity(identity)
             .with_preview(logs_enabled, payload)
             .with_extra(gone_extra)
             .with_capture(

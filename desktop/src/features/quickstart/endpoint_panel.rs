@@ -112,9 +112,12 @@ fn local_column(
                         theme.muted_foreground.alpha(0.45)
                     };
                     ui.container(Style::row().w(8.0).h(8.0).rounded(4.0).bg(dot));
-                    ui.text(t(lang, TextKey::LocalGatewayAddress))
-                        .text_size(12.5)
-                        .font_semibold();
+                    ui.row().items_center().gap(4.0).children(|ui| {
+                        ui.text(t(lang, TextKey::LocalGatewayAddress))
+                            .text_size(12.5)
+                            .font_semibold();
+                        field::field_label_hint(ui, t(lang, TextKey::LocalGatewayAddressHint));
+                    });
                 });
             base_address_row(ui, state, clipboard, lang, base_url, AddressScope::Local);
             protocol_rows(ui, state, clipboard, lang, base_url, AddressScope::Local);
@@ -143,13 +146,7 @@ fn lan_column(
                     ui.text(t(lang, TextKey::LANGatewayAddress))
                         .text_size(12.5)
                         .font_semibold();
-                    field::field_label_hint(
-                        ui,
-                        t(
-                            lang,
-                            TextKey::WhenEnabledTheGatewayListensOnAllInterfaces0000AndOtherComputers,
-                        ),
-                    );
+                    field::field_label_hint(ui, t(lang, TextKey::LANGatewayAddressHint));
                     ui.spacer();
                     let mut toggle = input.lan_enabled;
                     let changed = ui
@@ -230,34 +227,23 @@ fn lan_column(
                 lan_base.unwrap_or(""),
                 AddressScope::Lan,
             );
-            ui.row()
-                .w_fill()
-                .min_w(0.0)
-                .items_center()
-                .gap(6.0)
-                .children(|ui| {
-                    if endpoint.interface_name.is_empty() {
-                        ui.spacer();
-                    } else {
-                        ui.text(endpoint.interface_name.clone())
-                            .text_size(11.0)
-                            .text_color(muted)
-                            .truncate()
-                            .w_fill();
-                    }
-                    if endpoint.virtual_adapter {
+            if endpoint.virtual_adapter {
+                ui.row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(6.0)
+                    .children(|ui| {
                         ui.badge(t(lang, TextKey::VirtualAdapter));
-                    }
-                });
-            let hint = if endpoint.virtual_adapter {
-                TextKey::VirtualAdaptersAreUsuallyReachableOnlyFromLocalVMsWSLOrContainers
-            } else {
-                TextKey::OtherComputersUseALANAddressAboveWithARoutingKey
-            };
-            ui.text(t(lang, hint))
+                    });
+                ui.text(t(
+                    lang,
+                    TextKey::VirtualAdaptersAreUsuallyReachableOnlyFromLocalVMsWSLOrContainers,
+                ))
                 .text_size(11.0)
                 .line_height(16.0)
                 .text_color(muted);
+            }
             protocol_rows(
                 ui,
                 state,

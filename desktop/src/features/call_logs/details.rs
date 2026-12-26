@@ -4,6 +4,7 @@
 
 use cpui::{Style, Ui};
 use serde_json::Value;
+use wr_viewmodel::RequestSource;
 use wr_viewmodel::call_logs::{
     AttemptCapture, AttemptKind, AttemptResult, attempt_rows, display_duration_ms,
 };
@@ -188,6 +189,24 @@ fn request_routing_section(
             &mut state.copied,
             &req_key,
         )),
+        None,
+    );
+    let source = item
+        .request_source
+        .as_deref()
+        .and_then(RequestSource::parse)
+        .map(|source| match source {
+            RequestSource::Local => t(lang, TextKey::SourceLocal),
+            RequestSource::Lan => t(lang, TextKey::SourceLan),
+        })
+        .unwrap_or("-");
+    plain_row(
+        ui,
+        lang,
+        t(lang, TextKey::RequestSource),
+        source,
+        false,
+        false,
         None,
     );
     plain_row(

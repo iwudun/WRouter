@@ -194,7 +194,7 @@ pub(super) fn record_pre_stream_abort(
             }),
         },
         RequestLogExtra::default()
-            .with_identity(&identity.key_name)
+            .with_identity(identity)
             .with_preview(RequestLogRecorder::call_logs_enabled(snapshot), payload)
             .with_extra(extra)
             .with_capture(

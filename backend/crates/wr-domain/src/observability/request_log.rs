@@ -6,7 +6,7 @@
 //! ```text
 //! protocol, model, status, stream, duration_ms, provider_attempts,
 //! stream_end_reason,
-//! [api_key_id, api_key_name]  [requested_model]  [provider]  [account_id*]
+//! [api_key_id, api_key_name]  [request_source*]  [requested_model]  [provider]  [account_id*]
 //! input_tokens, output_tokens, total_tokens, cache_read_tokens, cache_write_tokens
 //! [reasoning_tokens*]  [cost_usd]  [first_byte_ms]
 //! [sent_ms*] [queued_ms*] [retried_ms*]
@@ -19,6 +19,8 @@
 //!
 //! `*` `account_id` 是 Rust 新增键(方案 20260905_02 K5 凭据池维度,
 //! 无 Python 镜像),插在 `provider` 之后,其余键序仍严格镜像。
+//! `request_source` 同为 Rust 新增键(请求来源 `local` / `lan`,20261226_01),
+//! 紧随 `api_key_name` 之后;有值才写。
 //! `reasoning_tokens` 同为 Rust 新增键(推理 token 计数,usage 块尾部),
 //! 有值才写。
 //! `sent_ms` / `queued_ms` / `retried_ms` 是阶段四 C-4 新增键(耗时分解,
@@ -71,6 +73,19 @@ impl RequestLogPayload {
         if let Some(name) = name.filter(|value| !value.is_empty()) {
             self.map
                 .insert("api_key_name".to_owned(), Value::String(name.to_owned()));
+        }
+        self
+    }
+
+    /// 请求来源(20261226_01;Rust 新增键,无 Python 镜像):`local` / `lan`,
+    /// 紧随 `api_key_name` 之后;空值不写(旧行/无来源保持历史形态)。
+    pub fn request_source(mut self, source: &str) -> Self {
+        let source = source.trim();
+        if !source.is_empty() {
+            self.map.insert(
+                "request_source".to_owned(),
+                Value::String(source.to_owned()),
+            );
         }
         self
     }
@@ -386,6 +401,44 @@ mod tests {
                 .unwrap()
                 .contains_key("reasoning_tokens")
         );
+    }
+
+    /// Rust 新增键:request_source 有值才写,插在 api_key_name 之后。
+    #[test]
+    fn request_source_key_follows_api_key_identity() {
+        let payload =
+            RequestLogPayload::new("openai", "m1", 200, true, 12.5, vec!["p1".into()], "done")
+                .api_key(Some("k1"), Some("golden"))
+                .request_source("local")
+                .requested_model("prov/m1", "m1")
+                .build();
+        let keys: Vec<&str> = payload
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "protocol",
+                "model",
+                "status",
+                "stream",
+                "duration_ms",
+                "provider_attempts",
+                "stream_end_reason",
+                "api_key_id",
+                "api_key_name",
+                "request_source",
+                "requested_model",
+            ]
+        );
+        assert_eq!(payload["request_source"], json!("local"));
+        let bare = RequestLogPayload::new("openai", "m1", 200, false, 1.0, vec![], "ok")
+            .request_source("")
+            .build();
+        assert!(!bare.as_object().unwrap().contains_key("request_source"));
     }
 
     /// Rust 新增键:reasoning_tokens 有值才写,插在 usage 五键之后。

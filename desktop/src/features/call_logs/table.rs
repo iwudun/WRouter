@@ -2,6 +2,7 @@
 //! 单元格。列定义与行单元格共用同一份宽度，改列只改 [`columns`]。
 
 use cpui::{Style, Ui};
+use wr_viewmodel::RequestSource;
 use wr_viewmodel::call_logs::{
     CALL_LOG_MIN_WIDTH, CallLogStatus, cache_hit_rate_tooltip, decode_tps, display_duration_ms,
     effective_status, entry_cache_hit_rate, format_hit_rate_cell, known_reasoning_effort,
@@ -86,6 +87,83 @@ pub fn header(ui: &mut Ui<'_>, lang: crate::ui::i18n::Lang, columns: &[Column]) 
             }
         });
     }
+}
+
+/// 请求 ID：全 ID + 复制；下方来源徽章（本地 / 局域网；旧行缺来源不显示）。
+fn log_cell_request_id(
+    ui: &mut Ui<'_>,
+    ctx: &CallLogsContext,
+    columns: &[Column],
+    item: &CallLogEntry,
+    clipboard: &mut ClipboardFn,
+    state: &mut CallLogsUiState,
+) {
+    let lang = ctx.lang;
+    let theme = ui.theme();
+    wide_table::cell(ui, columns[2], |ui| {
+        ui.column()
+            .w_fill()
+            .min_w(0.0)
+            .items_center()
+            .gap(4.0)
+            .children(|ui| {
+                ui.row()
+                    .w_fill()
+                    .min_w(0.0)
+                    .items_center()
+                    .justify_center()
+                    .gap(2.0)
+                    .children(|ui| {
+                        ui.text(item.request_id.clone())
+                            .mono()
+                            .text_size(12.5)
+                            .font_medium()
+                            .truncate()
+                            .tooltip(item.request_id.clone());
+                        let key = format!("req:{}", item.id);
+                        if feedback::copy_button(
+                            ui,
+                            lang,
+                            feedback::is_copied(&state.copied, &key),
+                            false,
+                            t(lang, TextKey::CopyRequestID).to_owned(),
+                            t(lang, TextKey::CopyRequestID).to_owned(),
+                        ) {
+                            feedback::copy_value(
+                                ui,
+                                &mut state.copied,
+                                clipboard,
+                                lang,
+                                &key,
+                                &item.request_id,
+                            );
+                        }
+                    });
+                if let Some(source) = item
+                    .request_source
+                    .as_deref()
+                    .and_then(RequestSource::parse)
+                {
+                    let (label_key, tooltip_key, badge_kind) = match source {
+                        RequestSource::Local => (
+                            TextKey::SourceLocal,
+                            TextKey::SourceLocalTooltip,
+                            crate::ui::theme::SourceBadge::Local,
+                        ),
+                        RequestSource::Lan => (
+                            TextKey::SourceLan,
+                            TextKey::SourceLanTooltip,
+                            crate::ui::theme::SourceBadge::Lan,
+                        ),
+                    };
+                    let scoped = crate::ui::theme::source_badge_theme(&theme, badge_kind);
+                    ui.with_theme(scoped, |ui| {
+                        ui.badge(t(lang, label_key))
+                            .tooltip(t(lang, tooltip_key).to_owned());
+                    });
+                }
+            });
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -377,41 +455,8 @@ pub fn row_cells(
             .tooltip(item.created_at.clone());
     });
 
-    // 2) 请求 ID + 复制。
-    wide_table::cell(ui, columns[2], |ui| {
-        ui.row()
-            .w_fill()
-            .min_w(0.0)
-            .items_center()
-            .justify_center()
-            .gap(2.0)
-            .children(|ui| {
-                ui.text(item.request_id.clone())
-                    .mono()
-                    .text_size(12.5)
-                    .font_medium()
-                    .truncate()
-                    .tooltip(item.request_id.clone());
-                let key = format!("req:{}", item.id);
-                if feedback::copy_button(
-                    ui,
-                    lang,
-                    feedback::is_copied(&state.copied, &key),
-                    false,
-                    t(lang, TextKey::CopyRequestID).to_owned(),
-                    t(lang, TextKey::CopyRequestID).to_owned(),
-                ) {
-                    feedback::copy_value(
-                        ui,
-                        &mut state.copied,
-                        clipboard,
-                        lang,
-                        &key,
-                        &item.request_id,
-                    );
-                }
-            });
-    });
+    // 2) 请求 ID + 复制，下方来源徽章。
+    log_cell_request_id(ui, ctx, columns, item, clipboard, state);
 
     // 3) 模型：全名 + 复制；下方流式 / 思考强度徽标。
     log_cell_model(ui, ctx, columns, item, clipboard, state);

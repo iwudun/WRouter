@@ -388,7 +388,7 @@ pub(super) fn failure_log_extra(
         return RequestLogExtra::default();
     }
     RequestLogExtra::default()
-        .with_identity(&identity.key_name)
+        .with_identity(identity)
         .with_preview(true, payload)
         .with_capture(
             RequestLogRecorder::capture_enabled(snapshot),

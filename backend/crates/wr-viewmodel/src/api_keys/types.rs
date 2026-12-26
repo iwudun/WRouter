@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::RequestSource;
+
 /// 后端 `pricing::DEFAULT_USD_CNY_RATE`：汇率非法时的回退值。
 pub(super) const DEFAULT_USD_CNY_RATE: f64 = 7.2;
 
@@ -204,6 +206,8 @@ impl From<&crate::dto::usage::ApiKeyQuotaUsageEntry> for ApiKeyQuotaUsageEntry {
 /// 新增 / 编辑密钥草稿（`AddApiKeyDraft`）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AddApiKeyDraft {
+    /// 允许的请求来源（`None` = 全部来源，20261226_01）。
+    pub allowed_source: Option<RequestSource>,
     pub enabled: bool,
     pub expiration_preset: ApiKeyExpirationPreset,
     /// 录入态 `datetime-local` 值（`YYYY-MM-DDTHH:MM`，本地时区）。
@@ -222,6 +226,8 @@ pub struct AddApiKeyDraft {
 /// 列表项（`ApiKeyListItem`）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ApiKeyListItem {
+    /// 允许的请求来源（`None` = 全部来源）。
+    pub allowed_source: Option<RequestSource>,
     pub created_at: Option<String>,
     pub enabled: bool,
     pub expires_at: Option<String>,

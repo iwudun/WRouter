@@ -642,3 +642,63 @@ fn key_list_mask_query_and_generation() {
     let days = (parsed.date() - Local::now().date_naive()).num_days();
     assert!((29..=31).contains(&days), "应约为 30 天后，实际 {days}");
 }
+
+#[test]
+fn allowed_source_normalizes_and_roundtrips_through_draft() {
+    fn find<'a>(keys: &'a [ApiKeyConfig], id: &str) -> &'a ApiKeyConfig {
+        keys.iter()
+            .find(|key| key.id.as_deref() == Some(id))
+            .expect("key should exist")
+    }
+
+    // 归一化：合法值保留（trim + 忽略大小写），缺失 / 未知取值归一为全部。
+    let keys = normalize_api_keys(
+        &json!([
+            {"id": "k-local", "key": "sk-1", "allowedSource": "local"},
+            {"id": "k-lan", "key": "sk-2", "allowedSource": " LAN "},
+            {"id": "k-all", "key": "sk-3"},
+            {"id": "k-unknown", "key": "sk-4", "allowedSource": "external"}
+        ]),
+        None,
+    );
+    assert_eq!(
+        find(&keys, "k-local").allowed_source.as_deref(),
+        Some("local")
+    );
+    assert_eq!(find(&keys, "k-lan").allowed_source.as_deref(), Some("lan"));
+    assert_eq!(find(&keys, "k-all").allowed_source, None);
+    assert_eq!(find(&keys, "k-unknown").allowed_source, None);
+
+    // 编辑回填 + 改档 + 清回全部。
+    let mut draft = create_api_key_edit_draft(find(&keys, "k-local"));
+    assert_eq!(draft.allowed_source, Some(crate::RequestSource::Local));
+    draft.allowed_source = Some(crate::RequestSource::Lan);
+    let updated = update_api_key_editable_config(find(&keys, "k-local"), &draft);
+    assert_eq!(updated.allowed_source.as_deref(), Some("lan"));
+    draft.allowed_source = None;
+    let cleared = update_api_key_editable_config(find(&keys, "k-local"), &draft);
+    assert_eq!(cleared.allowed_source, None);
+
+    // 新建草稿默认全部；选定来源后生成条目写入 allowedSource。
+    let mut add_draft = create_api_key_draft();
+    assert_eq!(add_draft.allowed_source, None);
+    add_draft.allowed_source = Some(crate::RequestSource::Local);
+    assert_eq!(
+        create_generated_api_key(&add_draft)
+            .allowed_source
+            .as_deref(),
+        Some("local")
+    );
+
+    // 列表项暴露来源。
+    let config = AppConfig {
+        api_keys: keys,
+        ..Default::default()
+    };
+    let list = create_api_key_list(&config);
+    let item = list
+        .iter()
+        .find(|item| item.key.id.as_deref() == Some("k-lan"))
+        .unwrap();
+    assert_eq!(item.allowed_source, Some(crate::RequestSource::Lan));
+}

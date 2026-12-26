@@ -166,3 +166,25 @@ fn conversion_chain_prefers_stored_request_time_protocol() {
     // 旧行无存量键 → 回落当前配置(历史行为不变)。
     assert_eq!(chain(None), "Anthropic → OpenAI Responses");
 }
+
+/// 20261226_01:请求来源投影 —— 新行带 requestSource，旧行缺键落 null。
+#[test]
+fn call_log_entry_projects_request_source_with_null_fallback() {
+    let catalog = catalog_from_providers(&[]);
+    let protocols = Map::new();
+    let mut row = Map::new();
+    row.insert("id".to_owned(), json!(1));
+    row.insert("request_id".to_owned(), json!("req-local"));
+    row.insert("created_at".to_owned(), json!("2026-12-26T00:00:00Z"));
+    row.insert("protocol".to_owned(), json!("openai"));
+    row.insert("model".to_owned(), json!("m1"));
+    row.insert("status".to_owned(), json!(200));
+    row.insert("request_source".to_owned(), json!("local"));
+    let entry = call_log_entry(&row, &catalog, &protocols);
+    assert_eq!(entry["requestSource"], json!("local"));
+
+    let mut legacy = row.clone();
+    legacy.remove("request_source");
+    let entry = call_log_entry(&legacy, &catalog, &protocols);
+    assert_eq!(entry.get("requestSource"), Some(&Value::Null));
+}

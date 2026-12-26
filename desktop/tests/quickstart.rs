@@ -91,6 +91,22 @@ fn gateway_and_protocol_copy_buttons_copy_expected_values() {
     assert!(has_label(&h, "本地网关地址"));
     assert!(has_label(&h, "局域网网关地址"));
     assert!(
+        h.find(
+            Role::Button,
+            "仅本机可访问（127.0.0.1），不会暴露到局域网。调用需携带路由密钥。"
+        )
+        .is_some(),
+        "本地网关标题应带问号浮窗"
+    );
+    assert!(
+        h.find(
+            Role::Button,
+            "开启后，同一局域网的其他电脑可通过上方地址访问网关；调用需携带路由密钥。使用明文 HTTP，仅建议在可信网络中开启。"
+        )
+        .is_some(),
+        "局域网网关标题应带整理后的问号浮窗"
+    );
+    assert!(
         has_label(&h, "开启后，同一局域网的其他电脑可使用这里的地址访问网关。"),
         "局域网关闭时右栏给出开启说明"
     );
@@ -223,11 +239,11 @@ fn lan_endpoints_list_under_gateway_address_and_wildcard_falls_back_to_loopback(
     assert!(has_label(&h, "本地网关地址"));
     assert!(has_label(&h, "局域网网关地址"));
     assert!(has_label(&h, "http://192.168.1.10:3460"));
-    assert!(has_label(&h, "以太网"), "局域网地址应带接口名");
-    assert!(has_label(
-        &h,
-        "其他电脑使用上方局域网地址访问，并携带路由密钥。"
-    ));
+    assert!(!has_label(&h, "以太网"), "快速开始卡片不再展示网卡接口名");
+    assert!(
+        !has_label(&h, "其他电脑使用上方局域网地址访问，并携带路由密钥。"),
+        "说明文字已并入问号浮窗"
+    );
     h.click(Role::Button, "复制地址 http://192.168.1.10:3460");
     assert_eq!(copied_values(&records), ["http://192.168.1.10:3460"]);
 }
@@ -284,7 +300,10 @@ fn lan_section_shows_only_recommended_or_selected_address() {
     let (app, records) = app_with_recorder(state);
     let mut h = harness(app);
     assert!(has_label(&h, "http://172.22.64.1:3460"));
-    assert!(has_label(&h, "vEthernet (Default Switch)"));
+    assert!(
+        !has_label(&h, "vEthernet (Default Switch)"),
+        "不展示网卡接口名"
+    );
     assert!(has_label(&h, "虚拟网卡"));
     assert!(has_label(
         &h,
@@ -390,7 +409,7 @@ fn lan_quick_switch_applies_wildcard_and_back() {
         &h,
         "POST http://192.168.1.10:3460/v1/chat/completions"
     ));
-    assert!(has_label(&h, "以太网"));
+    assert!(!has_label(&h, "以太网"), "卡片不展示网卡接口名");
     assert!(!has_label(
         &h,
         "开启后，同一局域网的其他电脑可使用这里的地址访问网关。"

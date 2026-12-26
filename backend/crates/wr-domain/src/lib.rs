@@ -43,6 +43,7 @@ pub mod protocol;
 pub mod provider;
 pub mod proxy;
 pub mod python_semantics;
+pub mod request_source;
 pub mod rest;
 pub mod routing;
 pub mod semantic;

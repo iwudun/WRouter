@@ -128,6 +128,21 @@ pub(super) async fn build_app_with_groups(
     api_keys: Value,
     model_groups: Value,
 ) -> (axum::Router, std::path::PathBuf) {
+    let (app, data_dir, _) = build_app_with_deps(tag, providers, api_keys, model_groups).await;
+    (app, data_dir)
+}
+
+/// 20261226_01:同时返回网关依赖（在途注册表快照等断言用）。
+pub(super) async fn build_app_with_deps(
+    tag: &str,
+    providers: Value,
+    api_keys: Value,
+    model_groups: Value,
+) -> (
+    axum::Router,
+    std::path::PathBuf,
+    wr_server::gateway::SharedGatewayDeps,
+) {
     let data_dir = temp_dir(tag);
     seed_config(&data_dir, providers, api_keys, model_groups);
     let mut settings = test_settings();
@@ -146,8 +161,8 @@ pub(super) async fn build_app_with_groups(
         source,
         store,
     ));
-    let app = wr_server::gateway_router(settings, deps);
-    (app, data_dir)
+    let app = wr_server::gateway_router(settings, deps.clone());
+    (app, data_dir, deps)
 }
 
 /// 2026-11-05(B-5):带全局失败回退(`Router.fallback`)的装配入口。
@@ -236,6 +251,28 @@ pub(super) async fn send_json_no_auth(
     body: Value,
     headers: &[(&str, &str)],
 ) -> (StatusCode, Value, axum::http::HeaderMap) {
+    send_json_request(app, None, path, body, headers).await
+}
+
+/// 指定连接对端地址（20261226_01：注入 `ConnectInfo<SocketAddr>`，
+/// `None` 等同缺失扩展，提取器按局域网 fail-closed）。
+pub(super) async fn send_json_no_auth_from(
+    app: axum::Router,
+    peer: Option<&str>,
+    path: &str,
+    body: Value,
+    headers: &[(&str, &str)],
+) -> (StatusCode, Value, axum::http::HeaderMap) {
+    send_json_request(app, peer, path, body, headers).await
+}
+
+async fn send_json_request(
+    app: axum::Router,
+    peer: Option<&str>,
+    path: &str,
+    body: Value,
+    headers: &[(&str, &str)],
+) -> (StatusCode, Value, axum::http::HeaderMap) {
     let mut builder = Request::builder()
         .method("POST")
         .uri(path)
@@ -243,10 +280,14 @@ pub(super) async fn send_json_no_auth(
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }
-    let response = app
-        .oneshot(builder.body(Body::from(body.to_string())).unwrap())
-        .await
-        .unwrap();
+    let mut request = builder.body(Body::from(body.to_string())).unwrap();
+    if let Some(peer) = peer {
+        let addr: std::net::SocketAddr = peer.parse().expect("peer address");
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(addr));
+    }
+    let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let response_headers = response.headers().clone();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

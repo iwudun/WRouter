@@ -536,19 +536,83 @@ fn expanded_sections_share_one_row() {
 }
 
 #[test]
-fn status_chip_click_fetches_filtered_page() {
+fn status_select_replaces_tabs_and_fetches_filtered_page() {
     let (mut h, client) = open_page(
         page_with(vec![ok_entry(), rejected_entry()], json!({})),
         Lang::Zh,
     );
     let before = client.args(ApiMethod::GetCallLogs).len();
-    h.click(Role::RadioButton, "失败");
-    h.frame();
+    assert!(
+        h.find(Role::ComboBox, "筛选调用日志状态").is_some(),
+        "状态筛选改为下拉框"
+    );
+    assert!(
+        h.all(Role::RadioButton).is_empty(),
+        "原状态 TAB（分段控件）已移除"
+    );
+    assert_eq!(
+        h.get(Role::ComboBox, "筛选调用日志状态").node.value(),
+        Some("全部状态 (2)"),
+        "全部选项文案为「全部状态」"
+    );
+    choose_option(&mut h, "筛选调用日志状态", "失败 (1)");
     h.frame();
     let calls = client.args(ApiMethod::GetCallLogs);
     assert!(calls.len() > before);
     assert_eq!(calls.last().unwrap()[0]["status"], json!("failed"));
     assert_eq!(calls.last().unwrap()[0]["page"], json!(1));
+    assert_eq!(
+        h.get(Role::ComboBox, "筛选调用日志状态").node.value(),
+        Some("失败 (1)")
+    );
+}
+
+#[test]
+fn source_and_stream_selects_fetch_with_new_filter_params() {
+    let (mut h, client) = open_page(
+        page_with(vec![ok_entry(), rejected_entry()], json!({})),
+        Lang::Zh,
+    );
+    choose_option(&mut h, "筛选调用日志来源", "局域网");
+    h.frame();
+    let calls = client.args(ApiMethod::GetCallLogs);
+    let last = calls.last().unwrap()[0].clone();
+    assert_eq!(last["source"], json!("lan"));
+    assert_eq!(last["page"], json!(1));
+
+    choose_option(&mut h, "筛选调用日志请求方式", "流式");
+    h.frame();
+    let calls = client.args(ApiMethod::GetCallLogs);
+    let last = calls.last().unwrap()[0].clone();
+    assert_eq!(last["stream"], json!(true));
+    assert_eq!(last["source"], json!("lan"));
+    assert_eq!(
+        h.get(Role::ComboBox, "筛选调用日志请求方式").node.value(),
+        Some("流式")
+    );
+
+    choose_option(&mut h, "筛选调用日志请求方式", "非流式");
+    h.frame();
+    assert_eq!(
+        client.args(ApiMethod::GetCallLogs).last().unwrap()[0]["stream"],
+        json!(false)
+    );
+
+    choose_option(&mut h, "筛选调用日志请求方式", "全部方式");
+    h.frame();
+    let last = client.args(ApiMethod::GetCallLogs).last().unwrap()[0].clone();
+    assert!(
+        last.get("stream").is_none(),
+        "全部方式不写 stream 键: {last:?}"
+    );
+
+    choose_option(&mut h, "筛选调用日志来源", "全部来源");
+    h.frame();
+    let last = client.args(ApiMethod::GetCallLogs).last().unwrap()[0].clone();
+    assert!(
+        last.get("source").is_none(),
+        "全部来源不写 source 键: {last:?}"
+    );
 }
 
 #[test]
@@ -920,5 +984,63 @@ fn refresh_button_keeps_spinner_minimum_then_finishes() {
     assert!(
         !h.get(Role::Button, "刷新调用日志").node.is_disabled(),
         "最短旋转结束后恢复可用（短暂对勾反馈）"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// 请求来源徽章（20261226_01）
+// ---------------------------------------------------------------------------
+
+#[test]
+fn request_source_badge_renders_below_request_id_and_in_details() {
+    let mut local = ok_entry();
+    local["id"] = json!(101);
+    local["requestId"] = json!("req_local_1");
+    local["requestSource"] = json!("local");
+    let mut lan = ok_entry();
+    lan["id"] = json!(102);
+    lan["requestId"] = json!("req_lan_1");
+    lan["requestSource"] = json!("lan");
+    let mut legacy = ok_entry();
+    legacy["id"] = json!(103);
+    legacy["requestId"] = json!("req_old_1");
+    legacy.as_object_mut().unwrap().remove("requestSource");
+
+    let (mut h, _) = open_wide(page_with(vec![local, lan, legacy], json!({})), Lang::Zh);
+    let all = labels(&h);
+    assert_eq!(
+        all.iter().filter(|label| *label == "本地").count(),
+        1,
+        "只有带 local 来源的行显示本地徽章: {all:?}"
+    );
+    assert_eq!(
+        all.iter().filter(|label| *label == "局域网").count(),
+        1,
+        "只有带 lan 来源的行显示局域网徽章: {all:?}"
+    );
+
+    // 徽章在请求 ID 下方第二行，并与列头居中对齐。
+    let id_text = h.find(Role::Label, "req_local_1").expect("请求 ID");
+    let badge = h.find(Role::Label, "本地").expect("本地徽章");
+    assert!(
+        badge.rect().y > id_text.rect().y + 6.0,
+        "徽章应在请求 ID 下方: id={:?} badge={:?}",
+        id_text.rect(),
+        badge.rect()
+    );
+    let header = h.find(Role::Label, "请求 ID").expect("表头");
+    assert!(
+        (header.center().0 - badge.center().0).abs() < 10.0,
+        "徽章应与列头居中对齐: header={:?} badge={:?}",
+        header.center(),
+        badge.rect()
+    );
+
+    // 展开详情显示「请求来源」行。
+    expand_row(&mut h, "req_local_1");
+    let detail = labels(&h).join("\n");
+    assert!(
+        detail.contains("请求来源"),
+        "展开详情应显示请求来源行: {detail}"
     );
 }

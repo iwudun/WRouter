@@ -7,6 +7,21 @@ pub(super) fn name_cell(ui: &mut Ui<'_>, lang: Lang, item: &ApiKeyListItem) {
             .font_medium()
             .truncate()
             .tooltip(item.name.clone());
+        if let Some(source) = item.allowed_source {
+            let (label_key, badge_kind) = match source {
+                wr_viewmodel::RequestSource::Local => {
+                    (TextKey::LocalOnly, crate::ui::theme::SourceBadge::Local)
+                }
+                wr_viewmodel::RequestSource::Lan => {
+                    (TextKey::LanOnly, crate::ui::theme::SourceBadge::Lan)
+                }
+            };
+            let scoped = crate::ui::theme::source_badge_theme(&ui.theme(), badge_kind);
+            ui.with_theme(scoped, |ui| {
+                ui.badge(t(lang, label_key))
+                    .tooltip(t(lang, TextKey::RequestSourceHint).to_owned());
+            });
+        }
         if !item.models.is_empty() {
             let count = item.models.len();
             let label = if count == 1 {

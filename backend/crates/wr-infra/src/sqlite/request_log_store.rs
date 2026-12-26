@@ -1191,6 +1191,9 @@ impl RequestLogStore for SqliteStore {
         };
         let model_filter = str_or_empty(map.get("model")).trim().to_owned();
         let credential_filter = str_or_empty(map.get("credential")).trim().to_owned();
+        // 20261226_02：来源（local / lan）与请求方式（stream 布尔）。
+        let source_filter = str_or_empty(map.get("source")).trim().to_ascii_lowercase();
+        let stream_filter = map.get("stream").and_then(Value::as_bool);
         let mut page = positive_int(map.get("page"), 1, None);
         let page_size = positive_int(map.get("pageSize"), 25, Some(CALL_LOG_MAX_PAGE_SIZE));
 
@@ -1252,6 +1255,17 @@ impl RequestLogStore for SqliteStore {
                 if id != credential_filter {
                     return false;
                 }
+            }
+            if !source_filter.is_empty()
+                && entry.get("requestSource").and_then(Value::as_str)
+                    != Some(source_filter.as_str())
+            {
+                return false;
+            }
+            if let Some(want_stream) = stream_filter
+                && entry.get("isStream").and_then(Value::as_bool) != Some(want_stream)
+            {
+                return false;
             }
             true
         };
@@ -1893,6 +1907,8 @@ fn call_log_entry(
         ("client", opt_text("client")),
         ("apiKeyId", opt_text("api_key_id")),
         ("apiKeyName", opt_text("api_key_name")),
+        // 20261226_01:请求来源（local / lan）；旧行缺键落 null。
+        ("requestSource", opt_text("request_source")),
         ("statusCode", Value::from(status)),
         ("ok", Value::Bool(ok)),
         ("status", Value::String(status_text.to_owned())),

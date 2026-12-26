@@ -444,7 +444,7 @@ fn record_decision_log(
     cost_usd: f64,
 ) {
     let mut extra = RequestLogExtra::default()
-        .with_identity(&identity.key_name)
+        .with_identity(identity)
         .with_usage(usage.to_domain(), cost_usd);
     if let Some(endpoint) = provider_endpoint {
         let mut payload = Map::new();

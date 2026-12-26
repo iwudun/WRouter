@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
+use wr_viewmodel::RequestSource;
 use wr_viewmodel::call_logs::{CALL_LOG_MIN_WIDTH, is_in_flight};
 use wr_viewmodel::format::{DisplayCurrency, NumberUnitLocale};
 use wr_viewmodel::options::call_log_page_size_options;
@@ -142,22 +143,77 @@ fn toolbar(
                     }
                 });
 
-            // 状态筛选片（计数随其他筛选变化；在状态筛选之前统计）。
+            // 状态筛选（下拉；选项带当前其他筛选条件下的计数）。
             let mut status = state.filter.status;
             let counts = state.page.status_counts.clone();
+            let status_pairs: Vec<(CallLogStatusFilter, String)> = CallLogStatusFilter::ALL
+                .into_iter()
+                .map(|value| {
+                    let label = format!(
+                        "{} ({})",
+                        t(lang, chip_label_key(value)),
+                        value.count(&counts)
+                    );
+                    (value, label)
+                })
+                .collect();
             let status_aria = t(lang, TextKey::FilterCallLogStatus).to_owned();
-            let changed = ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
-                ui.segmented(&mut status)
-                    .aria_label(status_aria)
-                    .children(|group| {
-                        for value in CallLogStatusFilter::ALL {
-                            group
-                                .item(value, t(lang, chip_label_key(value)))
-                                .badge(value.count(&counts));
-                        }
-                    })
-            });
-            if changed && state.set_status(status) {
+            if ui
+                .select_adaptive(&mut status, &status_pairs)
+                .w(132.0)
+                .small()
+                .aria_label(status_aria)
+                .changed()
+                && state.set_status(status)
+            {
+                outcome
+                    .actions
+                    .push(CallLogsAction::Fetch { manual: false });
+            }
+
+            // 来源筛选（全部来源 / 本地 / 局域网）。
+            let mut source = state.filter.source;
+            let source_pairs: Vec<(Option<RequestSource>, String)> = vec![
+                (None, t(lang, TextKey::AllSources).to_owned()),
+                (
+                    Some(RequestSource::Local),
+                    t(lang, TextKey::SourceLocal).to_owned(),
+                ),
+                (
+                    Some(RequestSource::Lan),
+                    t(lang, TextKey::SourceLan).to_owned(),
+                ),
+            ];
+            let source_aria = t(lang, TextKey::FilterCallLogSource).to_owned();
+            if ui
+                .select_adaptive(&mut source, &source_pairs)
+                .w(122.0)
+                .small()
+                .aria_label(source_aria)
+                .changed()
+                && state.set_source(source)
+            {
+                outcome
+                    .actions
+                    .push(CallLogsAction::Fetch { manual: false });
+            }
+
+            // 请求方式筛选（全部方式 / 流式 / 非流式）。
+            let mut stream = state.filter.stream;
+            let stream_pairs: Vec<(Option<bool>, String)> = vec![
+                (None, t(lang, TextKey::AllRequestModes).to_owned()),
+                (Some(true), t(lang, TextKey::Streaming).to_owned()),
+                (Some(false), t(lang, TextKey::NonStreaming).to_owned()),
+            ];
+            let stream_aria = t(lang, TextKey::FilterCallLogStream).to_owned();
+            if ui
+                .select_adaptive(&mut stream, &stream_pairs)
+                .w(136.0)
+                .small()
+                .aria_label(stream_aria)
+                .changed()
+                && state.set_stream(stream)
+            {
                 outcome
                     .actions
                     .push(CallLogsAction::Fetch { manual: false });

@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::RequestSource;
+
 use super::types::*;
 
 use super::utils::*;
@@ -44,6 +46,9 @@ pub fn create_generated_api_key(draft: &AddApiKeyDraft) -> ApiKeyConfig {
         } else {
             Some(draft.models.clone())
         },
+        allowed_source: draft
+            .allowed_source
+            .map(|source| source.as_str().to_owned()),
         limits,
         extra: Map::new(),
     }
@@ -57,6 +62,7 @@ pub fn create_api_key_draft() -> AddApiKeyDraft {
 
 pub fn create_api_key_draft_at(now: DateTime<Local>) -> AddApiKeyDraft {
     AddApiKeyDraft {
+        allowed_source: None,
         enabled: true,
         expiration_preset: ApiKeyExpirationPreset::Never,
         expires_at: to_datetime_local_value(add_days(now, 30)),
@@ -118,6 +124,10 @@ pub fn create_api_key_edit_draft(api_key: &ApiKeyConfig) -> AddApiKeyDraft {
         quota_window_ms
     };
     AddApiKeyDraft {
+        allowed_source: api_key
+            .allowed_source
+            .as_deref()
+            .and_then(RequestSource::parse),
         enabled: api_key.enabled != Some(false),
         expiration_preset,
         expires_at: datetime_local_value_from_iso(api_key.expires_at.as_deref(), Local::now()),
@@ -155,6 +165,9 @@ pub fn update_api_key_editable_config(
         } else {
             Some(draft.models.clone())
         },
+        allowed_source: draft
+            .allowed_source
+            .map(|source| source.as_str().to_owned()),
         limits,
         extra: Map::new(),
     }

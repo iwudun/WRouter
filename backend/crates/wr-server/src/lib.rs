@@ -685,11 +685,18 @@ async fn run_gateway_face(
         let (pause_tx, pause_rx) = tokio::sync::oneshot::channel::<()>();
         // axum 0.8:`with_graceful_shutdown` 返回 IntoFuture,需显式
         // `.into_future()` 才能在 select! 里 await。
-        let server = axum::serve(listener, router.clone())
-            .with_graceful_shutdown(async move {
-                let _ = pause_rx.await;
-            })
-            .into_future();
+        // 20261226_01:注入对端地址 `ConnectInfo<SocketAddr>`,网关入口据此
+        // 判定请求来源（本地 / 局域网）；缺失时提取器按局域网 fail-closed。
+        let server = axum::serve(
+            listener,
+            router
+                .clone()
+                .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = pause_rx.await;
+        })
+        .into_future();
         tokio::pin!(server);
         tokio::select! {
             result = &mut server => {

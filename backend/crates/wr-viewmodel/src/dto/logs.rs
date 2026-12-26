@@ -221,6 +221,9 @@ pub struct CallLogEntry {
     pub api_key_id: Option<String>,
     #[serde(default)]
     pub api_key_name: Option<String>,
+    /// 请求来源（`local` / `lan`；旧行缺失为 `None`，20261226_01）。
+    #[serde(default)]
+    pub request_source: Option<String>,
     #[serde(default)]
     pub base_model: String,
     #[serde(default)]
@@ -556,6 +559,7 @@ mod tests {
                 "proxy": "direct",
                 "apiKeyId": "key-1",
                 "apiKeyName": "Key One",
+                "requestSource": "local",
                 "reasoningEffort": "high",
                 "error": null,
                 "endReason": "stop",
@@ -602,6 +606,7 @@ mod tests {
         let entry = &page.items[0];
         assert_eq!(entry.id, 42);
         assert_eq!(entry.request_id, "req-1");
+        assert_eq!(entry.request_source.as_deref(), Some("local"));
         assert_eq!(entry.status, "completed");
         assert_eq!(entry.sent_ms, Some(Some(10.0)));
         assert_eq!(entry.queued_ms, Some(None));

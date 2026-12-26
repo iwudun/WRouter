@@ -1795,7 +1795,7 @@ pub(super) async fn run_stream_pipeline(
                                         Value::String(observer.usage_quality().as_str().to_owned()),
                                     );
                                     let mut extra_builder = RequestLogExtra::default()
-                                        .with_identity(&identity.key_name)
+                                        .with_identity(identity)
                                         .with_preview(logs_enabled, payload)
                                         .with_usage(stream_usage, cost_outcome.usd)
                                         .with_cost(cost_outcome)
@@ -2518,6 +2518,7 @@ pub(super) async fn run_stream_pipeline(
                                 }
                                 let incomplete_body = response_chunks.concat();
                                 let extra = RequestLogExtra::default()
+                                    .with_identity(identity)
                                     .with_capture(
                                         capture_enabled,
                                         deps.settings.body_capture_max_bytes,
@@ -2737,7 +2738,7 @@ pub(super) async fn run_stream_pipeline(
                                         Value::String(observer.usage_quality().as_str().to_owned()),
                                     );
                                     let mut extra_builder = RequestLogExtra::default()
-                                        .with_identity(&identity.key_name)
+                                        .with_identity(identity)
                                         .with_preview(logs_enabled, payload)
                                         .with_usage(stream_usage, cost_outcome.usd)
                                         .with_cost(cost_outcome)

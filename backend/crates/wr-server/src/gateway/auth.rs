@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use axum::http::HeaderMap;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use wr_domain::request_source::RequestSource;
 
 use super::ConfigSnapshot;
 
@@ -28,6 +29,8 @@ pub struct GatewayIdentity {
     pub key_name: String,
     /// "api_key" | "internal"。
     pub source: String,
+    /// 连接来源（本地 / 局域网，20261226_01）。
+    pub request_source: RequestSource,
 }
 
 /// 认证失败(镜像 `GatewayAuthResult` 的失败形态)。
@@ -35,14 +38,18 @@ pub struct GatewayIdentity {
 pub struct AuthFailure {
     pub status: u16,
     pub message: String,
+    /// 审计行 `stream_end_reason`（既有失败 `auth_failed`，来源被拒
+    /// `source_forbidden`）。
+    pub end_reason: &'static str,
 }
 
 /// internal 身份哨兵(镜像 `_INTERNAL_IDENTITY`)。
-fn internal_identity() -> GatewayIdentity {
+fn internal_identity(request_source: RequestSource) -> GatewayIdentity {
     GatewayIdentity {
         key_id: "internal".to_owned(),
         key_name: "Internal".to_owned(),
         source: "internal".to_owned(),
+        request_source,
     }
 }
 
@@ -77,35 +84,53 @@ fn header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 /// 认证一条网关请求(镜像 `GatewayAuthService.authenticate`)。
-/// `snapshot` 提供缓存好的 api_keys 注册表;`auth_token` 是管理 token。
+/// `snapshot` 提供缓存好的 api_keys 注册表;`auth_token` 是管理 token;
+/// `request_source` 是本次连接来源（本地 / 局域网），用于密钥来源限制。
 pub fn authenticate(
     snapshot: &ConfigSnapshot,
     auth_token: &str,
     headers: &HeaderMap,
+    request_source: RequestSource,
 ) -> Result<GatewayIdentity, AuthFailure> {
     let registry = build_registry(&snapshot.config.api_keys);
     let key = extract_api_key(headers);
     if !key.is_empty() {
         if !auth_token.is_empty() && key == auth_token {
-            return Ok(internal_identity());
+            return Ok(internal_identity(request_source));
         }
         if let Some(entry) = registry.get(&key) {
             if !entry.enabled {
                 return Err(AuthFailure {
                     status: 403,
                     message: "API key is disabled.".to_owned(),
+                    end_reason: "auth_failed",
                 });
             }
             if is_expired(&entry.expires_at, Utc::now()) {
                 return Err(AuthFailure {
                     status: 401,
                     message: "API key has expired.".to_owned(),
+                    end_reason: "auth_failed",
+                });
+            }
+            if let Some(required) = entry.allowed_source
+                && required != request_source
+            {
+                let message = match required {
+                    RequestSource::Local => "API key is restricted to local requests.",
+                    RequestSource::Lan => "API key is restricted to LAN requests.",
+                };
+                return Err(AuthFailure {
+                    status: 403,
+                    message: message.to_owned(),
+                    end_reason: "source_forbidden",
                 });
             }
             return Ok(GatewayIdentity {
                 key_id: entry.key_id.clone(),
                 key_name: entry.key_name.clone(),
                 source: "api_key".to_owned(),
+                request_source,
             });
         }
     }
@@ -113,11 +138,13 @@ pub fn authenticate(
         return Err(AuthFailure {
             status: 401,
             message: "Missing credentials: provide x-api-key or Authorization Bearer.".to_owned(),
+            end_reason: "auth_failed",
         });
     }
     Err(AuthFailure {
         status: 401,
         message: "Invalid API key.".to_owned(),
+        end_reason: "auth_failed",
     })
 }
 
@@ -126,6 +153,8 @@ struct RegistryEntry {
     key_name: String,
     enabled: bool,
     expires_at: String,
+    /// `allowedSource`：`None` = 不限制（全部来源）。
+    allowed_source: Option<RequestSource>,
 }
 
 /// 构建 key → 身份注册表(镜像 `_load_registry`):
@@ -166,6 +195,11 @@ fn build_registry(api_keys: &[Value]) -> HashMap<String, RegistryEntry> {
             .map(str::trim)
             .unwrap_or_default()
             .to_owned();
+        // `allowedSource` 仅认 `local` / `lan`；缺失或未知值不限制（全部）。
+        let allowed_source = entry
+            .get("allowedSource")
+            .and_then(Value::as_str)
+            .and_then(RequestSource::parse);
         registry.insert(
             key.to_owned(),
             RegistryEntry {
@@ -173,6 +207,7 @@ fn build_registry(api_keys: &[Value]) -> HashMap<String, RegistryEntry> {
                 key_name,
                 enabled,
                 expires_at,
+                allowed_source,
             },
         );
     }
@@ -262,7 +297,8 @@ mod tests {
     fn empty_registry_requires_key() {
         // dev-open 已移除:未配置任何 key 时,匿名请求一律 401。
         let snapshot = snapshot(json!([]));
-        let failure = authenticate(&snapshot, "", &headers_with(&[])).unwrap_err();
+        let failure =
+            authenticate(&snapshot, "", &headers_with(&[]), RequestSource::Local).unwrap_err();
         assert_eq!(failure.status, 401);
         assert_eq!(
             failure.message,
@@ -273,6 +309,7 @@ mod tests {
             &snapshot,
             "",
             &headers_with(&[("Authorization", "Bearer sk-nope")]),
+            RequestSource::Local,
         )
         .unwrap_err();
         assert_eq!(failure.status, 401);
@@ -286,6 +323,7 @@ mod tests {
             &snapshot,
             "",
             &headers_with(&[("Authorization", "Bearer sk-golden-1")]),
+            RequestSource::Local,
         )
         .unwrap();
         assert_eq!(identity.key_id, "sk-golden-1"); // id 缺省取 key
@@ -297,6 +335,7 @@ mod tests {
             &snapshot,
             "r0-capture-token",
             &headers_with(&[("X-Api-Key", "r0-capture-token")]),
+            RequestSource::Local,
         )
         .unwrap();
         assert_eq!(identity.source, "internal");
@@ -305,7 +344,8 @@ mod tests {
     #[test]
     fn missing_and_invalid_keys_fail_with_401() {
         let snapshot = snapshot(json!([{"key": "sk-golden-1", "name": "golden"}]));
-        let failure = authenticate(&snapshot, "", &headers_with(&[])).unwrap_err();
+        let failure =
+            authenticate(&snapshot, "", &headers_with(&[]), RequestSource::Local).unwrap_err();
         assert_eq!(failure.status, 401);
         assert_eq!(
             failure.message,
@@ -315,6 +355,7 @@ mod tests {
             &snapshot,
             "",
             &headers_with(&[("Authorization", "Bearer sk-wrong-key")]),
+            RequestSource::Local,
         )
         .unwrap_err();
         assert_eq!(failure.status, 401);
@@ -328,12 +369,14 @@ mod tests {
             &snapshot,
             "",
             &headers_with(&[("Authorization", "Bearer sk-off")]),
+            RequestSource::Local,
         )
         .unwrap_err();
         assert_eq!(failure.status, 403);
         assert_eq!(failure.message, "API key is disabled.");
         // 禁用 key 占住注册表,匿名请求仍 401。
-        let failure = authenticate(&snapshot, "", &headers_with(&[])).unwrap_err();
+        let failure =
+            authenticate(&snapshot, "", &headers_with(&[]), RequestSource::Local).unwrap_err();
         assert_eq!(failure.status, 401);
     }
 
@@ -347,6 +390,7 @@ mod tests {
             &snapshot,
             "",
             &headers_with(&[("Authorization", "Bearer sk-old")]),
+            RequestSource::Local,
         )
         .unwrap_err();
         assert_eq!(failure.status, 401);
@@ -355,6 +399,7 @@ mod tests {
             &snapshot,
             "",
             &headers_with(&[("Authorization", "Bearer sk-weird")]),
+            RequestSource::Local,
         )
         .unwrap();
         assert_eq!(identity.key_id, "sk-weird");
@@ -369,5 +414,87 @@ mod tests {
         assert!(is_expired("2000-01-01T00:00:00+00:00", now));
         // 恰好等于 now 视为过期(Python `<=`)。
         assert!(is_expired(&now.to_rfc3339(), now));
+    }
+
+    #[test]
+    fn allowed_source_restricts_key_to_matching_request_source() {
+        let snapshot = snapshot(json!([
+            {"key": "sk-local", "allowedSource": "local"},
+            {"key": "sk-lan", "allowedSource": " LAN "},
+            {"key": "sk-all"},
+            {"key": "sk-weird", "allowedSource": "external"},
+        ]));
+
+        // 仅本地：本地放行、局域网 403 source_forbidden。
+        let headers = headers_with(&[("Authorization", "Bearer sk-local")]);
+        let identity = authenticate(&snapshot, "", &headers, RequestSource::Local).unwrap();
+        assert_eq!(identity.key_id, "sk-local");
+        assert_eq!(identity.request_source, RequestSource::Local);
+        let failure = authenticate(&snapshot, "", &headers, RequestSource::Lan).unwrap_err();
+        assert_eq!(failure.status, 403);
+        assert_eq!(failure.message, "API key is restricted to local requests.");
+        assert_eq!(failure.end_reason, "source_forbidden");
+
+        // 仅局域网：局域网放行、本地 403。
+        let headers = headers_with(&[("x-api-key", "sk-lan")]);
+        let identity = authenticate(&snapshot, "", &headers, RequestSource::Lan).unwrap();
+        assert_eq!(identity.key_id, "sk-lan");
+        assert_eq!(identity.request_source, RequestSource::Lan);
+        let failure = authenticate(&snapshot, "", &headers, RequestSource::Local).unwrap_err();
+        assert_eq!(failure.status, 403);
+        assert_eq!(failure.message, "API key is restricted to LAN requests.");
+        assert_eq!(failure.end_reason, "source_forbidden");
+
+        // 未配置或未知取值 = 全部来源。
+        for token in ["sk-all", "sk-weird"] {
+            for source in RequestSource::ALL {
+                let value = format!("Bearer {token}");
+                let headers = headers_with(&[("Authorization", value.as_str())]);
+                assert!(
+                    authenticate(&snapshot, "", &headers, source).is_ok(),
+                    "{token} from {source:?}"
+                );
+            }
+        }
+
+        // internal 管理 token 不受来源限制。
+        let identity = authenticate(
+            &snapshot,
+            "mgmt-token",
+            &headers_with(&[("X-Api-Key", "mgmt-token")]),
+            RequestSource::Lan,
+        )
+        .unwrap();
+        assert_eq!(identity.source, "internal");
+        assert_eq!(identity.request_source, RequestSource::Lan);
+    }
+
+    #[test]
+    fn disabled_and_expired_take_precedence_over_source_check() {
+        let snapshot = snapshot(json!([
+            {"key": "sk-off", "enabled": false, "allowedSource": "local"},
+            {"key": "sk-old", "allowedSource": "local", "expiresAt": "2000-01-01T00:00:00Z"},
+        ]));
+        let failure = authenticate(
+            &snapshot,
+            "",
+            &headers_with(&[("Authorization", "Bearer sk-off")]),
+            RequestSource::Lan,
+        )
+        .unwrap_err();
+        assert_eq!(failure.status, 403);
+        assert_eq!(failure.message, "API key is disabled.");
+        assert_eq!(failure.end_reason, "auth_failed");
+
+        let failure = authenticate(
+            &snapshot,
+            "",
+            &headers_with(&[("Authorization", "Bearer sk-old")]),
+            RequestSource::Lan,
+        )
+        .unwrap_err();
+        assert_eq!(failure.status, 401);
+        assert_eq!(failure.message, "API key has expired.");
+        assert_eq!(failure.end_reason, "auth_failed");
     }
 }

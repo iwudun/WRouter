@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use wr_viewmodel::RequestSource;
 use wr_viewmodel::call_logs::{
     CALL_LOG_DEFAULT_PAGE_SIZE, CALL_LOG_SEARCH_DEBOUNCE_MS, empty_call_log_page,
 };
@@ -69,6 +70,8 @@ pub struct CallLogsFilter {
     pub page_size: i64,
     pub status: CallLogStatusFilter,
     pub query: String,
+    pub source: Option<RequestSource>,
+    pub stream: Option<bool>,
     pub model: Option<String>,
     pub credential: Option<String>,
 }
@@ -80,6 +83,8 @@ impl Default for CallLogsFilter {
             page_size: CALL_LOG_DEFAULT_PAGE_SIZE,
             status: CallLogStatusFilter::All,
             query: String::new(),
+            source: None,
+            stream: None,
             model: None,
             credential: None,
         }
@@ -99,6 +104,15 @@ impl CallLogsFilter {
         let query = self.query.trim();
         if !query.is_empty() {
             map.insert("query".to_owned(), Value::String(query.to_owned()));
+        }
+        if let Some(source) = self.source {
+            map.insert(
+                "source".to_owned(),
+                Value::String(source.as_str().to_owned()),
+            );
+        }
+        if let Some(stream) = self.stream {
+            map.insert("stream".to_owned(), Value::Bool(stream));
         }
         if let Some(model) = self.model.as_deref().filter(|value| !value.is_empty()) {
             map.insert("model".to_owned(), Value::String(model.to_owned()));
@@ -225,6 +239,24 @@ impl CallLogsUiState {
         true
     }
 
+    pub fn set_source(&mut self, source: Option<RequestSource>) -> bool {
+        if self.filter.source == source {
+            return false;
+        }
+        self.filter.source = source;
+        self.filter.page = 1;
+        true
+    }
+
+    pub fn set_stream(&mut self, stream: Option<bool>) -> bool {
+        if self.filter.stream == stream {
+            return false;
+        }
+        self.filter.stream = stream;
+        self.filter.page = 1;
+        true
+    }
+
     pub fn set_model(&mut self, model: Option<String>) -> bool {
         let next = model.filter(|value| !value.is_empty());
         if self.filter.model == next {
@@ -325,7 +357,7 @@ pub mod status_keys {
 
     pub fn chip_label_key(filter: CallLogStatusFilter) -> TextKey {
         match filter {
-            CallLogStatusFilter::All => TextKey::All,
+            CallLogStatusFilter::All => TextKey::AllStatuses,
             CallLogStatusFilter::Pending => TextKey::Pending,
             CallLogStatusFilter::Processing => TextKey::Processing,
             CallLogStatusFilter::Completed => TextKey::Completed,

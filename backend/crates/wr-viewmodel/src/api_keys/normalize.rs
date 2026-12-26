@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::RequestSource;
+
 use super::types::*;
 
 use super::utils::*;
@@ -40,6 +42,7 @@ pub fn normalize_api_keys(values: &Value, legacy_key: Option<&str>) -> Vec<ApiKe
             expires_at,
             enabled,
             models,
+            allowed_source: api_key.allowed_source,
             limits: api_key.limits,
             extra: Map::new(),
         });
@@ -91,6 +94,12 @@ pub fn normalize_api_key_config(value: &Value, index: usize) -> Option<ApiKeyCon
     } else {
         None
     };
+    // `allowedSource` 仅认 `local` / `lan`；缺失或未知值归一为「全部」。
+    let allowed_source = value
+        .get("allowedSource")
+        .and_then(|item| item.as_str())
+        .and_then(RequestSource::parse)
+        .map(|source| source.as_str().to_owned());
     Some(ApiKeyConfig {
         id: Some(id),
         key: Some(key),
@@ -103,6 +112,7 @@ pub fn normalize_api_key_config(value: &Value, index: usize) -> Option<ApiKeyCon
         } else {
             Some(models)
         },
+        allowed_source,
         limits,
         extra: Map::new(),
     })
@@ -163,6 +173,7 @@ pub fn create_api_key_list(config: &AppConfig) -> Vec<ApiKeyListItem> {
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("Routing Key {}", index + 1));
             ApiKeyListItem {
+                allowed_source: key.allowed_source.as_deref().and_then(RequestSource::parse),
                 created_at: key.created_at.clone(),
                 enabled: key.enabled != Some(false),
                 expires_at: key.expires_at.clone(),

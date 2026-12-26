@@ -1140,3 +1140,102 @@ fn u2_zero_or_negative_quota_shows_inline_error_and_never_silently_unlimited() {
     assert_eq!(limits.max_tokens, Some(100));
     assert_eq!(limits.max_cost, Some(12.5));
 }
+
+// ---------------------------------------------------------------------------
+// 请求来源设置（20261226_01）
+// ---------------------------------------------------------------------------
+
+#[test]
+fn source_scope_defaults_all_and_restricted_list_badge() {
+    let state = state_with(
+        |config| {
+            config.api_keys = vec![
+                key_config(key_json(json!({"id": "k_open", "name": "Open"}))),
+                key_config(key_json(json!({
+                    "id": "k_local",
+                    "name": "LocalOnly",
+                    "allowedSource": "local"
+                }))),
+            ];
+        },
+        Lang::En,
+    );
+    let mut h = open(state);
+    assert_eq!(
+        label_count(&h, "Local only"),
+        1,
+        "仅受限密钥显示「仅本地」徽章，labels={:?}",
+        support::labels(&h)
+    );
+    assert_eq!(label_count(&h, "LAN only"), 0);
+
+    // 新建弹窗：默认全部；切到「仅本地」后提交落盘 allowedSource。
+    open_add_dialog(&mut h);
+    assert_eq!(h.app.ui_state.api_keys.add_draft.allowed_source, None);
+    h.click(Role::RadioButton, "Local only");
+    h.frame();
+    assert_eq!(
+        h.app.ui_state.api_keys.add_draft.allowed_source,
+        Some(wr_viewmodel::RequestSource::Local)
+    );
+    fill(&mut h, "Name", "Restricted");
+    click_last_named(&mut h, "Add");
+    h.frame();
+    let saved = &h.app.state.config.saved().unwrap().api_keys;
+    let created = saved
+        .iter()
+        .find(|key| key.name.as_deref() == Some("Restricted"))
+        .expect("新密钥应已保存");
+    assert_eq!(created.allowed_source.as_deref(), Some("local"));
+    // 关闭创建成功弹窗后回看列表徽章。
+    click_last_named(&mut h, "Done");
+    h.frame();
+    assert_eq!(
+        label_count(&h, "Local only"),
+        2,
+        "新建受限密钥后列表多一个徽章，labels={:?}",
+        support::labels(&h)
+    );
+}
+
+#[test]
+fn edit_dialog_prefills_source_scope_and_clearing_removes_allowed_source() {
+    let state = state_with(
+        |config| {
+            config.api_keys = vec![key_config(key_json(json!({
+                "id": "k1",
+                "name": "LanOnly",
+                "allowedSource": "lan"
+            })))];
+        },
+        Lang::En,
+    );
+    let mut h = open(state);
+    assert_eq!(label_count(&h, "LAN only"), 1);
+
+    h.click(Role::Button, "Edit routing key");
+    h.frame();
+    let lan = h.get(Role::RadioButton, "LAN only");
+    assert!(
+        format!("{:?}", lan.node.toggled()).contains("True"),
+        "编辑弹窗应回填仅局域网"
+    );
+    // 弹窗「全部」与页面状态筛选的「All」重名：取树中靠后的弹窗项。
+    let all = h
+        .all(Role::RadioButton)
+        .into_iter()
+        .rev()
+        .find(|element| element.name() == Some("All"))
+        .expect("弹窗内「全部」选项");
+    h.click_at(all.center());
+    h.frame();
+    assert_eq!(h.app.ui_state.api_keys.edit_draft.allowed_source, None);
+    click_last_named(&mut h, "Save");
+    h.frame();
+    let saved = &h.app.state.config.saved().unwrap().api_keys;
+    assert_eq!(
+        saved[0].allowed_source, None,
+        "改回全部后不写 allowedSource"
+    );
+    assert_eq!(label_count(&h, "LAN only"), 0, "列表徽章消失");
+}

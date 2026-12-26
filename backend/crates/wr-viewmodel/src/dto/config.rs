@@ -250,6 +250,9 @@ pub struct ApiKeyConfig {
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<String>>,
+    /// 允许的请求来源（`local` / `lan`；缺失 = 全部来源，20261226_01）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<ApiKeyLimitConfig>,
     #[serde(flatten)]

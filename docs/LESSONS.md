@@ -529,3 +529,12 @@
 - **why**：CPUI 0.4.1 `select.rs` 把弹层宽度设为触发框本地宽度，调用日志模型筛选固定 168px 时 `Agnes/agnes-2.5-flash` 等长模型名在面板中被截断；`dropdown_menu` 的 `Place::Anchored` 面板按内容宽度自适应。
 - **证据**：seen 1（2026-12-25，`desktop/src/ui/components/select.rs`、`desktop/tests/call_logs.rs::model_filter_popup_width_adapts_to_long_options`）。
 - **应用**：新增或改造 CPUI 下拉筛选 / 表单选择；先确认弹层是否随最长选项自适应，再检查触发框与无障碍语义是否保留。
+
+### L-050
+
+**CPUI 问号提示只挂一层浮窗：内建 tooltip 与 hover_card 不能同时使用**
+
+- **规则**：`field_label_hint` 这类提示小件只保留 CPUI 内建 `tooltip`（延迟 100ms、最大宽 320 自动换行、支持 `\n`）；不要在同一触发控件上再声明 `ui.hover_card`。若确需 hover_card，必须设 `.w(...)` 固定宽度，且不能保留 icon-only 按钮的 `.tooltip`（CPUI 调试断言要求 icon-only 按钮必须有 tooltip，二者共存会出双层浮窗）。
+- **why**：2026-12-26 快速开始两个网关卡问号提示出现「刚出现正常、随即变单行长条」：内建 tooltip 100ms 先弹出并按 320 宽换行（304×31），500ms 后 hover_card 打开、因未设宽按内容单行自适应（348×14）叠在 tooltip 上，观感即单行长条。`field_label_hint` 原先同时调用 `.tooltip(text)` 与 `ui.hover_card(...)`，两套计时与宽度策略叠加。
+- **证据**：seen 1（2026-12-26，`desktop/src/ui/components/field.rs` 改为仅内建 tooltip；cpui-test 150ms/700ms 悬停几何由双标签（304×31 + 348×14）变为单标签 304×31）。
+- **应用**：新增/调整 CPUI 提示浮窗（tooltip / hover_card / popover）时只保留一种实现；用 cpui-test `hover` + `advance` 分别检查 150ms 与 700ms 的标签数量与矩形，避免双层浮窗。

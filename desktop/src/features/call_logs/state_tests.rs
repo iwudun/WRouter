@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use serde_json::json;
+use wr_viewmodel::RequestSource;
 use wr_viewmodel::dto::logs::CallLogPage;
 
 use super::*;
@@ -73,6 +74,38 @@ fn status_model_credential_filters_reset_page() {
         state.filter.args(),
         json!({"page": 1, "pageSize": 25, "status": "failed", "model": "P1/m1"})
     );
+}
+
+#[test]
+fn source_and_stream_filters_reset_page_and_serialize() {
+    let mut state = CallLogsUiState::new();
+    assert!(state.set_page(3));
+    assert!(state.set_source(Some(RequestSource::Local)));
+    assert_eq!(state.filter.page, 1);
+    assert!(!state.set_source(Some(RequestSource::Local)));
+    assert_eq!(state.filter.args()["source"], json!("local"));
+    assert_eq!(
+        state.filter.args().get("stream"),
+        None,
+        "未选请求方式不写键"
+    );
+
+    assert!(state.set_stream(Some(true)));
+    assert_eq!(state.filter.page, 1);
+    assert!(!state.set_stream(Some(true)));
+    assert_eq!(state.filter.args()["stream"], json!(true));
+    assert_eq!(state.filter.args()["source"], json!("local"));
+
+    assert!(state.set_stream(Some(false)));
+    assert_eq!(state.filter.args()["stream"], json!(false));
+    assert!(state.set_stream(None));
+    assert!(state.filter.args().get("stream").is_none());
+
+    assert!(state.set_source(Some(RequestSource::Lan)));
+    assert_eq!(state.filter.args()["source"], json!("lan"));
+    assert!(state.set_source(None));
+    assert!(state.filter.args().get("source").is_none());
+    assert!(!state.set_source(None));
 }
 
 #[test]

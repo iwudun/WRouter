@@ -25,9 +25,11 @@ use wr_domain::observability::{
     RequestLogPayload, build_preview, call_logs_enabled, capture_bodies_enabled, capture_text,
     timing_from_attempts,
 };
+use wr_domain::request_source::RequestSource;
 use wr_domain::usage::Usage;
 
 use super::ConfigSnapshot;
+use super::auth::GatewayIdentity;
 use super::events::{EventPublisher, log_appended_event, usage_updated_event};
 use super::metrics::MetricsRegistry;
 
@@ -85,6 +87,8 @@ pub struct AnswerTiming {
 #[derive(Debug, Clone, Default)]
 pub struct RequestLogExtra {
     pub api_key_name: Option<String>,
+    /// 请求来源（`local` / `lan`；payload 键 `request_source`，有值才写）。
+    pub request_source: Option<RequestSource>,
     pub requested_model: Option<String>,
     /// 有值即写五个 usage 键(R4.6 的「入账」)。
     pub usage: Option<Usage>,
@@ -107,9 +111,10 @@ pub struct RequestLogExtra {
 }
 
 impl RequestLogExtra {
-    /// 密钥显示名(`api_key_name`,仅当 `api_key_id` 存在时才会落盘)。
-    pub fn with_identity(mut self, key_name: &str) -> Self {
-        self.api_key_name = Some(key_name.to_owned());
+    /// 身份归属：密钥显示名（`api_key_name`）与请求来源（`request_source`）。
+    pub fn with_identity(mut self, identity: &GatewayIdentity) -> Self {
+        self.api_key_name = Some(identity.key_name.clone());
+        self.request_source = Some(identity.request_source);
         self
     }
 
@@ -653,6 +658,9 @@ fn build_payload(event: &RequestLogEvent, extra: &RequestLogExtra) -> Value {
     // 尝试明细紧跟 new 落在 stream_end_reason 之后;空切片不写键。
     .retry_attempts(&event.retry_attempts)
     .api_key(event.api_key_id.as_deref(), extra.api_key_name.as_deref());
+    if let Some(source) = extra.request_source {
+        builder = builder.request_source(source.as_str());
+    }
     if let Some(requested) = extra.requested_model.as_deref() {
         builder = builder.requested_model(requested, &event.model);
     }

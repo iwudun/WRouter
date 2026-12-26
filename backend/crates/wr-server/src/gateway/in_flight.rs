@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use serde_json::{Map, Value};
+use wr_domain::request_source::RequestSource;
 
 /// 在途条目超过该秒数仍未落日志则视为异常,不再进入快照(1h)。
 const STALE_AFTER_SECS: u64 = 3600;
@@ -52,6 +53,8 @@ pub struct InFlightRequest {
     pub stream: bool,
     pub api_key_id: Option<String>,
     pub api_key_name: Option<String>,
+    /// 请求来源（本地 / 局域网；在途行快照键 `requestSource`）。
+    pub request_source: RequestSource,
     /// 客户端请求体里的思考强度(归一枚举词;无则 None)。
     pub reasoning_effort: Option<String>,
     /// 登记时刻(`%Y-%m-%dT%H:%M:%SZ`,与落库行 created_at 同形)。
@@ -194,6 +197,10 @@ fn snapshot_row(request_id: &str, entry: &InFlightRequest) -> Value {
     if let Some(name) = &entry.api_key_name {
         row.insert("apiKeyName".to_owned(), Value::String(name.clone()));
     }
+    row.insert(
+        "requestSource".to_owned(),
+        Value::String(entry.request_source.as_str().to_owned()),
+    );
     row.insert("protocol".to_owned(), Value::String(entry.protocol.clone()));
     row.insert("endpointPath".to_owned(), Value::String(String::new()));
     row.insert("method".to_owned(), Value::String("POST".to_owned()));
@@ -272,6 +279,7 @@ mod tests {
             stream: true,
             api_key_id: Some("k1".to_owned()),
             api_key_name: Some("golden".to_owned()),
+            request_source: RequestSource::Local,
             reasoning_effort: Some("high".to_owned()),
             created_at: "2026-09-26T00:00:00Z".to_owned(),
             started_at: Instant::now(),
@@ -297,6 +305,7 @@ mod tests {
         assert_eq!(rows[0]["status"], json!("pending"));
         assert_eq!(rows[0]["isStream"], json!(true));
         assert_eq!(rows[0]["apiKeyName"], json!("golden"));
+        assert_eq!(rows[0]["requestSource"], json!("local"));
         assert_eq!(rows[0]["reasoningEffort"], json!("high"));
 
         // 处理中阶段翻转。

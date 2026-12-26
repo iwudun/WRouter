@@ -36,6 +36,7 @@ pub mod metrics;
 pub mod model_groups;
 pub mod quota;
 pub mod request_log;
+pub mod request_source;
 pub mod savings;
 pub mod session_affinity;
 
@@ -46,6 +47,7 @@ use serde_json::{Value, json};
 use wr_app::ports::{GatewayStore, UsageStore};
 use wr_domain::policy::PolicyEngine;
 use wr_domain::provider::Provider;
+use wr_domain::request_source::RequestSource;
 use wr_domain::routing::config_compiler::compile_router_config;
 use wr_domain::routing::contracts::CompiledRouterConfig;
 use wr_infra::config::AppConfig;
@@ -294,6 +296,7 @@ impl GatewayDeps {
         status: u16,
         end_reason: &'static str,
         error: Option<&str>,
+        request_source: RequestSource,
     ) {
         let mut extra = serde_json::Map::new();
         if let Some(message) = error {
@@ -324,6 +327,7 @@ impl GatewayDeps {
             },
             request_log::RequestLogExtra {
                 extra,
+                request_source: Some(request_source),
                 ..Default::default()
             },
         );
