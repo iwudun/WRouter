@@ -70,7 +70,11 @@ pub fn view(
                             && !check.selection.is_empty()
                             && !check.target_selection.is_empty();
                         let mut button = ui
-                            .button(t(lang, TextKey::StartCheck))
+                            .button(if check.busy {
+                                t(lang, TextKey::Detecting)
+                            } else {
+                                t(lang, TextKey::StartCheck)
+                            })
                             .primary()
                             .disabled(!can_start)
                             .loading(check.busy);

@@ -9,8 +9,8 @@ use crate::features::providers::detail::{
     ModelsFetchState, ModelsFetchStatus, ProviderDetailState,
 };
 use crate::features::providers::{ProvidersContext, ProvidersOutcome};
+use crate::ui::components::surface;
 use crate::ui::i18n::{Lang, TextKey, t};
-use crate::ui::icons;
 
 pub const MODELS_FETCH_DIALOG_KEY: &str = "provider-models-fetch";
 
@@ -24,19 +24,12 @@ struct ModelsFetchFlags {
 fn models_fetch_loading(ui: &mut Ui<'_>, lang: Lang) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    ui.row()
-        .items_center()
-        .gap(6.0)
-        .px(10.0)
-        .py(10.0)
-        .rounded(theme.radius)
-        .border(1.0, theme.border)
-        .children(|ui| {
-            icons::draw(ui, "LoaderCircle", 14.0, muted);
-            ui.text(t(lang, TextKey::FetchingModels).to_owned())
-                .text_size(12.0)
-                .text_color(muted);
-        });
+    surface::inset_box(ui, Style::row().items_center().gap(6.0).px(10.0).py(10.0)).children(|ui| {
+        ui.spinner().size(14.0);
+        ui.text(t(lang, TextKey::FetchingModels).to_owned())
+            .text_size(12.0)
+            .text_color(muted);
+    });
 }
 
 fn models_fetch_failed(ui: &mut Ui<'_>, message: String, lang: Lang) -> bool {
@@ -145,11 +138,13 @@ fn models_fetch_list(
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
+    let list_tokens = crate::ui::theme::tokens(&theme);
     ui.scroll()
         .w_fill()
         .max_h(280.0)
         .rounded(theme.radius)
-        .border(1.0, theme.border)
+        .border(1.0, list_tokens.border_subtle)
+        .bg(list_tokens.surface_inset)
         .children(|ui| {
             if filtered.is_empty() {
                 ui.column().w_fill().px(10.0).py(10.0).children(|ui| {

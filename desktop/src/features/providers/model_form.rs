@@ -16,6 +16,7 @@ use crate::features::providers::detail::{
 };
 use crate::features::providers::endpoints::wire_label;
 use crate::ui::components::field::field_label_hint;
+use crate::ui::components::surface;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 
@@ -465,6 +466,7 @@ fn pricing_tier_card(
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
+    // 阶梯卡叠在同为展示框底色的分组框里，再深一级取 `muted`，否则两层同色。
     ui.container(
         Style::column()
             .w_fill()
@@ -472,7 +474,8 @@ fn pricing_tier_card(
             .gap(6.0)
             .p(8.0)
             .rounded(theme.radius)
-            .border(1.0, theme.border),
+            .border(1.0, theme.border)
+            .bg(theme.muted),
     )
     .children(|ui| {
         ui.row().w_fill().items_center().gap(6.0).children(|ui| {
@@ -538,14 +541,7 @@ fn pricing_tiers(
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    ui.container(
-        Style::column()
-            .w_fill()
-            .min_w(0.0)
-            .rounded(theme.radius)
-            .border(1.0, theme.border),
-    )
-    .children(|ui| {
+    surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
         let tiers_label = t(lang, TextKey::LongContextTiers).to_owned();
         if ui
             .button(tiers_label)

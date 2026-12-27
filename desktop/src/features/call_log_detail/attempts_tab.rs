@@ -19,6 +19,7 @@ use crate::features::call_log_detail::state::{
     CallLogDetailUiState, TRACE_PAGE_LIMIT,
 };
 use crate::ui::ClipboardFn;
+use crate::ui::components::surface;
 use crate::ui::feedback::CopiedFeedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -140,26 +141,19 @@ pub(crate) fn view(
                         }
                     });
             } else if trace_items.is_empty() {
-                ui.container(
-                    Style::row()
-                        .w_fill()
-                        .min_w(0.0)
-                        .px(10.0)
-                        .py(6.0)
-                        .rounded(theme.radius)
-                        .border(1.0, theme.border),
-                )
-                .children(|ui| {
-                    ui.text(
-                        t(
-                            lang,
-                            TextKey::ExecutionAttemptOrStreamEventDetailsWereNotCaptured,
+                surface::inset_box(ui, Style::row().w_fill().min_w(0.0).px(10.0).py(6.0)).children(
+                    |ui| {
+                        ui.text(
+                            t(
+                                lang,
+                                TextKey::ExecutionAttemptOrStreamEventDetailsWereNotCaptured,
+                            )
+                            .to_owned(),
                         )
-                        .to_owned(),
-                    )
-                    .text_size(11.0)
-                    .text_color(muted);
-                });
+                        .text_size(11.0)
+                        .text_color(muted);
+                    },
+                );
             } else {
                 ui.text(format!(
                     "{} ({})",
@@ -171,14 +165,7 @@ pub(crate) fn view(
                 .text_color(muted);
                 for (index, trace_item) in trace_items.iter().enumerate() {
                     let open = trace_open.contains(&index);
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .min_w(0.0)
-                            .rounded(theme.radius)
-                            .border(1.0, theme.border),
-                    )
-                    .children(|ui| {
+                    surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
                         let title = trace_item
                             .created_at
                             .as_deref()
@@ -636,14 +623,7 @@ fn attempt_diagnostics(
     let muted = theme.muted_foreground;
     // 转换诊断（折叠）。
     if !diagnostics.is_empty() {
-        ui.container(
-            Style::column()
-                .w_fill()
-                .min_w(0.0)
-                .rounded(theme.radius)
-                .border(1.0, theme.border),
-        )
-        .children(|ui| {
+        surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
             ui.container(
                 Style::row()
                     .w_fill()
@@ -955,14 +935,7 @@ fn captured_body(
 fn captured_section(ui: &mut Ui<'_>, lang: Lang, label: &str, tree: &mut JsonTreeState) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    ui.container(
-        Style::column()
-            .w_fill()
-            .min_w(0.0)
-            .rounded(theme.radius)
-            .border(1.0, theme.border),
-    )
-    .children(|ui| {
+    surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
         ui.container(
             Style::row()
                 .w_fill()

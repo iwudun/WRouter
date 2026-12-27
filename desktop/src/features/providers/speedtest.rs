@@ -97,17 +97,16 @@ fn speedtest_toolbar(
                 } else {
                     t(lang, TextKey::SpeedTest).to_owned()
                 };
-                if ui
+                let mut button = ui
                     .button(label)
                     .outline()
                     .small()
-                    .icon(icons::icon_source(
-                        if testing { "LoaderCircle" } else { "Zap" },
-                        muted,
-                    ))
-                    .disabled(testing || dialog.entries.is_empty() || !editable)
-                    .clicked()
-                {
+                    .disabled(dialog.entries.is_empty() || !editable)
+                    .loading(testing);
+                if !testing {
+                    button = button.icon(icons::icon_source("Zap", muted));
+                }
+                if button.clicked() {
                     flags.run_test = true;
                 }
             });
@@ -242,7 +241,7 @@ fn speedtest_entry_row(
                     .font_medium()
                     .text_color(latency_color(&theme, latency));
             } else if testing {
-                icons::draw(ui, "LoaderCircle", 14.0, muted);
+                ui.spinner().size(14.0);
             } else if let Some(error) = result.as_ref().and_then(|result| result.error.clone()) {
                 ui.text(t(lang, TextKey::Failed).to_owned())
                     .text_size(10.5)

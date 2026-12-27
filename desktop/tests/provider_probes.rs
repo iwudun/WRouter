@@ -531,3 +531,56 @@ fn check_mode_whole_card_click_toggles_model_selection() {
         "再次点击模型卡片整行即可取消勾选"
     );
 }
+
+/// 检测 / 测速进行中（真实运行时由后台 RPC 回包前保持 busy；同步假客户端同一帧
+/// 即落地，故直接置 busy 态）：按钮文案切进行时并禁用，不再停留在「开始」。
+#[test]
+fn busy_probe_buttons_switch_to_progress_labels() {
+    let mut h = open(make_provider(json!({"models": ["m1", "m2"]})), Lang::En);
+
+    // 模型列表「开始检测」→「检测中」。
+    click_named(&mut h, Role::Button, "Check Availability");
+    h.frame();
+    assert!(h.find(Role::Button, "Start check").is_some());
+    h.app.ui_state.providers.detail.check_busy = true;
+    h.frame();
+    assert!(h.find(Role::Button, "Start check").is_none());
+    assert!(
+        h.get(Role::Button, "Detecting").node.is_disabled(),
+        "检测中忽略重复点击"
+    );
+    h.app.ui_state.providers.detail.check_busy = false;
+    h.frame();
+    assert!(h.find(Role::Button, "Start check").is_some());
+    assert!(h.find(Role::Button, "Detecting").is_none());
+
+    // 端点「检测聊天协议」→「检测中」。
+    h.app.ui_state.providers.detecting = true;
+    h.frame();
+    assert!(h.find(Role::Button, "Detect chat protocols").is_none());
+    assert!(
+        h.get(Role::Button, "Detecting").node.is_disabled(),
+        "检测中忽略重复点击"
+    );
+    h.app.ui_state.providers.detecting = false;
+    h.frame();
+    assert!(h.find(Role::Button, "Detect chat protocols").is_some());
+
+    // 「管理与测速」→「测速中」。
+    click_named(&mut h, Role::Button, "Manage & speed test");
+    h.frame();
+    h.app
+        .ui_state
+        .providers
+        .detail
+        .speed_test
+        .as_mut()
+        .unwrap()
+        .testing = true;
+    h.frame();
+    assert!(h.find(Role::Button, "Speed test").is_none());
+    assert!(
+        h.get(Role::Button, "Testing speed").node.is_disabled(),
+        "测速中忽略重复点击"
+    );
+}

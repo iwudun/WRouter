@@ -19,6 +19,7 @@ use crate::features::providers::model::{effective_url_mode, endpoint_models};
 use crate::features::providers::state::{EndpointTab, EndpointTarget, ProvidersUiState};
 use crate::features::providers::{ProvidersAction, ProvidersContext, ProvidersOutcome};
 use crate::ui::components::field::field_label_hint;
+use crate::ui::components::surface;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -110,27 +111,27 @@ pub fn view(
                         } else {
                             t(lang, TextKey::DetectDecisionEndpoints).to_owned()
                         };
-                        let disabled = detecting
-                            || match state.endpoint_tab {
-                                EndpointTab::Chat => provider
-                                    .api_base_url
-                                    .as_deref()
-                                    .unwrap_or("")
-                                    .trim()
-                                    .is_empty(),
-                                EndpointTab::Decision => decision_count == 0,
-                            };
-                        if ui
+                        let disabled = match state.endpoint_tab {
+                            EndpointTab::Chat => provider
+                                .api_base_url
+                                .as_deref()
+                                .unwrap_or("")
+                                .trim()
+                                .is_empty(),
+                            EndpointTab::Decision => decision_count == 0,
+                        };
+                        // 检测中交给 `.loading` 画旋转 spinner（静态换色图标没有动效）。
+                        let mut detect_button = ui
                             .button(detect_label)
                             .outline()
                             .small()
-                            .icon(icons::icon_source(
-                                "RefreshCw",
-                                if detecting { theme.accent } else { muted },
-                            ))
                             .disabled(disabled)
-                            .clicked()
-                        {
+                            .loading(detecting);
+                        if !detecting {
+                            detect_button =
+                                detect_button.icon(icons::icon_source("RefreshCw", muted));
+                        }
+                        if detect_button.clicked() {
                             match state.start_detection(kernel, provider_id, None) {
                                 Ok(Some(request)) => {
                                     outcome.actions.push(ProvidersAction::DetectEndpoints {
@@ -166,14 +167,7 @@ pub fn view(
                 .warning();
         }
 
-        ui.container(
-            Style::column()
-                .w_fill()
-                .min_w(0.0)
-                .rounded(theme.radius)
-                .border(1.0, theme.border.alpha(0.6)),
-        )
-        .children(|ui| {
+        surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
             ui.scroll().w_fill().h(176.0).children(|ui| {
                 match state.endpoint_tab {
                     EndpointTab::Chat => {

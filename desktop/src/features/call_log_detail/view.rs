@@ -245,7 +245,7 @@ fn loading_card(ui: &mut Ui<'_>, lang: crate::ui::i18n::Lang, muted: cpui::Color
         .justify_center()
         .gap(8.0)
         .children(|ui| {
-            icons::draw(ui, "LoaderCircle", 16.0, muted);
+            ui.spinner().size(16.0);
             ui.text(t(lang, TextKey::LoadingDetails).to_owned())
                 .text_size(12.0)
                 .text_color(muted);

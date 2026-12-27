@@ -17,6 +17,7 @@ use crate::features::call_log_detail::state::{
     CallLogDetailContext, CallLogDetailOutcome, CallLogDetailUiState, RequestBodyMode,
 };
 use crate::ui::ClipboardFn;
+use crate::ui::components::surface;
 use crate::ui::i18n::{TextKey, t};
 use crate::ui::icons;
 use crate::widgets::log_body::LogBodyProps;
@@ -116,15 +117,7 @@ pub(crate) fn view(
                 *request_mode == RequestBodyMode::Conversation && conversation_available;
             if conversation_active {
                 conversation.toolbar(ui, &derived.request_preview, lang);
-                ui.container(
-                    Style::column()
-                        .w_fill()
-                        .min_w(0.0)
-                        .p(8.0)
-                        .rounded(theme.radius)
-                        .border(1.0, theme.border.alpha(0.6)),
-                )
-                .children(|ui| {
+                surface::inset_box(ui, Style::column().w_fill().min_w(0.0).p(8.0)).children(|ui| {
                     conversation.viewer(
                         ui,
                         &derived.request_preview,

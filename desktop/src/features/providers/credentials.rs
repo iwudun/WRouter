@@ -15,6 +15,7 @@ use crate::features::providers::detail::{AddKeyValidation, InlineKeyField, Provi
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, credential_ops};
 use crate::ui::components::password_field::password_field;
+use crate::ui::components::surface;
 use crate::ui::format::format_weight;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -150,14 +151,7 @@ pub fn view(
                     .text_color(muted);
             });
         } else {
-            ui.container(
-                Style::column()
-                    .w_fill()
-                    .min_w(0.0)
-                    .rounded(theme.radius)
-                    .border(1.0, theme.border.alpha(0.6)),
-            )
-            .children(|ui| {
+            surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
                 let mut rows: Vec<AccountRow> = accounts
                     .iter()
                     .map(|account| AccountRow {

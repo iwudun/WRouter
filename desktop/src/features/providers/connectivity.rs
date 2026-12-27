@@ -12,6 +12,7 @@ use crate::features::providers::ProvidersContext;
 use crate::features::providers::detail::{ConnectivityOutcome, ProviderDetailState};
 use crate::features::providers::endpoints::wire_label;
 use crate::features::providers::models::{translate_probe_message, translate_probe_warning_text};
+use crate::ui::components::surface;
 use crate::ui::format::number_text;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -139,15 +140,14 @@ fn result_group(
             .font_medium()
             .text_color(muted);
         if items.is_empty() {
-            ui.container(
+            surface::inset_box(
+                ui,
                 Style::row()
                     .w_fill()
                     .items_center()
                     .justify_center()
                     .px(8.0)
-                    .py(8.0)
-                    .rounded(theme.radius)
-                    .border(1.0, theme.border.alpha(0.6)),
+                    .py(8.0),
             )
             .children(|ui| {
                 ui.text(empty_label).text_size(11.0).text_color(muted);
@@ -168,15 +168,14 @@ fn result_card(
 ) {
     let theme = ui.theme();
     let muted = theme.muted_foreground;
-    ui.container(
+    surface::inset_box(
+        ui,
         Style::column()
             .w_fill()
             .min_w(0.0)
             .gap(4.0)
             .px(10.0)
-            .py(8.0)
-            .rounded(theme.radius)
-            .border(1.0, theme.border.alpha(0.6)),
+            .py(8.0),
     )
     .children(|ui| {
         ui.row()

@@ -16,6 +16,22 @@ pub fn card<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
     )
 }
 
+/// 卡片 / 弹窗内的嵌套框（结果条目、折叠分区、列表组框、展示区）：在 `base` 上叠
+/// 展示框底色 + 弱边框 + 圆角 8，与父级表面保持一级层次。不要手写「只有边框」的
+/// 盒子——它与父级同色，深浅色下都看不出层次。
+pub fn inset_box<'u, 'a>(ui: &'u mut Ui<'a>, base: Style) -> Container<'u, 'a> {
+    ui.container(inset_style(ui, base))
+}
+
+/// [`inset_box`] 的样式版本：给 `ui.scroll()` 等链式容器套同一外观。
+pub fn inset_style(ui: &Ui<'_>, base: Style) -> Style {
+    let theme = ui.theme();
+    let tokens = tokens(&theme);
+    base.rounded(theme.radius)
+        .border(1.0, tokens.border_subtle)
+        .bg(tokens.surface_inset)
+}
+
 /// 卡片外的浅色描边行（圆角 8 + 展示框底色 + 弱边框）。
 pub fn inset_row<'u, 'a>(ui: &'u mut Ui<'a>) -> Container<'u, 'a> {
     let theme = ui.theme();

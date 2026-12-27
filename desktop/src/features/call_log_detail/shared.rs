@@ -10,6 +10,7 @@ use crate::features::call_log_detail::state::{
     CallLogDetailAction, CallLogDetailOutcome, timestamp_ms,
 };
 use crate::ui::ClipboardFn;
+use crate::ui::components::surface;
 use crate::ui::feedback::{self, CopiedFeedback};
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -145,14 +146,7 @@ pub(crate) fn headers_block(
     let rows = map.map(network_header_rows).unwrap_or_default();
     let count = rows.len();
     let pretty = headers.map(pretty_json).unwrap_or_else(|| "{}".to_owned());
-    ui.container(
-        Style::column()
-            .w_fill()
-            .min_w(0.0)
-            .rounded(theme.radius)
-            .border(1.0, theme.border),
-    )
-    .children(|ui| {
+    surface::inset_box(ui, Style::column().w_fill().min_w(0.0)).children(|ui| {
         ui.container(
             Style::row()
                 .w_fill()

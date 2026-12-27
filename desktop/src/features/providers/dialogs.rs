@@ -10,6 +10,7 @@ use crate::features::providers::endpoints::wire_label;
 use crate::features::providers::model::find_provider;
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome};
+use crate::ui::components::surface;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -197,15 +198,14 @@ fn model_scope_dialog(
             }
             let all_label = t(lang, TextKey::AllModels).to_owned();
             let mut all_toggle = all_checked;
-            let all_row = ui.container(
+            let all_row = surface::inset_box(
+                ui,
                 Style::row()
                     .w_fill()
                     .items_center()
                     .gap(6.0)
                     .px(10.0)
-                    .py(6.0)
-                    .rounded(theme.radius)
-                    .border(1.0, theme.border),
+                    .py(6.0),
             );
             all_row.children(|ui| {
                 if ui
@@ -221,12 +221,14 @@ fn model_scope_dialog(
                 }
             });
 
+            let scope_tokens = crate::ui::theme::tokens(&theme);
             ui.scroll()
                 .w_fill()
                 .max_h(220.0)
                 .p(6.0)
                 .rounded(theme.radius)
-                .border(1.0, theme.border.alpha(0.6))
+                .border(1.0, scope_tokens.border_subtle)
+                .bg(scope_tokens.surface_inset)
                 .children(|ui| {
                     if models.is_empty() {
                         ui.column().w_fill().py(12.0).items_center().children(|ui| {
@@ -368,103 +370,95 @@ fn detection_dialog(
             .text_color(muted);
             ui.scroll().w_fill().max_h(360.0).children(|ui| {
                 for (index, result) in &results {
-                    ui.container(
-                        Style::column()
-                            .w_fill()
-                            .min_w(0.0)
-                            .gap(6.0)
-                            .p(10.0)
-                            .rounded(theme.radius)
-                            .border(1.0, theme.border.alpha(0.6)),
-                    )
-                    .children(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .min_w(0.0)
-                            .items_center()
-                            .gap(8.0)
-                            .children(|ui| {
-                                ui.text(wire_result_label(lang, &result.wire))
-                                    .text_size(12.0)
-                                    .font_medium();
-                                ui.spacer();
-                                detection_status_badge(ui, lang, result);
-                            });
-                        detail_line(
-                            ui,
-                            t(lang, TextKey::DetectionTime).to_owned(),
-                            detection_duration(result),
-                            muted,
-                            false,
-                        );
-                        let message = result
-                            .message
-                            .clone()
-                            .filter(|message| !message.trim().is_empty())
-                            .unwrap_or_else(|| {
-                                if result.ok {
-                                    t(lang, TextKey::Available).to_owned()
-                                } else {
-                                    t(lang, TextKey::Unavailable).to_owned()
-                                }
-                            });
-                        detail_line(
-                            ui,
-                            t(lang, TextKey::DetectionResult).to_owned(),
-                            message,
-                            muted,
-                            false,
-                        );
-                        if let Some(endpoint) = result
-                            .endpoint
-                            .as_deref()
-                            .filter(|endpoint| !endpoint.is_empty())
-                        {
+                    surface::inset_box(ui, Style::column().w_fill().min_w(0.0).gap(6.0).p(10.0))
+                        .children(|ui| {
+                            ui.row()
+                                .w_fill()
+                                .min_w(0.0)
+                                .items_center()
+                                .gap(8.0)
+                                .children(|ui| {
+                                    ui.text(wire_result_label(lang, &result.wire))
+                                        .text_size(12.0)
+                                        .font_medium();
+                                    ui.spacer();
+                                    detection_status_badge(ui, lang, result);
+                                });
                             detail_line(
                                 ui,
-                                t(lang, TextKey::DetectedEndpoint).to_owned(),
-                                endpoint.to_owned(),
-                                muted,
-                                true,
-                            );
-                        }
-                        if let Some(model) =
-                            result.model.as_deref().filter(|model| !model.is_empty())
-                        {
-                            detail_line(
-                                ui,
-                                t(lang, TextKey::Model).to_owned(),
-                                model.to_owned(),
-                                muted,
-                                true,
-                            );
-                        }
-                        if let Some(warning) = result
-                            .warning
-                            .as_deref()
-                            .filter(|warning| !warning.trim().is_empty())
-                        {
-                            detail_line(
-                                ui,
-                                t(lang, TextKey::Warning).to_owned(),
-                                warning.to_owned(),
+                                t(lang, TextKey::DetectionTime).to_owned(),
+                                detection_duration(result),
                                 muted,
                                 false,
                             );
-                        }
-                        if result.ok {
-                            ui.row().w_fill().justify_end().children(|ui| {
-                                if ui
-                                    .button(t(lang, TextKey::ApplyAndSave))
-                                    .outline()
-                                    .small()
-                                    .clicked()
-                                {
-                                    apply_index = Some(*index);
-                                }
-                            });
-                        }
-                    });
+                            let message = result
+                                .message
+                                .clone()
+                                .filter(|message| !message.trim().is_empty())
+                                .unwrap_or_else(|| {
+                                    if result.ok {
+                                        t(lang, TextKey::Available).to_owned()
+                                    } else {
+                                        t(lang, TextKey::Unavailable).to_owned()
+                                    }
+                                });
+                            detail_line(
+                                ui,
+                                t(lang, TextKey::DetectionResult).to_owned(),
+                                message,
+                                muted,
+                                false,
+                            );
+                            if let Some(endpoint) = result
+                                .endpoint
+                                .as_deref()
+                                .filter(|endpoint| !endpoint.is_empty())
+                            {
+                                detail_line(
+                                    ui,
+                                    t(lang, TextKey::DetectedEndpoint).to_owned(),
+                                    endpoint.to_owned(),
+                                    muted,
+                                    true,
+                                );
+                            }
+                            if let Some(model) =
+                                result.model.as_deref().filter(|model| !model.is_empty())
+                            {
+                                detail_line(
+                                    ui,
+                                    t(lang, TextKey::Model).to_owned(),
+                                    model.to_owned(),
+                                    muted,
+                                    true,
+                                );
+                            }
+                            if let Some(warning) = result
+                                .warning
+                                .as_deref()
+                                .filter(|warning| !warning.trim().is_empty())
+                            {
+                                detail_line(
+                                    ui,
+                                    t(lang, TextKey::Warning).to_owned(),
+                                    warning.to_owned(),
+                                    muted,
+                                    false,
+                                );
+                            }
+                            if result.ok {
+                                ui.row().w_fill().justify_end().children(|ui| {
+                                    if ui
+                                        .button(t(lang, TextKey::ApplyAndSave))
+                                        .outline()
+                                        .small()
+                                        .clicked()
+                                    {
+                                        apply_index = Some(*index);
+                                    }
+                                });
+                            }
+                        });
                 }
             });
             ui.row()

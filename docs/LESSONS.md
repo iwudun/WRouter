@@ -63,6 +63,9 @@
 | [L-047](#l-047) | 同端口换 host 不能预绑定；切换失败立即回退旧地址 | 1 | — |
 | [L-048](#l-048) | 大响应预览须设预算；mimalloc 留存按分配线程回收 | 1 | — |
 | [L-049](#l-049) | CPUI select 弹层宽度锁死触发框；长选项用自适应下拉 | 1 | — |
+| [L-050](#l-050) | CPUI 问号提示只挂一层浮窗：tooltip 与 hover_card 不同用 | 1 | — |
+| [L-051](#l-051) | CPUI `LoaderCircle` 是静态字形；busy 态必须用 `.loading(true)` / `ui.spinner()` | 1 | — |
+| [L-052](#l-052) | 卡片/弹窗内嵌套框统一 `surface::inset_box`，别写只有边框的盒子 | 1 | — |
 
 ---
 
@@ -538,3 +541,21 @@
 - **why**：2026-12-26 快速开始两个网关卡问号提示出现「刚出现正常、随即变单行长条」：内建 tooltip 100ms 先弹出并按 320 宽换行（304×31），500ms 后 hover_card 打开、因未设宽按内容单行自适应（348×14）叠在 tooltip 上，观感即单行长条。`field_label_hint` 原先同时调用 `.tooltip(text)` 与 `ui.hover_card(...)`，两套计时与宽度策略叠加。
 - **证据**：seen 1（2026-12-26，`desktop/src/ui/components/field.rs` 改为仅内建 tooltip；cpui-test 150ms/700ms 悬停几何由双标签（304×31 + 348×14）变为单标签 304×31）。
 - **应用**：新增/调整 CPUI 提示浮窗（tooltip / hover_card / popover）时只保留一种实现；用 cpui-test `hover` + `advance` 分别检查 150ms 与 700ms 的标签数量与矩形，避免双层浮窗。
+
+### L-051
+
+**CPUI 的 `LoaderCircle` 只是静态字形；进行中状态必须用 `.loading(true)` 或 `ui.spinner()`**
+
+- **规则**：CPUI 0.4.1 里 `icons::draw(ui, "LoaderCircle", …)` 与 `.icon(icon_source("LoaderCircle", …))` 映射到内建 `IconName::Loader`，**不会旋转、也不请求重绘**。按钮的进行中状态统一写成 `.disabled(其它禁用条件).loading(busy)`（CPUI 自动禁用、忽略点击、不变暗，并在图标位画持续旋转的 spinner）并**同时把文案切成进行时**；图标只在非 busy 时挂（busy 时挂了也会被 `.loading` 吞掉）。非按钮位置的指示器用 `ui.spinner().size(…)`。不要用「busy 时换成 `LoaderCircle` + `.disabled(busy)`」表达进行中——那只会得到一个变灰的静态圆圈。
+- **why**：2026-12-27 用户反馈模型列表「开始检测」在检测期间既不变「检测中」、左侧圆圈也不转：`models.rs` 正是这种写法，叠加 `.disabled` 后主色按钮还被压成灰色。全仓排查出同族 7 处（端点测速按钮与逐条目指示、端点检测按钮、代理检测弹窗「开始检测」文案、获取模型 / 调用日志详情加载卡、网关地址「切换中」按钮上一处被 `.loading` 吞掉的死图标）。
+- **证据**：seen 1（2026-12-27，`desktop/src/features/providers/{models,speedtest,endpoints,models_fetch}.rs`、`desktop/src/features/call_log_detail/view.rs`、`desktop/src/features/settings/{proxy_check,gateway_page}.rs`；回归测试 `desktop/tests/provider_probes.rs::busy_probe_buttons_switch_to_progress_labels`；临时数据目录实运行连拍两帧，按钮图标区像素变化而旁侧静止文字为 0）。
+- **应用**：新增任何「发起 RPC / 耗时操作」的按钮或加载指示时；排查「转圈不动」先 grep `"LoaderCircle"`，出现处必须换成 `.loading(true)` 或 `ui.spinner()`。
+
+### L-052
+
+**卡片 / 弹窗内的嵌套框统一 `surface::inset_box`，不要写「只有边框」的盒子**
+
+- **规则**：叠在卡片（`theme.surface`）或弹窗上的带边框盒子（结果条目、空态框、折叠分区、列表组框、展示区）一律用 `ui::components::surface::inset_box(ui, 基础样式)`；`ui.scroll()` 等链式容器用同一文件的 `inset_style` 取色（`tokens().surface_inset` 底 + `tokens().border_subtle` 边 + `radius` 圆角）。不要写 `.border(…)` 而不留 `.bg(…)` 的容器：CPUI 弹窗底色就是 `theme.surface`，与页面卡片同色，只有边框的盒子在深浅色下都与父级完全同色。盒子里再套盒子时内层再深一级取 `theme.muted`（阶梯分档卡），否则两层同色。
+- **why**：2026-12-27 用户反馈可用性检测结果弹窗「卡片背景和结果展示区颜色一样，没有色差和层次感」：结果卡与空态框只有 1px 边框。全仓扫描出同族 19 处（供应商的端点检测结果、模型范围、获取模型、阶梯定价、密钥/端点/模型列表组框；调用日志详情的执行轨迹、折叠分区、请求头、对话视图、捕获区；快速开始的密钥列表与供应商/模型浏览框）。这些位置各自手写样式，没有共同入口，零散修补容易再次漂移。
+- **证据**：seen 1（2026-12-27，`desktop/src/ui/components/surface.rs` 新增 `inset_box` / `inset_style`；上述 19 处改为调用它，`models.rs` 模型列表组框的 `muted.alpha(0.12)` 一并统一；实运行像素：深色弹窗 `#1e1d23` → 卡片 `#232429`，浅色 `#ffffff` → `#f7f8fb`）。两张纯表格框（调用日志尝试表、Markdown 表格）表头已有底色，按表格惯例未改。
+- **应用**：新增卡片/弹窗内的条目、分区、组框时；排查「没有层次感」用脚本扫 `ui.container/row/column/scroll` 链里含 `.border(` 且无 `.bg(` 的位置（注意 `ui.row()`/`ui.scroll()` 空括号后接链式样式也要扫）。

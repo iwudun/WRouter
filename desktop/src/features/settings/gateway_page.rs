@@ -455,7 +455,6 @@ fn listen_address_actions(
     parsed_port: Option<u16>,
     outcome: &mut SettingsOutcome,
 ) {
-    let theme = ui.theme();
     ui.row()
         .w_fill()
         .flex_wrap()
@@ -475,7 +474,7 @@ fn listen_address_actions(
                 state.address_synced = cfg_key.clone();
                 outcome.actions.push(SettingsAction::ClearAddressError);
             }
-            let mut apply_button = ui
+            let apply_button = ui
                 .button(if busy {
                     t(lang, TextKey::SwitchingGatewayAddress)
                 } else {
@@ -485,10 +484,6 @@ fn listen_address_actions(
                 .small()
                 .disabled(!apply_enabled)
                 .loading(busy);
-            if busy {
-                apply_button =
-                    apply_button.icon(icons::icon_source("LoaderCircle", theme.accent_foreground));
-            }
             if apply_button.clicked()
                 && apply_enabled
                 && let Some(port) = parsed_port

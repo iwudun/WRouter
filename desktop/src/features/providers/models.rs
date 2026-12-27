@@ -14,6 +14,7 @@ use crate::features::providers::model_ops;
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, credential_ops};
 use crate::ui::ClipboardFn;
+use crate::ui::components::surface;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
@@ -93,18 +94,24 @@ fn models_check_actions(
     {
         detail.check_selection.clear();
     }
-    let start_label = t(lang, TextKey::StartCheck).to_owned();
-    if ui
+    // 检测中文案切「检测中」并交给 `.loading`：由 CPUI 画持续旋转的 spinner、
+    // 保持主色并忽略点击；`LoaderCircle` 只是个静态字形，单独换图标不会转。
+    let start_label = if busy {
+        t(lang, TextKey::Detecting)
+    } else {
+        t(lang, TextKey::StartCheck)
+    }
+    .to_owned();
+    let mut start = ui
         .button(start_label)
         .primary()
         .small()
-        .icon(icons::icon_source(
-            if busy { "LoaderCircle" } else { "ShieldCheck" },
-            theme.accent_foreground,
-        ))
-        .disabled(busy || selected_len == 0)
-        .clicked()
-    {
+        .disabled(selected_len == 0)
+        .loading(busy);
+    if !busy {
+        start = start.icon(icons::icon_source("ShieldCheck", theme.accent_foreground));
+    }
+    if start.clicked() {
         match detail.start_check(provider_id, provider) {
             Ok(Some(action)) => outcome.actions.push(action),
             Ok(None) => {}
@@ -244,16 +251,8 @@ fn models_grid(
                 .text_color(muted);
         });
     } else {
-        ui.container(
-            Style::column()
-                .w_fill()
-                .min_w(0.0)
-                .p(8.0)
-                .rounded(theme.radius)
-                .border(1.0, theme.border.alpha(0.6))
-                .bg(theme.muted.alpha(0.12)),
-        )
-        .children(|ui| {
+        // 与同页密钥 / 端点列表组框同一嵌套框样式。
+        surface::inset_box(ui, Style::column().w_fill().min_w(0.0).p(8.0)).children(|ui| {
             // 旧版用容器查询 @min-[760px]:grid-cols-2：详情区不够宽时单列。
             let two_columns = !ctx.compact && models.len() > 1 && ui.available_width() >= 760.0;
             if !two_columns {

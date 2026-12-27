@@ -346,13 +346,7 @@ fn keys_panel(
         });
         return;
     }
-    ui.container(
-        Style::column()
-            .w_fill()
-            .rounded(theme.radius)
-            .border(1.0, theme.border.alpha(0.6)),
-    )
-    .children(|ui| {
+    surface::inset_box(ui, Style::column().w_fill()).children(|ui| {
         for (index, item) in keys.iter().enumerate() {
             if index > 0 {
                 ui.separator();
@@ -524,21 +518,14 @@ fn models_panel(
         }
     };
 
-    ui.container(
-        Style::column()
-            .w_fill()
-            .min_w(0.0)
-            .min_h(220.0)
-            .rounded(theme.radius)
-            .border(1.0, theme.border.alpha(0.6)),
-    )
-    .children(|ui| {
+    // 外框是展示框底色，供应商栏改用不透明 `muted`：半透明灰叠上去会与外框几乎同色。
+    surface::inset_box(ui, Style::column().w_fill().min_w(0.0).min_h(220.0)).children(|ui| {
         if input.compact {
             ui.column()
                 .w_fill()
                 .p(8.0)
                 .gap(4.0)
-                .bg(theme.muted.alpha(0.45))
+                .bg(theme.muted)
                 .children(|ui| render_providers(ui, &mut active_key));
             ui.separator();
             ui.column()
@@ -552,7 +539,7 @@ fn models_panel(
                     .w(240.0)
                     .p(8.0)
                     .gap(4.0)
-                    .bg(theme.muted.alpha(0.45))
+                    .bg(theme.muted)
                     .children(|ui| render_providers(ui, &mut active_key));
                 ui.container(Style::column().w(1.0).h_fill().bg(theme.border.alpha(0.6)));
                 ui.column()
