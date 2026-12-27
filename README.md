@@ -1,35 +1,31 @@
 # WROUTER
 
-**A local AI gateway for Claude Code, Codex, OpenCode and other coding clients.** One endpoint in front of many providers, with routing, failover and usage analytics — and every byte of your data staying on your own machine.
+**A local-first AI gateway for Claude Code, Codex, OpenCode and other AI clients.** One endpoint in front of many providers — unified routing, failover, per-key access control, cost tracking and call logs, managed from a native desktop app. Every byte of your data stays on your own machine.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)](#system-requirements)
-[![Version](https://img.shields.io/badge/version-0.3.3-blue)](https://github.com/iwudun/WRouter/releases)
+[![Version](https://img.shields.io/badge/version-0.3.4-blue)](https://github.com/iwudun/WRouter/releases)
 
 **English** | [简体中文](README_ZH.md)
 
-[Download](#download--install) · [Quick Start](#quick-start) · [Features](#features) · [FAQ](#faq) · [Documentation](#documentation)
+[Why WRouter](#why-wrouter) · [Download](#download--install) · [Quick Start](#quick-start) · [Features](#features) · [Build from source](#build-from-source) · [FAQ](#faq) · [Documentation](#documentation)
 
 ---
 
 ## WHY WROUTER?
 
-Every coding client speaks one protocol and keeps its provider config in its own format. Run two clients against three providers and you end up with four config files that drift apart, no visibility into what you spent, and no idea whether a cheap channel is actually serving the model you paid for.
+Every AI client speaks one protocol and keeps its provider config in its own format. Run three clients against four providers and you end up with a dozen config files that drift apart, keys pasted everywhere, no idea what you spent, and no record of why a request failed.
 
-WRouter sits between the client and the upstream: a single local endpoint that speaks OpenAI, Anthropic and Gemini protocols, routes per request, fails over between providers, and records what actually happened.
+WRouter sits between the client and the upstream: a single local endpoint that speaks the OpenAI, Anthropic and Gemini protocols, routes each request, fails over between providers, and records what actually happened.
 
-- **One endpoint, three protocol families** — `POST /v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/embeddings`, `/v1beta/models/{action}`, and Google Interactions at `/v1/interactions` or `/v1beta/interactions`.
-- **Routing you can see** — model groups, priority and sticky selection, automatic failover, every decision written to the request log.
-- **Provider management** — add, probe and switch providers from the desktop app (or the management HTTP API); API keys live in SQLite and are only ever returned masked.
-- **Usage that adds up** — token totals, decode/output throughput, health per model, cost savings against your baseline.
-- **Local-first** — no account, no telemetry, no cloud. The gateway listens on loopback by default (an explicit LAN toggle can opt in to all interfaces; the management API has its own binding and token).
-- **Two shapes** — a native desktop app (CPUI, no WebView2) for Windows and Linux desktop, or a headless Linux backend (static musl binary + systemd user unit, managed over HTTP API).
+- **One endpoint, three protocol families** — `POST /v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/embeddings`, `/v1beta/models/{action}`, plus Google Interactions.
+- **Routing you can see** — model groups with priority, sticky selection and automatic failover; every decision written to the call log.
+- **Keys under your control** — routing keys with token / cost quotas and a per-key source restriction (local only, LAN only).
+- **Costs that add up** — per-model pricing, token and cost totals, cache hit rate, decode/output throughput and per-model health.
+- **A native desktop app** — CPUI (pure Rust, CPU-rendered, no WebView) on Windows and Linux; light/dark theme, Chinese/English UI.
+- **Local-first** — no account, no telemetry, no cloud. Loopback by default; LAN access is an explicit opt-in.
 
-## SCREENSHOTS
-
-![Usage dashboard](docs/assets/screenshot-usage.png)
-
-<sub>Usage dashboard — token totals, per-model health, activity heatmap and cost trend.</sub>
+<!-- Screenshots are on hold: add a SCREENSHOTS section (## heading + image) here once images of the CPUI native desktop app are available. -->
 
 ## DOWNLOAD & INSTALL
 
@@ -39,7 +35,7 @@ WRouter sits between the client and the upstream: a single local endpoint that s
 | --- | --- | --- |
 | Windows 10+ | Native desktop app (CPUI) | NSIS installer, no WebView2 / no runtime DLLs |
 | Linux x86_64 | Native desktop app (CPUI) | RPM or AppImage package, glibc 2.28+ baseline, X11 or Wayland (XWayland for clipboard); same UI as Windows |
-| Linux x86_64 | Headless backend | RPM buildable from source (not published in Releases), glibc 2.28+ baseline, systemd user unit, no GUI dependencies; management over HTTP API |
+| Linux x86_64 | Headless backend | RPM buildable from source (not published in Releases), glibc 2.28+ baseline, systemd user unit, no GUI dependencies; managed over HTTP API |
 | macOS | **Not supported** | No build is produced or tested |
 
 ### WINDOWS
@@ -77,44 +73,60 @@ There is no web console on Linux or Docker. For the headless backend, manage it 
 
 ## QUICK START
 
-1. **Open the app (Windows / Linux desktop)** — launch the desktop app; the management API listens on `http://127.0.0.1:3462` (headless Linux: use the HTTP API, see above).
-2. **Add a provider** — Providers → New: base URL, API key, model list. Use *Probe* to check reachability before saving.
-3. **Point your client at the gateway.**
+1. **Install and open the app** — Windows installer, Linux RPM or AppImage (see above). A default routing key is created on first launch; find it under **Routing Keys**.
+2. **Add a provider** — Model management → New: base URL, API key, model list. Use *Probe* to check reachability before saving.
+3. **Point your client at the gateway.** The key is your routing key from step 1.
 
    ```bash
    # Claude Code
    export ANTHROPIC_BASE_URL=http://127.0.0.1:3460
+   export ANTHROPIC_AUTH_TOKEN=<routing key>
 
    # Codex / any OpenAI-compatible client
    export OPENAI_BASE_URL=http://127.0.0.1:3460/v1
+   export OPENAI_API_KEY=<routing key>
+
+   # Gemini clients: base URL http://127.0.0.1:3460
    ```
 
-4. **Watch it work** — Usage shows token totals and cost savings, Logs shows the routing decision for every request.
+4. **Watch it work** — Usage statistics shows tokens, cost and cache hit rate; Call Logs shows the routing decision, tokens and failure reason of every request.
 
-Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` / `WROUTER_WEB_PORT` (gateway bind host with `WROUTER_HOST`, management bind host with `WROUTER_WEB_HOST`).
+Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` / `WROUTER_WEB_PORT` (bind hosts with `WROUTER_HOST` / `WROUTER_WEB_HOST`).
 
 ## FEATURES
 
 ### ROUTING & PROVIDERS
 
-- **Model groups** — several providers behind one model name, with priority, sticky selection and automatic failover on 5xx, timeout or empty stream.
-- **Protocol translation** — OpenAI Chat/Responses, Anthropic and Gemini GenerateContent interoperate across supported protocol combinations, including streaming, tool calls and reasoning blocks.
-- **Google Interactions** — native JSON + SSE relay patches only `model` and returns upstream response bytes; OpenAI Chat/Responses → Interactions conversion supports JSON + SSE. Interactions → OpenAI (P5) and Anthropic/Gemini → Interactions (P6) are not implemented yet.
-- **Interactions safety defaults** — explicit `Provider/Model` only; no aggregates, `background:true`, retries, cross-provider fallback or idempotent replay. Native streams drain complete trailing frames until EOF or 500 ms after terminal state; EOF fragments are logged as `stream_incomplete`.
-- **Health probes** — a five-gate reachability check that separates "key invalid" from "endpoint blocked" from "model missing".
-- **Client fingerprint presets** — optional headers and body shape so upstreams that gate on client identity accept the request.
+- **Model groups** — several providers behind one name, with priority, weight, sticky selection and automatic failover on 5xx, timeout or empty stream.
+- **Protocol translation** — OpenAI Chat/Responses, Anthropic Messages and Gemini GenerateContent interoperate across supported combinations, including streaming, tool calls and reasoning blocks.
+- **Google Interactions** — native pass-through, plus OpenAI Chat/Responses → Interactions conversion (JSON + SSE). Interactions → OpenAI and Anthropic/Gemini → Interactions are not implemented.
+- **Three-layer retry & fallback** — same-provider retry → candidate chain → execution plan, with circuit breaking and connectivity probes.
+- **Provider management** — endpoints (base or full URL, five wire slots including `gemini_interactions`), model lists with per-model wire bindings, client fingerprint presets and outbound proxy presets.
 
-### OBSERVABILITY
+### ACCESS CONTROL
 
-- **Request logs** — protocol, provider, model, status, latency, token accounting, failover chain.
-- **Usage & cost** — daily buckets (local calendar day), decode/output throughput reported separately, savings against a configurable baseline, activity heatmap.
-- **Per-model health** — success rate and latency per provider/model, so a degrading channel shows up before you notice it in your editor.
+- **Routing keys** — required on every data-plane request (`x-api-key` or `Authorization: Bearer`).
+- **Quotas** — token limits per window or lifetime, and cost limits per key, enforced against actual usage.
+- **Source restriction** — each key can be limited to loopback (`local`) or LAN (`lan`) requests; anything else gets `403`. The source is judged by the TCP peer address, never by `Host` or `X-Forwarded-For`.
+
+### OBSERVABILITY & COST
+
+- **Call logs** — protocol, provider, model, status, latency, tokens, failover chain and request source, with status / source / stream filters; optional request/response body capture.
+- **Usage statistics** — by provider, model and key: token totals, cost (priced / unpriced), cache hit rate, success rate, first-token latency and decode/output speed.
+- **Per-model pricing** — input / output / cache-read / cache-write prices with long-context tiers; display currency and exchange rate are configurable.
+
+### CACHE AFFINITY
+
+- **Session stickiness & prefix pinning** — keep a session on the same upstream so provider prompt caches keep hitting; cache reads, writes and their pricing are tracked.
+
+### DESKTOP APP
+
+- **Native CPUI shell** — pure Rust immediate-mode UI with no WebView, the same interface on Windows and Linux; light/dark theme, Chinese/English, launch at login, and pause/resume the gateway without leaving the app.
 
 ### SECURITY & DATA
 
-- **Loopback by default** — the gateway binds `127.0.0.1`; LAN exposure is an explicit opt-in. The management API binds `127.0.0.1` independently (`WROUTER_WEB_HOST`), and Docker sets it to `0.0.0.0` for port mapping.
-- **Keys stay local** — SQLite `secrets` table, masked in every API response; three-state write semantics (empty/missing/`***` keeps the key, explicit `null` clears it).
-- **Management API auth** — `x-wrouter-web-auth` header, token at `<data dir>/auth_token`; `/api/v1/health` and `/api/v1/capabilities` are public. RPC failures use a JSON error envelope.
+- **Loopback by default** — the gateway binds `127.0.0.1`; LAN exposure is an explicit toggle. The management API binds `127.0.0.1` independently (`WROUTER_WEB_HOST`), and Docker sets it to `0.0.0.0` for port mapping.
+- **Keys stay local** — SQLite `secrets` table, masked in every API response; three-state write semantics (missing / `***` keeps the key, explicit `null` clears it).
 - **Back up before upgrading** — only the latest data format is supported. Old config keys are not read and SQLite rows are not migrated.
 
 ## BUILD FROM SOURCE
@@ -148,18 +160,24 @@ Reference docs are written in Chinese for now.
 
 - [01 Overview](docs/reference/01-项目概览.md) · [02 Architecture](docs/reference/02-架构设计.md) · [03 Protocols & Routing](docs/reference/03-网关协议与路由.md) · [04 Features & Compatibility](docs/reference/04-功能与兼容性.md) · [05 Development](docs/reference/05-开发指南.md) · [06 Build & Release](docs/reference/06-构建与发布.md) · [07 FAQ & Limitations](docs/reference/07-FAQ与已知限制.md) · [08 Headless Management](docs/reference/08-无界面管理.md)
 - `docs/design/` — module-level design notes
-- `docs/LESSONS.md` — engineering pitfalls and their evidence
+- [Releases](https://github.com/iwudun/WRouter/releases) — per-version changes (features / improvements / fixes)
 
 ## FAQ
 
 **Does it upload anything?**
 No. The gateway binds loopback by default, writes to local SQLite, and has no telemetry or account system.
 
+**Which clients work with it?**
+Anything that speaks the OpenAI, Anthropic or Gemini HTTP API and lets you set a base URL and a key: Claude Code, Codex, OpenCode and most OpenAI-compatible tools.
+
 **How do I upgrade?**
-Download the new installer from [Releases](https://github.com/iwudun/WRouter/releases) and run it — there is no auto-update channel. Your data stays in `%APPDATA%\WRouter\data` (Windows) or `~/.wrouter/` (Linux) and is not migrated, so back it up first: only the latest data format is supported.
+Download the new installer from [Releases](https://github.com/iwudun/WRouter/releases) and run it — there is no auto-update channel. The Windows installer upgrades in place from 0.2.6. Your data stays in `%APPDATA%\WRouter\data` (Windows) or `~/.wrouter/` (Linux) and is not migrated, so back it up first: only the latest data format is supported.
+
+**Is there a web console?**
+No. The desktop app is a native CPUI shell with no WebView. On headless Linux and Docker, manage the gateway through the HTTP API (see [08 无界面管理](docs/reference/08-无界面管理.md)).
 
 **macOS support?**
-Not currently. The desktop shell targets Windows; Linux is delivered as a headless backend.
+Not currently. The desktop app targets Windows and Linux; no macOS build is produced or tested.
 
 ## CONTRIBUTING
 
