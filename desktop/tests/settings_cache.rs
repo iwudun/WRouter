@@ -17,7 +17,7 @@ fn open_cache_page() -> (Harness<DesktopApp>, std::sync::Arc<support::FakeClient
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
-    h.app.ui_state.open_settings(SettingsPage::CacheFallback);
+    h.app.ui_state.open_settings(SettingsPage::RoutingFallback);
     h.frame();
     (h, client)
 }

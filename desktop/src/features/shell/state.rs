@@ -58,7 +58,7 @@ impl UiState {
         Self {
             route: Route::Quickstart,
             last_home_route: Route::Quickstart,
-            last_settings_page: SettingsPage::Gateway,
+            last_settings_page: SettingsPage::General,
             quickstart: QuickstartUiState::default(),
             settings: SettingsUiState::default(),
             api_keys: ApiKeysUiState::new(),

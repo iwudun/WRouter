@@ -84,8 +84,8 @@ mod tests {
     fn structured_sections_are_available() {
         assert_eq!(Lang::Zh.text(TextKey::NavProviders), "模型管理");
         assert_eq!(Lang::En.text(TextKey::NavProviders), "Model management");
-        assert_eq!(Lang::Zh.text(TextKey::SettingsTitle), "设置");
-        assert_eq!(Lang::En.text(TextKey::SettingsTitle), "Settings");
+        assert_eq!(Lang::Zh.text(TextKey::NavSettings), "设置");
+        assert_eq!(Lang::En.text(TextKey::NavSettings), "Settings");
     }
 
     #[test]

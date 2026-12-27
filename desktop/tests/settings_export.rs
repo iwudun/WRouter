@@ -1,4 +1,4 @@
-//! P4 导出数据入口（关于页）：RPC 取数 → 保存对话框（测试注入结果）→ 取消 / 成功 / 失败。
+//! P4 导出数据入口（数据管理页）：RPC 取数 → 保存对话框（测试注入结果）→ 取消 / 成功 / 失败。
 
 mod support;
 
@@ -29,7 +29,7 @@ fn open_about(
     client: std::sync::Arc<FakeClient>,
 ) -> cpui_test::Harness<DesktopApp> {
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
-    h.app.ui_state.open_settings(SettingsPage::About);
+    h.app.ui_state.open_settings(SettingsPage::Data);
     h.frame();
     h
 }

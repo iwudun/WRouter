@@ -611,7 +611,8 @@ fn manage_address_deep_link_remembers_settings_page() {
     );
     h.click(Role::Link, "返回应用");
     assert_eq!(h.app.route(), &Route::Quickstart);
-    h.click(Role::Link, "设置");
+    h.click(Role::Link, "管理");
+    h.click(Role::MenuItem, "设置");
     assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Gateway));
 }
 

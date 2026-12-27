@@ -22,7 +22,7 @@ fn shell_shows_sidebar_sections_and_quickstart() {
         "Model management",
         "Routing Keys",
         "Call Logs",
-        "Settings",
+        "Manage",
     ] {
         assert!(has_link(&h, link), "侧栏应有导航项 {link}");
     }
@@ -70,29 +70,43 @@ fn title_bar_buttons_report_window_actions() {
 #[test]
 fn settings_mode_overrides_sidebar_and_back_returns_to_quickstart() {
     let mut h = harness(DesktopApp::for_harness(ready_state(Lang::En)));
-    h.click(Role::Link, "Settings");
+    h.click(Role::Link, "Manage");
     assert_eq!(
         h.app.route(),
-        &Route::Settings(SettingsPage::Gateway),
-        "点击设置进入设置模式（网关子页）"
+        &Route::Quickstart,
+        "点击管理只打开面板，不直接导航"
+    );
+    assert!(
+        h.find(Role::MenuItem, "Settings").is_some(),
+        "管理面板包含完整设置入口"
+    );
+    h.click(Role::MenuItem, "Settings");
+    assert_eq!(
+        h.app.route(),
+        &Route::Settings(SettingsPage::General),
+        "设置默认进入常规页"
     );
     assert!(has_link(&h, "Back to app"), "设置模式顶部显示返回应用");
     assert!(!has_link(&h, "Quickstart"), "设置模式覆盖首页导航");
+    assert!(!has_link(&h, "Manage"), "设置模式隐藏左下角管理入口");
+    assert!(!has_label(&h, "127.0.0.1:3460"), "设置模式隐藏网关状态行");
     for page in [
+        "General",
+        "Cost display",
+        "About",
         "Gateway",
         "Network",
-        "Cache & fallback",
-        "Logs & data",
-        "Interface",
-        "About",
+        "Routing & fallback",
+        "Call Logs",
+        "Data management",
     ] {
         assert!(has_link(&h, page), "设置模式应列出子页 {page}");
     }
-    h.click(Role::Link, "About");
-    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::About));
+    h.click(Role::Link, "Data management");
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Data));
     assert!(
         has_label(&h, "C:/data/config"),
-        "关于页显示真实配置目录（L6），labels={:?}",
+        "数据管理页显示真实配置目录，labels={:?}",
         support::labels(&h)
     );
     assert!(
@@ -107,6 +121,7 @@ fn settings_mode_overrides_sidebar_and_back_returns_to_quickstart() {
         "返回应用回到最近首页视图"
     );
     assert!(has_link(&h, "Quickstart"));
+    assert!(has_link(&h, "Manage"), "返回应用后恢复管理与网关状态区");
     assert!(!has_link(&h, "Back to app"));
 }
 

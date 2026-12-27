@@ -3,48 +3,84 @@
 
 use crate::ui::i18n::TextKey;
 
-/// 设置子页（P4 起实现）。
+/// 设置子页。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SettingsPage {
     #[default]
+    General,
+    Cost,
+    About,
     Gateway,
     Network,
-    CacheFallback,
-    LogsData,
-    Interface,
-    About,
+    RoutingFallback,
+    CallLogs,
+    Data,
+}
+
+pub struct SettingsGroupDef {
+    pub label_key: TextKey,
+    pub pages: &'static [SettingsPage],
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 6] = [
+    pub const ALL: [SettingsPage; 8] = [
+        SettingsPage::General,
+        SettingsPage::Cost,
+        SettingsPage::About,
         SettingsPage::Gateway,
         SettingsPage::Network,
-        SettingsPage::CacheFallback,
-        SettingsPage::LogsData,
-        SettingsPage::Interface,
-        SettingsPage::About,
+        SettingsPage::RoutingFallback,
+        SettingsPage::CallLogs,
+        SettingsPage::Data,
+    ];
+
+    pub const GROUPS: [SettingsGroupDef; 4] = [
+        SettingsGroupDef {
+            label_key: TextKey::SettingsGroupApp,
+            pages: &[
+                SettingsPage::General,
+                SettingsPage::Cost,
+                SettingsPage::About,
+            ],
+        },
+        SettingsGroupDef {
+            label_key: TextKey::SettingsGroupConnection,
+            pages: &[SettingsPage::Gateway, SettingsPage::Network],
+        },
+        SettingsGroupDef {
+            label_key: TextKey::SettingsGroupRequestHandling,
+            pages: &[SettingsPage::RoutingFallback],
+        },
+        SettingsGroupDef {
+            label_key: TextKey::SettingsLogsData,
+            pages: &[SettingsPage::CallLogs, SettingsPage::Data],
+        },
     ];
 
     pub const fn title_key(self) -> TextKey {
         match self {
+            SettingsPage::General => TextKey::SettingsGeneral,
+            SettingsPage::Cost => TextKey::CostDisplay,
+            SettingsPage::About => TextKey::SettingsAbout,
             SettingsPage::Gateway => TextKey::SettingsGateway,
             SettingsPage::Network => TextKey::SettingsNetwork,
-            SettingsPage::CacheFallback => TextKey::SettingsCacheFallback,
-            SettingsPage::LogsData => TextKey::SettingsLogsData,
-            SettingsPage::Interface => TextKey::SettingsInterface,
-            SettingsPage::About => TextKey::SettingsAbout,
+            SettingsPage::RoutingFallback => TextKey::SettingsRoutingFallback,
+            SettingsPage::CallLogs => TextKey::NavCallLogs,
+            SettingsPage::Data => TextKey::SettingsDataManagement,
         }
     }
 
     /// P0 图标映射表里的 lucide 名。
     pub const fn icon(self) -> &'static str {
         match self {
+            SettingsPage::General => "Settings",
+            SettingsPage::Cost => "DollarSign",
+            SettingsPage::About => "Info",
             SettingsPage::Gateway => "Server",
             SettingsPage::Network => "Network",
-            SettingsPage::CacheFallback => "RefreshCw",
-            SettingsPage::LogsData => "Database",
-            SettingsPage::Interface => "Palette",
-            SettingsPage::About => "Info",
+            SettingsPage::RoutingFallback => "RefreshCw",
+            SettingsPage::CallLogs => "ScrollText",
+            SettingsPage::Data => "Database",
         }
     }
 }
@@ -192,6 +228,16 @@ mod tests {
                 NavId::CallLogs
             ]
         );
+    }
+
+    #[test]
+    fn settings_groups_cover_all_pages_in_order() {
+        let pages: Vec<SettingsPage> = SettingsPage::GROUPS
+            .iter()
+            .flat_map(|group| group.pages.iter().copied())
+            .collect();
+        assert_eq!(pages, SettingsPage::ALL.to_vec());
+        assert_eq!(SettingsPage::default(), SettingsPage::General);
     }
 
     #[test]

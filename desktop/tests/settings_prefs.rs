@@ -46,7 +46,7 @@ fn interface_preferences_apply_immediately_and_persist() {
     let app =
         DesktopApp::for_harness_with_client(state, client.clone()).with_prefs_dir(dir.clone());
     let mut h = harness(app);
-    h.app.ui_state.open_settings(SettingsPage::Interface);
+    h.app.ui_state.open_settings(SettingsPage::General);
     h.frame();
 
     // 主题：Dark 写偏好并切换外观；注入亮暗两套主题后下一帧呈现暗色。
@@ -147,7 +147,7 @@ fn system_theme_option_label_uses_system_theme_not_active_theme() {
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
-    h.app.ui_state.open_settings(SettingsPage::Interface);
+    h.app.ui_state.open_settings(SettingsPage::General);
     h.frame();
     h.click(Role::ComboBox, "主题");
     let options: Vec<String> = h

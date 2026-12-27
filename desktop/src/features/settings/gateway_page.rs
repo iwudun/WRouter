@@ -1,5 +1,4 @@
-//! 设置 · 网关子页（方案 §8.1 / §8.2）：服务控制 + 监听地址与局域网 +
-//! 开机自启（桌面恒显示，L6）。
+//! 设置 · 网关子页（方案 §8.1 / §8.2）：服务控制 + 监听地址与局域网。
 
 use cpui::{Style, Ui};
 use wr_viewmodel::common::is_loopback_host;
@@ -33,7 +32,6 @@ pub fn view(
     ui.column().w_fill().min_w(0.0).gap(20.0).children(|ui| {
         service_control_section(ui, state, ctx, outcome);
         listen_address_section(ui, state, clipboard, kernel, ctx, outcome);
-        launch_at_login_row(ui, kernel, ctx);
     });
     exit_confirm_dialog(ui, state, ctx, outcome);
 }
@@ -949,25 +947,4 @@ fn lan_section(
                 }
             });
     });
-}
-
-fn launch_at_login_row(ui: &mut Ui<'_>, kernel: &mut ConfigKernel, ctx: &SettingsContext<'_>) {
-    let lang = ctx.lang;
-    let editable = kernel.can_edit();
-    let current = kernel
-        .draft()
-        .map(|config| config.launch_at_login)
-        .unwrap_or(false);
-    let mut checked = current;
-    if widgets::switch_row(
-        ui,
-        &mut checked,
-        !editable,
-        "Power",
-        t(lang, TextKey::SettingsLaunchAtLogin),
-        t(lang, TextKey::SettingsLaunchAtLoginDescription),
-    ) && editable
-    {
-        kernel.edit_action(|config| config.launch_at_login = checked);
-    }
 }

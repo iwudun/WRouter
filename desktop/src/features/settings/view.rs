@@ -8,7 +8,8 @@ use crate::features::gateway::GatewayControl;
 use crate::features::prefs::UiPrefs;
 use crate::features::settings::state::{ExportState, SettingsUiState};
 use crate::features::settings::{
-    SettingsAction, about_page, cache_page, gateway_page, interface_page, logs_page, network_page,
+    SettingsAction, about_page, cost_page, data_page, gateway_page, general_page, logs_page,
+    network_page, routing_page,
 };
 use crate::features::shell::SettingsPage;
 use crate::runtime::slot::FetchSlot;
@@ -51,14 +52,16 @@ pub fn view(
     let mut outcome = SettingsOutcome::default();
     feedback::tick(ui, &mut state.copied);
     match page {
+        SettingsPage::General => general_page::view(ui, state, kernel, ctx, &mut outcome),
+        SettingsPage::Cost => cost_page::view(ui, state, kernel, ctx, &mut outcome),
+        SettingsPage::About => about_page::view(ui, state, ctx, &mut outcome),
         SettingsPage::Gateway => {
             gateway_page::view(ui, state, clipboard, kernel, ctx, &mut outcome)
         }
         SettingsPage::Network => network_page::view(ui, state, kernel, ctx, &mut outcome),
-        SettingsPage::CacheFallback => cache_page::view(ui, state, kernel, ctx, &mut outcome),
-        SettingsPage::LogsData => logs_page::view(ui, state, kernel, ctx, &mut outcome),
-        SettingsPage::Interface => interface_page::view(ui, state, kernel, ctx, &mut outcome),
-        SettingsPage::About => about_page::view(ui, state, ctx, &mut outcome),
+        SettingsPage::RoutingFallback => routing_page::view(ui, state, kernel, ctx, &mut outcome),
+        SettingsPage::CallLogs => logs_page::view(ui, state, kernel, ctx, &mut outcome),
+        SettingsPage::Data => data_page::view(ui, state, ctx, &mut outcome),
     }
     outcome
 }

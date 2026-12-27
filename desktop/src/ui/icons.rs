@@ -1,7 +1,7 @@
 //! lucide → cpui-icons 0.4.1 映射表（方案 §3.3；明细见
 //! `docs/planning/20261219_02_P0图标映射表.md`）。
 //!
-//! 现用 84 个 lucide 图标名：同名 43、等价同形 2、近似 23、需栅格化 16。
+//! 现用 85 个 lucide 图标名：同名 44、等价同形 2、近似 23、需栅格化 16。
 //! 前 68 个映射到 cpui 内建图标；最后 16 个 cpui 没有可接受近似（图表、仪表等），
 //! 目标记为 [`IconTarget::Bitmap`]（资产名），由构建期栅格化的多倍率 PNG 提供，
 //! 经 `IconSource::Bitmap` 使用（P3 起随图标实际渲染补齐资产）。
@@ -48,9 +48,9 @@ const fn bitmap(lucide: &'static str, asset: &'static str) -> IconMapping {
     }
 }
 
-/// 84 个 lucide 名到 cpui 图标的完整映射表。
+/// 85 个 lucide 名到 cpui 图标的完整映射表。
 pub const ICON_MAP: &[IconMapping] = &[
-    // ---- 同名（43）----
+    // ---- 同名（44）----
     builtin("ArrowLeft", IconName::ArrowLeft),
     builtin("ArrowRight", IconName::ArrowRight),
     builtin("ArrowUp", IconName::ArrowUp),
@@ -64,6 +64,7 @@ pub const ICON_MAP: &[IconMapping] = &[
     builtin("ChevronsRight", IconName::ChevronsRight),
     builtin("Copy", IconName::Copy),
     builtin("Database", IconName::Database),
+    builtin("DollarSign", IconName::DollarSign),
     builtin("Download", IconName::Download),
     builtin("Eye", IconName::Eye),
     builtin("EyeOff", IconName::EyeOff),
@@ -341,12 +342,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mapping_covers_84_unique_lucide_names() {
+    fn mapping_covers_85_unique_lucide_names() {
         let mut names = BTreeSet::new();
         for mapping in ICON_MAP {
             assert!(names.insert(mapping.lucide), "重复映射: {}", mapping.lucide);
         }
-        assert_eq!(names.len(), 84);
+        assert_eq!(names.len(), 85);
     }
 
     #[test]
@@ -355,9 +356,9 @@ mod tests {
             .iter()
             .filter(|mapping| matches!(mapping.target, IconTarget::Bitmap(_)))
             .count();
-        // 同名 43 + 等价同形 2 + 近似 23 = 68 个内建；需栅格化 16。
+        // 同名 44 + 等价同形 2 + 近似 23 = 69 个内建；需栅格化 16。
         assert_eq!(bitmap_count, 16);
-        assert_eq!(ICON_MAP.len() - bitmap_count, 68);
+        assert_eq!(ICON_MAP.len() - bitmap_count, 69);
     }
 
     #[test]

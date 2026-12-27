@@ -1,7 +1,7 @@
 //! 侧栏（方案 §7.1 / 设计语言）：分章导航 + 左下设置区与网关状态行；
 //! 设置模式覆盖侧栏并显示「返回应用」；紧凑布局（<720）横排。
 
-use cpui::{Style, Ui};
+use cpui::{Response, Style, Ui};
 
 use crate::features::shell::route::{NavId, Route, SettingsPage};
 use crate::features::shell::state::UiState;
@@ -31,17 +31,18 @@ enum SidebarEntry {
     Home(NavId),
     Settings(SettingsPage),
     Back,
+    Manage,
 }
 
 /// 宽版侧栏（248px 固定列，右侧由外壳补 1px 分隔线）。
-pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
+pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) -> Option<Response> {
     let theme = ui.theme();
     let lang = props.lang;
     let settings_mode = state.route.is_settings();
     let initial = current_entry(state);
     let mut active = initial;
     let mut clicked: Option<SidebarEntry> = None;
-    let last_settings_page = state.last_settings_page;
+    let mut manage_trigger = None;
 
     ui.column().w(SIDEBAR_WIDTH).h_fill().children(|ui| {
         if settings_mode {
@@ -71,23 +72,25 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
 
         ui.scroll().fill().px(8.0).pt(4.0).gap(1.0).children(|ui| {
             if settings_mode {
-                ui.sidebar_label(t(lang, TextKey::SettingsTitle));
-                for page in SettingsPage::ALL {
-                    let page_clicked = ui.with_theme(
-                        sidebar_theme(&theme, active == SidebarEntry::Settings(page)),
-                        |ui| {
-                            ui.sidebar_item(
-                                &mut active,
-                                SidebarEntry::Settings(page),
-                                t(lang, page.title_key()),
-                            )
-                            .icon(icons::icon_source(page.icon(), theme.muted_foreground))
-                            .response()
-                            .clicked()
-                        },
-                    );
-                    if page_clicked {
-                        clicked = Some(SidebarEntry::Settings(page));
+                for group in &SettingsPage::GROUPS {
+                    ui.sidebar_label(t(lang, group.label_key));
+                    for page in group.pages {
+                        let page_clicked = ui.with_theme(
+                            sidebar_theme(&theme, active == SidebarEntry::Settings(*page)),
+                            |ui| {
+                                ui.sidebar_item(
+                                    &mut active,
+                                    SidebarEntry::Settings(*page),
+                                    t(lang, page.title_key()),
+                                )
+                                .icon(icons::icon_source(page.icon(), theme.muted_foreground))
+                                .response()
+                                .clicked()
+                            },
+                        );
+                        if page_clicked {
+                            clicked = Some(SidebarEntry::Settings(*page));
+                        }
                     }
                 }
             } else {
@@ -115,33 +118,31 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
             }
         });
 
-        ui.separator();
-        ui.column()
-            .w_fill()
-            .px(8.0)
-            .pt(8.0)
-            .pb(12.0)
-            .gap(2.0)
-            .children(|ui| {
-                let settings_clicked = !settings_mode
-                    && ui.with_theme(
-                        sidebar_theme(&theme, active == SidebarEntry::Settings(last_settings_page)),
-                        |ui| {
-                            ui.sidebar_item(
-                                &mut active,
-                                SidebarEntry::Settings(last_settings_page),
-                                t(lang, TextKey::NavSettings),
-                            )
-                            .icon(icons::icon_source("Settings", theme.muted_foreground))
-                            .response()
-                            .clicked()
-                        },
-                    );
-                if settings_clicked {
-                    clicked = Some(SidebarEntry::Settings(last_settings_page));
-                }
-                gateway_row(ui, props);
-            });
+        if !settings_mode {
+            ui.separator();
+            ui.column()
+                .w_fill()
+                .px(8.0)
+                .pt(8.0)
+                .pb(12.0)
+                .gap(2.0)
+                .children(|ui| {
+                    let trigger = ui.with_theme(sidebar_theme(&theme, false), |ui| {
+                        ui.sidebar_item(
+                            &mut active,
+                            SidebarEntry::Manage,
+                            t(lang, TextKey::NavManage),
+                        )
+                        .icon(icons::icon_source("Settings", theme.muted_foreground))
+                        .response()
+                    });
+                    if trigger.clicked() {
+                        clicked = Some(SidebarEntry::Manage);
+                    }
+                    manage_trigger = Some(trigger);
+                    gateway_row(ui, props);
+                });
+        }
     });
 
     // 详情路由也高亮「调用日志」，但点击该高亮项仍需回到列表（旧版行为）：
@@ -151,13 +152,15 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
     } else if active != initial {
         apply_selection(state, active);
     }
+    manage_trigger
 }
 
 /// 紧凑侧栏（顶部横排，内容区在下方）。
-pub fn compact(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
+pub fn compact(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) -> Option<Response> {
     let theme = ui.theme();
     let lang = props.lang;
     let settings_mode = state.route.is_settings();
+    let mut manage_trigger = None;
 
     ui.column().w_fill().children(|ui| {
         ui.row()
@@ -182,8 +185,10 @@ pub fn compact(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
                 } else {
                     brand_row(ui, lang);
                 }
-                ui.spacer();
-                gateway_row(ui, props);
+                if !settings_mode {
+                    ui.spacer();
+                    gateway_row(ui, props);
+                }
             });
 
         ui.scroll()
@@ -195,23 +200,28 @@ pub fn compact(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
             .gap(4.0)
             .children(|ui| {
                 if settings_mode {
-                    for page in SettingsPage::ALL {
-                        let active = state.route == Route::Settings(page);
-                        let button = ui
-                            .button(t(lang, page.title_key()))
-                            .small()
-                            .icon(icons::icon_source(
-                                page.icon(),
-                                if active {
-                                    theme.accent
-                                } else {
-                                    theme.muted_foreground
-                                },
-                            ))
-                            .when(active, |b| b.outline())
-                            .when(!active, |b| b.ghost());
-                        if button.clicked() {
-                            state.open_settings(page);
+                    for (group_index, group) in SettingsPage::GROUPS.iter().enumerate() {
+                        if group_index > 0 {
+                            ui.separator();
+                        }
+                        for page in group.pages {
+                            let active = state.route == Route::Settings(*page);
+                            let button = ui
+                                .button(t(lang, page.title_key()))
+                                .small()
+                                .icon(icons::icon_source(
+                                    page.icon(),
+                                    if active {
+                                        theme.accent
+                                    } else {
+                                        theme.muted_foreground
+                                    },
+                                ))
+                                .when(active, |b| b.outline())
+                                .when(!active, |b| b.ghost());
+                            if button.clicked() {
+                                state.open_settings(*page);
+                            }
                         }
                     }
                 } else {
@@ -241,19 +251,17 @@ pub fn compact(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) {
 
         if !settings_mode {
             ui.row().w_fill().px(8.0).pb(8.0).children(|ui| {
-                let page = state.last_settings_page;
-                if ui
-                    .button(t(lang, TextKey::NavSettings))
-                    .ghost()
-                    .small()
-                    .icon(icons::icon_source("Settings", theme.muted_foreground))
-                    .clicked()
-                {
-                    state.open_settings(page);
-                }
+                manage_trigger = Some(
+                    ui.button(t(lang, TextKey::NavManage))
+                        .ghost()
+                        .small()
+                        .icon(icons::icon_source("Settings", theme.muted_foreground))
+                        .response(),
+                );
             });
         }
     });
+    manage_trigger
 }
 
 fn current_entry(state: &UiState) -> SidebarEntry {
@@ -271,6 +279,7 @@ fn apply_selection(state: &mut UiState, entry: SidebarEntry) {
         SidebarEntry::Home(id) => state.navigate(id.route()),
         SidebarEntry::Settings(page) => state.open_settings(page),
         SidebarEntry::Back => state.exit_settings(),
+        SidebarEntry::Manage => {}
     }
 }
 

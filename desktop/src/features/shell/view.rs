@@ -12,6 +12,7 @@ use crate::features::gateway;
 use crate::features::quickstart::{self, QuickstartInput};
 use crate::features::settings::{self, SettingsAction, SettingsContext};
 use crate::features::shell::banners;
+use crate::features::shell::manage_panel;
 use crate::features::shell::route::Route;
 use crate::features::shell::sidebar::{self, SidebarConnection, SidebarProps};
 use crate::features::shell::state::UiState;
@@ -189,8 +190,12 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
     if compact {
         let chrome = crate::ui::theme::tokens(&theme).chrome;
         ui.column().fill().min_w(0.0).children(|ui| {
-            ui.container(Style::column().w_fill().bg(chrome))
+            let manage_trigger = ui
+                .container(Style::column().w_fill().bg(chrome))
                 .children(|ui| sidebar::compact(ui, &props, ui_state));
+            if let Some(trigger) = manage_trigger {
+                manage_panel::view(ui, trigger, app, ui_state, &mut actions);
+            }
             ui.separator();
             main_content(
                 ui,
@@ -206,8 +211,12 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
     } else {
         let chrome = crate::ui::theme::tokens(&theme).chrome;
         ui.row().fill().min_w(0.0).children(|ui| {
-            ui.container(Style::row().h_fill().bg(chrome))
+            let manage_trigger = ui
+                .container(Style::row().h_fill().bg(chrome))
                 .children(|ui| sidebar::wide(ui, &props, ui_state));
+            if let Some(trigger) = manage_trigger {
+                manage_panel::view(ui, trigger, app, ui_state, &mut actions);
+            }
             ui.container(Style::column().w(1.0).h_fill().bg(theme.border));
             main_content(
                 ui,

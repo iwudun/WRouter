@@ -39,7 +39,7 @@ fn l6_launch_at_login_switch_is_visible_toggles_and_reconciles_autostart() {
     let state = ready_state(Lang::Zh);
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
-    let mut h = open_with(state, client.clone(), SettingsPage::Gateway);
+    let mut h = open_with(state, client.clone(), SettingsPage::General);
 
     let toggle = h.get(Role::Switch, "开机自启");
     assert!(!toggle.node.is_disabled(), "配置已就绪时可切换");
@@ -75,8 +75,11 @@ fn s8_switching_settings_subpages_keeps_listen_address_draft() {
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
 
-    // 从首页进入设置（网关页）。
-    h.click(Role::Link, "设置");
+    // 从首页经管理面板进入设置（默认常规），再切到网关页。
+    h.click(Role::Link, "管理");
+    h.click(Role::MenuItem, "设置");
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::General));
+    h.click(Role::Link, "网关");
     assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Gateway));
     replace_input(&mut h, "端口", "3461");
     assert_eq!(h.app.ui_state.settings.port_draft, "3461");
@@ -107,7 +110,7 @@ fn u2_numeric_input_invalid_prompt_and_clearing_does_not_write_zero() {
     state.config = ConfigKernel::ready(normalize_config(config));
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
-    let mut h = open_with(state, client.clone(), SettingsPage::LogsData);
+    let mut h = open_with(state, client.clone(), SettingsPage::CallLogs);
 
     assert_eq!(
         h.get(Role::TextInput, "正文保留天数").node.value(),
@@ -181,7 +184,7 @@ fn config_save_failure_rolls_back_action_switch_and_shows_reason() {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .handle(method, args)
     });
-    let mut h = open_with(state, client, SettingsPage::CacheFallback);
+    let mut h = open_with(state, client, SettingsPage::RoutingFallback);
     assert_eq!(
         h.get(Role::Switch, "前缀钉扎").node.toggled(),
         Some(Toggled::False)

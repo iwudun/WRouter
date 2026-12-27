@@ -1,7 +1,9 @@
-//! 设置域（方案 §8）：框架、六个子页与领域状态。
+//! 设置域（方案 §8）：框架、八个子页与领域状态。
 //!
-//! - `gateway_page` / `network_page` / `cache_page` / `logs_page` / `interface_page` /
-//!   `about_page`：六个设置子页；
+//! - `general_page` / `cost_page` / `about_page`：应用组；
+//! - `gateway_page` / `network_page`：连接与网络组；
+//! - `routing_page`：请求处理组；
+//! - `logs_page` / `data_page`：日志与数据组；
 //! - `proxy_dialog` / `proxy_check`：网络子页的新增编辑弹窗与批量检测弹窗；
 //! - `state`：设置域界面本地状态（S8：草稿、弹窗、导出结果归属域状态）；
 //! - `model`：配置纯 mutator 与输入校验；
@@ -9,14 +11,17 @@
 
 pub mod about_page;
 pub mod actions;
-pub mod cache_page;
+pub mod cost_page;
+pub mod data_page;
 pub mod gateway_page;
-pub mod interface_page;
+pub mod general_page;
 pub mod logs_page;
 pub mod model;
 pub mod network_page;
+pub mod options;
 pub mod proxy_check;
 pub mod proxy_dialog;
+pub mod routing_page;
 pub mod state;
 pub mod view;
 pub mod widgets;

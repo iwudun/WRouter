@@ -9,7 +9,7 @@ use wr_viewmodel::dto::providers::{ProxyPresetTestResult, ProxyPresetTestTargetR
 use crate::ui::feedback::CopiedFeedback;
 use crate::ui::i18n::TextKey;
 
-/// 导出流程状态（「导出数据」入口在关于页）。
+/// 导出流程状态（「导出数据」入口在数据管理页）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ExportState {
     #[default]
