@@ -16,9 +16,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::Stream;
 use serde_json::{Value, json};
-use wr_domain::request_source::RequestSource;
 
-use crate::gateway::request_source::GatewayRequestSource;
+use crate::gateway::request_source::GatewayCaller;
 use crate::gateway::{self, GatewayDeps, SharedGatewayDeps, auth, forward};
 use crate::{VERSION, settings};
 
@@ -44,70 +43,70 @@ pub(crate) async fn gateway_openai_chat(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "openai", source).await
+    handle_gateway(state, headers, query, body, "openai", caller).await
 }
 
 pub(crate) async fn gateway_anthropic_messages(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "anthropic", source).await
+    handle_gateway(state, headers, query, body, "anthropic", caller).await
 }
 
 pub(crate) async fn gateway_openai_responses(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "openai_responses", source).await
+    handle_gateway(state, headers, query, body, "openai_responses", caller).await
 }
 
 pub(crate) async fn gateway_openai_decisions(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "openai_decisions", source).await
+    handle_gateway(state, headers, query, body, "openai_decisions", caller).await
 }
 
 pub(crate) async fn gateway_systemone(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "systemone", source).await
+    handle_gateway(state, headers, query, body, "systemone", caller).await
 }
 
 pub(crate) async fn gateway_openai_embeddings(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "openai_embeddings", source).await
+    handle_gateway(state, headers, query, body, "openai_embeddings", caller).await
 }
 
 pub(crate) async fn gateway_gemini_interactions(
     State(state): State<AppState>,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
-    handle_gateway(state, headers, query, body, "gemini_interactions", source).await
+    handle_gateway(state, headers, query, body, "gemini_interactions", caller).await
 }
 
 /// gemini 路由:整段 `{model_action}` = `<model>:<action>`。
@@ -119,7 +118,7 @@ pub(crate) async fn gateway_gemini_model(
     headers: HeaderMap,
     RawQuery(query): RawQuery,
     axum::extract::Path(model_action): axum::extract::Path<String>,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
     body: axum::body::Bytes,
 ) -> Response {
     let Some((model, action)) = model_action.rsplit_once(':') else {
@@ -156,7 +155,7 @@ pub(crate) async fn gateway_gemini_model(
         payload,
         protocol,
         body.to_vec(),
-        source,
+        caller,
     )
     .await
 }
@@ -166,7 +165,7 @@ pub(crate) async fn gateway_gemini_model(
 pub(crate) async fn gateway_models(
     State(state): State<AppState>,
     headers: HeaderMap,
-    GatewayRequestSource(source): GatewayRequestSource,
+    caller: GatewayCaller,
 ) -> Response {
     let Some(deps) = state.gateway.clone() else {
         return internal_no_gateway();
@@ -175,9 +174,13 @@ pub(crate) async fn gateway_models(
         Ok(snapshot) => snapshot,
         Err(message) => return internal_error(&message),
     };
-    if let Err(failure) =
-        auth::authenticate(&snapshot, &state.settings.auth_token, &headers, source)
-    {
+    if let Err(failure) = auth::authenticate(
+        &snapshot,
+        &state.settings.auth_token,
+        &headers,
+        caller.source,
+        caller.peer_ip,
+    ) {
         return auth_failure_response(&failure, None, "openai");
     }
     let mut values = Vec::new();
@@ -247,7 +250,7 @@ async fn handle_gateway(
     query: Option<String>,
     body: axum::body::Bytes,
     protocol: &str,
-    source: RequestSource,
+    caller: GatewayCaller,
 ) -> Response {
     let payload = match parse_body(&body) {
         Ok(payload) => payload,
@@ -268,7 +271,7 @@ async fn handle_gateway(
         payload,
         protocol,
         body.to_vec(),
-        source,
+        caller,
     )
     .await
 }
@@ -283,8 +286,10 @@ async fn dispatch_gateway(
     protocol: &str,
     // P3-1:入站原始正文字节(原生请求面 ByteExact 透传/定点修改的权威来源)。
     inbound_raw: Vec<u8>,
-    source: RequestSource,
+    caller: GatewayCaller,
 ) -> Response {
+    let source = caller.source;
+    let peer_ip = caller.peer_ip;
     // 20261016_01 §2.6.3:全请求唯一计时起点。此前 in_flight 登记、
     // spawn 任务、流式/非流式管线各自 Instant::now(),在途行「已耗时」
     // 与终态 durationMs 的口径存在 spawn/调度级分裂;统一后首字与时长
@@ -305,8 +310,13 @@ async fn dispatch_gateway(
         Err(message) => return internal_error(&message),
     };
     // 认证(镜像 gateway_request:324-344;失败附审计日志,R4 落库)。
-    let identity = match auth::authenticate(&snapshot, &state.settings.auth_token, &headers, source)
-    {
+    let identity = match auth::authenticate(
+        &snapshot,
+        &state.settings.auth_token,
+        &headers,
+        source,
+        peer_ip,
+    ) {
         Ok(identity) => identity,
         Err(failure) => {
             tracing::info!(
@@ -331,6 +341,7 @@ async fn dispatch_gateway(
                 failure.end_reason,
                 Some(&failure.message),
                 source,
+                peer_ip,
             );
             return auth_failure_response(&failure, Some(&request_id), protocol);
         }
@@ -352,6 +363,7 @@ async fn dispatch_gateway(
             "invalid_request",
             Some(message),
             source,
+            peer_ip,
         );
         let mut response = (
             StatusCode::BAD_REQUEST,
@@ -399,6 +411,7 @@ async fn dispatch_gateway(
             api_key_id: Some(identity.key_id.clone()),
             api_key_name: Some(identity.key_name.clone()),
             request_source: source,
+            caller_ip: peer_ip,
             reasoning_effort: wr_domain::gateway::extract_reasoning_effort(protocol, &payload),
             created_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
             started_at: request_started,

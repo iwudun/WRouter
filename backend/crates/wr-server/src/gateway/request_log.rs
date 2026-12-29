@@ -87,8 +87,10 @@ pub struct AnswerTiming {
 #[derive(Debug, Clone, Default)]
 pub struct RequestLogExtra {
     pub api_key_name: Option<String>,
-    /// 请求来源（`local` / `lan`；payload 键 `request_source`，有值才写）。
+    /// 请求来源（`local` / `external`；payload 键 `request_source`，有值才写）。
     pub request_source: Option<RequestSource>,
+    /// 调用方 TCP 对端 IP（payload 键 `caller_ip`，有值才写）。
+    pub caller_ip: Option<std::net::IpAddr>,
     pub requested_model: Option<String>,
     /// 有值即写五个 usage 键(R4.6 的「入账」)。
     pub usage: Option<Usage>,
@@ -111,10 +113,12 @@ pub struct RequestLogExtra {
 }
 
 impl RequestLogExtra {
-    /// 身份归属：密钥显示名（`api_key_name`）与请求来源（`request_source`）。
+    /// 身份归属：密钥显示名（`api_key_name`）、请求来源（`request_source`）
+    /// 与调用方 IP（`caller_ip`）。
     pub fn with_identity(mut self, identity: &GatewayIdentity) -> Self {
         self.api_key_name = Some(identity.key_name.clone());
         self.request_source = Some(identity.request_source);
+        self.caller_ip = identity.peer_ip;
         self
     }
 
@@ -661,6 +665,7 @@ fn build_payload(event: &RequestLogEvent, extra: &RequestLogExtra) -> Value {
     if let Some(source) = extra.request_source {
         builder = builder.request_source(source.as_str());
     }
+    builder = builder.caller_ip(extra.caller_ip);
     if let Some(requested) = extra.requested_model.as_deref() {
         builder = builder.requested_model(requested, &event.model);
     }

@@ -15,6 +15,7 @@ pub mod cost_page;
 pub mod data_page;
 pub mod gateway_page;
 pub mod general_page;
+pub mod ip_blacklist;
 pub mod logs_page;
 pub mod model;
 pub mod network_page;

@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use cpui_test::{Harness, Role, Setup};
 use serde_json::{Value, json};
 use wr_viewmodel::dto::{
-    ApiKeyConfig, AppConfig, AppInfo, GatewayNetworkEndpoint, GatewayProviderConfig, GatewayStatus,
-    RuntimeControl,
+    ApiKeyConfig, AppConfig, AppInfo, GatewayExternalEndpoint, GatewayProviderConfig,
+    GatewayStatus, RuntimeControl,
 };
 use wrouter_desktop::app::{AppState, ConnectionView, DesktopApp};
 use wrouter_desktop::client::error::ManagementError;
@@ -97,11 +97,11 @@ pub fn ready_state(lang: Lang) -> AppState {
     state
 }
 
-/// 覆盖网关槽（端点 / 局域网列表）。
+/// 覆盖网关槽（端点 / 外部网关列表）。
 pub fn set_gateway(
     state: &mut AppState,
     endpoint: &str,
-    network_endpoints: Vec<GatewayNetworkEndpoint>,
+    external_endpoints: Vec<GatewayExternalEndpoint>,
 ) {
     let generation = state.gateway.begin();
     state.gateway.apply(
@@ -113,7 +113,7 @@ pub fn set_gateway(
             endpoint: endpoint.to_owned(),
             state: "running".to_owned(),
             gateway_enabled: true,
-            network_endpoints,
+            external_endpoints,
             ..Default::default()
         }),
     );
@@ -370,7 +370,7 @@ impl FakeRpc {
                 self.config["gateway"]["port"] = json!(port);
                 self.control["gatewayBindHost"] = json!(host);
                 self.control["gatewayEndpoint"] = json!(format!("http://127.0.0.1:{port}"));
-                self.control["networkEndpoints"] = if host == "0.0.0.0" {
+                self.control["externalEndpoints"] = if host == "0.0.0.0" {
                     json!([{
                         "address": "192.168.1.10",
                         "interfaceName": "以太网",
@@ -380,13 +380,13 @@ impl FakeRpc {
                     json!([])
                 };
                 self.gateway["endpoint"] = json!(format!("http://127.0.0.1:{port}"));
-                self.gateway["networkEndpoints"] = self.control["networkEndpoints"].clone();
+                self.gateway["externalEndpoints"] = self.control["externalEndpoints"].clone();
                 Ok(json!({
                     "ok": true,
                     "state": "running",
                     "gatewayEndpoint": format!("http://127.0.0.1:{port}"),
                     "gatewayBindHost": host,
-                    "networkEndpoints": self.control["networkEndpoints"],
+                    "externalEndpoints": self.control["externalEndpoints"],
                     "managementEndpoint": self.control["managementEndpoint"],
                     "gatewayAddressSource": "config",
                 }))

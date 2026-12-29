@@ -38,7 +38,7 @@ async fn attached_anthropic_endpoint_wins_over_main_openai() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/messages")
         .header("content-type", "application/json")
@@ -52,6 +52,7 @@ async fn attached_anthropic_endpoint_wins_over_main_openai() {
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -184,7 +185,7 @@ async fn streaming_gemini_client_uses_stream_action_on_attached_endpoint() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1beta/models/prov-test/m-test:streamGenerateContent")
         .header("content-type", "application/json")
@@ -193,6 +194,7 @@ async fn streaming_gemini_client_uses_stream_action_on_attached_endpoint() {
             json!({"contents": [{"role": "user", "parts": [{"text": "hi"}]}]}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -280,7 +282,7 @@ async fn model_wire_binding_overrides_client_protocol() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -294,6 +296,7 @@ async fn model_wire_binding_overrides_client_protocol() {
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

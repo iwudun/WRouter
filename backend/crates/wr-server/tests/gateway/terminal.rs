@@ -55,7 +55,7 @@ async fn streaming_completes_on_terminal_frame_without_upstream_eof() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -64,6 +64,7 @@ async fn streaming_completes_on_terminal_frame_without_upstream_eof() {
             json!({"model": "prov-test/m-test", "messages": [], "stream": true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let text = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let response = app.oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);

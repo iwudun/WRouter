@@ -49,8 +49,8 @@ struct Palette {
     text_muted: u32,
     source_local_bg: u32,
     source_local_fg: u32,
-    source_lan_bg: u32,
-    source_lan_fg: u32,
+    source_external_bg: u32,
+    source_external_fg: u32,
 }
 
 const LIGHT: Palette = Palette {
@@ -78,8 +78,8 @@ const LIGHT: Palette = Palette {
     text_muted: 0x4b4d58,
     source_local_bg: 0xd0e6f3,
     source_local_fg: 0x146085,
-    source_lan_bg: 0xe2dcf5,
-    source_lan_fg: 0x6949b6,
+    source_external_bg: 0xe2dcf5,
+    source_external_fg: 0x6949b6,
 };
 
 const DARK: Palette = Palette {
@@ -107,8 +107,8 @@ const DARK: Palette = Palette {
     text_muted: 0xbcbcc7,
     source_local_bg: 0x202c35,
     source_local_fg: 0x7dd3fc,
-    source_lan_bg: 0x2a2835,
-    source_lan_fg: 0xc4b5fd,
+    source_external_bg: 0x2a2835,
+    source_external_fg: 0xc4b5fd,
 };
 
 /// 亮/暗两套主题；`dark` 为真取暗色。CPUI 主题里没有的 token 一并返回。
@@ -225,6 +225,14 @@ pub fn segmented_theme(theme: &Theme) -> Theme {
     scoped
 }
 
+/// 字段标题行内分段控件主题：压低小号控高与字号，使标签与标题行同高而不撑高标题行。
+pub fn inline_segmented_theme(theme: &Theme) -> Theme {
+    let mut scoped = segmented_theme(theme);
+    scoped.control_height_sm = (theme.font_size * 1.45).round();
+    scoped.font_size_sm = (theme.font_size * 0.8).round();
+    scoped
+}
+
 /// 侧栏导航项作用域主题：选中底用旧版柔和的 `--accent`（深色 #2b2c47 / 亮色
 /// #eeedfd）；非选中项文字与图标回到 muted-foreground（旧版未选中态更克制）；
 /// 导航项字号对齐旧版 `text-body-lg`（13.5，与网关状态行一致）。
@@ -238,11 +246,11 @@ pub fn sidebar_theme(theme: &Theme, selected: bool) -> Theme {
     scoped
 }
 
-/// 请求来源徽章类别（20261226_01 S4 专用双色：本地天青蓝 / 局域网紫罗兰）。
+/// 请求来源徽章类别（20261226_01 S4 专用双色：本地天青蓝 / 外部紫罗兰）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceBadge {
     Local,
-    Lan,
+    External,
 }
 
 /// 请求来源徽章作用域主题：沿用 CPUI 中性徽章（muted 底 + foreground 字）承载
@@ -252,7 +260,7 @@ pub fn source_badge_theme(theme: &Theme, badge: SourceBadge) -> Theme {
     let p = if is_dark(theme) { &DARK } else { &LIGHT };
     let (bg, fg) = match badge {
         SourceBadge::Local => (p.source_local_bg, p.source_local_fg),
-        SourceBadge::Lan => (p.source_lan_bg, p.source_lan_fg),
+        SourceBadge::External => (p.source_external_bg, p.source_external_fg),
     };
     let mut scoped = *theme;
     scoped.muted = Color::hex(bg);
@@ -343,20 +351,20 @@ mod tests {
         let local = source_badge_theme(&light, SourceBadge::Local);
         assert_eq!(local.muted, Color::hex(0xd0e6f3));
         assert_eq!(local.foreground, Color::hex(0x146085));
-        let lan = source_badge_theme(&light, SourceBadge::Lan);
-        assert_eq!(lan.muted, Color::hex(0xe2dcf5));
-        assert_eq!(lan.foreground, Color::hex(0x6949b6));
-        assert_ne!(local.muted, lan.muted);
+        let external = source_badge_theme(&light, SourceBadge::External);
+        assert_eq!(external.muted, Color::hex(0xe2dcf5));
+        assert_eq!(external.foreground, Color::hex(0x6949b6));
+        assert_ne!(local.muted, external.muted);
 
         let (dark, _) = theme(true);
         let local = source_badge_theme(&dark, SourceBadge::Local);
         assert_eq!(local.muted, Color::hex(0x202c35));
         assert_eq!(local.foreground, Color::hex(0x7dd3fc));
-        let lan = source_badge_theme(&dark, SourceBadge::Lan);
-        assert_eq!(lan.muted, Color::hex(0x2a2835));
-        assert_eq!(lan.foreground, Color::hex(0xc4b5fd));
-        assert_ne!(local.muted, lan.muted);
-        assert_ne!(local.foreground, lan.foreground);
+        let external = source_badge_theme(&dark, SourceBadge::External);
+        assert_eq!(external.muted, Color::hex(0x2a2835));
+        assert_eq!(external.foreground, Color::hex(0xc4b5fd));
+        assert_ne!(local.muted, external.muted);
+        assert_ne!(local.foreground, external.foreground);
     }
 
     #[test]

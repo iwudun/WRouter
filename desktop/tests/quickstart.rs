@@ -9,7 +9,7 @@ use std::time::Duration;
 use cpui::accesskit::Toggled;
 use cpui_test::{Harness, Role};
 use serde_json::json;
-use wr_viewmodel::dto::GatewayNetworkEndpoint;
+use wr_viewmodel::dto::GatewayExternalEndpoint;
 
 use support::{
     FakeClient, app_with_failing_copy, app_with_recorder, client_for, harness, has_label,
@@ -26,7 +26,7 @@ fn zh_harness() -> (Harness<DesktopApp>, Arc<Mutex<Vec<String>>>) {
     (harness(app), records)
 }
 
-fn enable_lan_control(state: &mut AppState) {
+fn enable_external_control(state: &mut AppState) {
     let mut control = state
         .runtime_control
         .data()
@@ -89,11 +89,11 @@ fn step_card_body_click_switches_tab() {
 fn gateway_and_protocol_copy_buttons_copy_expected_values() {
     let (mut h, records) = zh_harness();
     assert!(has_label(&h, "本地网关地址"));
-    assert!(has_label(&h, "局域网网关地址"));
+    assert!(has_label(&h, "外部网关地址"));
     assert!(
         h.find(
             Role::Button,
-            "仅本机可访问（127.0.0.1），不会暴露到局域网。调用需携带路由密钥。"
+            "仅本机可访问（127.0.0.1），不对外部开放。调用需携带路由密钥。"
         )
         .is_some(),
         "本地网关标题应带问号浮窗"
@@ -101,14 +101,14 @@ fn gateway_and_protocol_copy_buttons_copy_expected_values() {
     assert!(
         h.find(
             Role::Button,
-            "开启后，同一局域网的其他电脑可通过上方地址访问网关；调用需携带路由密钥。使用明文 HTTP，仅建议在可信网络中开启。"
+            "开启后，外部设备可通过上方地址访问网关；调用需携带路由密钥。使用明文 HTTP，仅建议在可信网络中开启。"
         )
         .is_some(),
-        "局域网网关标题应带整理后的问号浮窗"
+        "外部网关标题应带整理后的问号浮窗"
     );
     assert!(
-        has_label(&h, "开启后，同一局域网的其他电脑可使用这里的地址访问网关。"),
-        "局域网关闭时右栏给出开启说明"
+        has_label(&h, "开启后，外部设备可使用这里的地址访问网关。"),
+        "外部网关关闭时右栏给出开启说明"
     );
     assert!(
         h.find(Role::Label, "http://127.0.0.1:3460").is_some(),
@@ -215,12 +215,12 @@ fn models_tab_lists_providers_switchable_and_copies_full_name() {
 }
 
 #[test]
-fn lan_endpoints_list_under_gateway_address_and_wildcard_falls_back_to_loopback() {
+fn external_endpoints_list_under_gateway_address_and_wildcard_falls_back_to_loopback() {
     let mut state = ready_state(Lang::Zh);
     set_gateway(
         &mut state,
         "http://0.0.0.0:3460",
-        vec![GatewayNetworkEndpoint {
+        vec![GatewayExternalEndpoint {
             address: "192.168.1.10".to_owned(),
             interface_name: "以太网".to_owned(),
             endpoint: "http://192.168.1.10:3460".to_owned(),
@@ -228,7 +228,7 @@ fn lan_endpoints_list_under_gateway_address_and_wildcard_falls_back_to_loopback(
             ..Default::default()
         }],
     );
-    enable_lan_control(&mut state);
+    enable_external_control(&mut state);
     let (app, records) = app_with_recorder(state);
     let mut h = harness(app);
     assert!(
@@ -237,20 +237,20 @@ fn lan_endpoints_list_under_gateway_address_and_wildcard_falls_back_to_loopback(
     );
     assert!(!has_label(&h, "0.0.0.0:3460"), "界面不展示通配地址");
     assert!(has_label(&h, "本地网关地址"));
-    assert!(has_label(&h, "局域网网关地址"));
+    assert!(has_label(&h, "外部网关地址"));
     assert!(has_label(&h, "http://192.168.1.10:3460"));
     assert!(!has_label(&h, "以太网"), "快速开始卡片不再展示网卡接口名");
     assert!(
-        !has_label(&h, "其他电脑使用上方局域网地址访问，并携带路由密钥。"),
+        !has_label(&h, "其他电脑使用上方外部网关地址访问，并携带路由密钥。"),
         "说明文字已并入问号浮窗"
     );
     h.click(Role::Button, "复制地址 http://192.168.1.10:3460");
     assert_eq!(copied_values(&records), ["http://192.168.1.10:3460"]);
 }
 
-fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
+fn mixed_external_endpoints() -> Vec<GatewayExternalEndpoint> {
     vec![
-        GatewayNetworkEndpoint {
+        GatewayExternalEndpoint {
             address: "192.168.1.4".to_owned(),
             interface_name: "以太网 2".to_owned(),
             endpoint: "http://192.168.1.4:3460".to_owned(),
@@ -258,7 +258,7 @@ fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
             virtual_adapter: false,
             ..Default::default()
         },
-        GatewayNetworkEndpoint {
+        GatewayExternalEndpoint {
             address: "172.22.64.1".to_owned(),
             interface_name: "vEthernet (Default Switch)".to_owned(),
             endpoint: "http://172.22.64.1:3460".to_owned(),
@@ -266,7 +266,7 @@ fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
             virtual_adapter: true,
             ..Default::default()
         },
-        GatewayNetworkEndpoint {
+        GatewayExternalEndpoint {
             address: "192.168.150.1".to_owned(),
             interface_name: "VMware Network Adapter VMnet8".to_owned(),
             endpoint: "http://192.168.150.1:3460".to_owned(),
@@ -278,11 +278,15 @@ fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
 }
 
 #[test]
-fn lan_section_shows_only_recommended_or_selected_address() {
+fn external_section_shows_only_recommended_or_selected_address() {
     // 自动/默认：只显示后端推荐地址，不把其余虚拟网卡地址铺满页面。
     let mut state = ready_state(Lang::Zh);
-    set_gateway(&mut state, "http://0.0.0.0:3460", mixed_lan_endpoints());
-    enable_lan_control(&mut state);
+    set_gateway(
+        &mut state,
+        "http://0.0.0.0:3460",
+        mixed_external_endpoints(),
+    );
+    enable_external_control(&mut state);
     let (app, records) = app_with_recorder(state);
     let mut h = harness(app);
     assert!(has_label(&h, "http://192.168.1.4:3460"));
@@ -294,9 +298,13 @@ fn lan_section_shows_only_recommended_or_selected_address() {
 
     // 指定虚拟网卡：只显示选中的那一条，并保留虚拟网卡标记。
     let mut state = ready_state(Lang::Zh);
-    set_gateway(&mut state, "http://0.0.0.0:3460", mixed_lan_endpoints());
-    enable_lan_control(&mut state);
-    state.prefs.lan_address = Some("172.22.64.1".to_owned());
+    set_gateway(
+        &mut state,
+        "http://0.0.0.0:3460",
+        mixed_external_endpoints(),
+    );
+    enable_external_control(&mut state);
+    state.prefs.external_address = Some("172.22.64.1".to_owned());
     let (app, records) = app_with_recorder(state);
     let mut h = harness(app);
     assert!(has_label(&h, "http://172.22.64.1:3460"));
@@ -307,7 +315,7 @@ fn lan_section_shows_only_recommended_or_selected_address() {
     assert!(has_label(&h, "虚拟网卡"));
     assert!(has_label(
         &h,
-        "虚拟网卡通常仅本机虚拟机、WSL 或容器可达，其他局域网电脑可能无法访问。"
+        "虚拟网卡通常仅本机虚拟机、WSL 或容器可达，其他外部设备可能无法访问。"
     ));
     assert!(!has_label(&h, "http://192.168.1.4:3460"));
     assert!(!has_label(&h, "以太网 2"));
@@ -316,9 +324,13 @@ fn lan_section_shows_only_recommended_or_selected_address() {
 
     // 偏好地址失效：回退显示推荐地址，不展示失效值。
     let mut state = ready_state(Lang::Zh);
-    set_gateway(&mut state, "http://0.0.0.0:3460", mixed_lan_endpoints());
-    enable_lan_control(&mut state);
-    state.prefs.lan_address = Some("10.0.0.9".to_owned());
+    set_gateway(
+        &mut state,
+        "http://0.0.0.0:3460",
+        mixed_external_endpoints(),
+    );
+    enable_external_control(&mut state);
+    state.prefs.external_address = Some("10.0.0.9".to_owned());
     let (app, _) = app_with_recorder(state);
     let h = harness(app);
     assert!(has_label(&h, "http://192.168.1.4:3460"));
@@ -331,7 +343,7 @@ fn gateway_panel_splits_local_and_lan_protocol_paths() {
     set_gateway(
         &mut state,
         "http://0.0.0.0:3460",
-        vec![GatewayNetworkEndpoint {
+        vec![GatewayExternalEndpoint {
             address: "192.168.1.10".to_owned(),
             interface_name: "以太网".to_owned(),
             endpoint: "http://192.168.1.10:3460".to_owned(),
@@ -339,12 +351,12 @@ fn gateway_panel_splits_local_and_lan_protocol_paths() {
             ..Default::default()
         }],
     );
-    enable_lan_control(&mut state);
+    enable_external_control(&mut state);
     let (app, records) = app_with_recorder(state);
     let mut h = harness(app);
 
     assert!(has_label(&h, "本地网关地址"));
-    assert!(has_label(&h, "局域网网关地址"));
+    assert!(has_label(&h, "外部网关地址"));
     for base in ["http://127.0.0.1:3460", "http://192.168.1.10:3460"] {
         assert!(has_label(&h, base));
         for suffix in [
@@ -364,7 +376,7 @@ fn gateway_panel_splits_local_and_lan_protocol_paths() {
     h.click(Role::Button, "复制地址 http://127.0.0.1:3460");
     h.click(Role::Button, "复制 OpenAI 兼容 · 本地网关地址");
     h.click(Role::Button, "复制地址 http://192.168.1.10:3460");
-    h.click(Role::Button, "复制 Anthropic 兼容 · 局域网网关地址");
+    h.click(Role::Button, "复制 Anthropic 兼容 · 外部网关地址");
     assert_eq!(
         copied_values(&records),
         [
@@ -377,31 +389,28 @@ fn gateway_panel_splits_local_and_lan_protocol_paths() {
 }
 
 #[test]
-fn lan_quick_switch_applies_wildcard_and_back() {
+fn external_quick_switch_applies_wildcard_and_back() {
     let state = ready_state(Lang::Zh);
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
 
     assert_eq!(
-        h.get(Role::Switch, "允许局域网访问").node.toggled(),
+        h.get(Role::Switch, "允许外部访问").node.toggled(),
         Some(Toggled::False)
     );
     assert!(has_label(&h, "http://127.0.0.1:3460"));
     assert!(!has_label(&h, "http://192.168.1.10:3460"));
-    assert!(has_label(
-        &h,
-        "开启后，同一局域网的其他电脑可使用这里的地址访问网关。"
-    ));
+    assert!(has_label(&h, "开启后，外部设备可使用这里的地址访问网关。"));
 
-    h.click(Role::Switch, "允许局域网访问");
+    h.click(Role::Switch, "允许外部访问");
     h.frame();
     assert_eq!(
         client.args(ApiMethod::ApplyGatewayAddress),
         vec![vec![json!({"host": "0.0.0.0", "port": 3460})]]
     );
     assert_eq!(
-        h.get(Role::Switch, "允许局域网访问").node.toggled(),
+        h.get(Role::Switch, "允许外部访问").node.toggled(),
         Some(Toggled::True)
     );
     assert!(has_label(&h, "http://192.168.1.10:3460"));
@@ -410,29 +419,23 @@ fn lan_quick_switch_applies_wildcard_and_back() {
         "POST http://192.168.1.10:3460/v1/chat/completions"
     ));
     assert!(!has_label(&h, "以太网"), "卡片不展示网卡接口名");
-    assert!(!has_label(
-        &h,
-        "开启后，同一局域网的其他电脑可使用这里的地址访问网关。"
-    ));
+    assert!(!has_label(&h, "开启后，外部设备可使用这里的地址访问网关。"));
 
-    h.click(Role::Switch, "允许局域网访问");
+    h.click(Role::Switch, "允许外部访问");
     h.frame();
     let calls = client.args(ApiMethod::ApplyGatewayAddress);
     assert_eq!(calls.len(), 2, "calls={calls:?}");
     assert_eq!(calls[1], vec![json!({"host": "127.0.0.1", "port": 3460})]);
     assert_eq!(
-        h.get(Role::Switch, "允许局域网访问").node.toggled(),
+        h.get(Role::Switch, "允许外部访问").node.toggled(),
         Some(Toggled::False)
     );
     assert!(!has_label(&h, "http://192.168.1.10:3460"));
-    assert!(has_label(
-        &h,
-        "开启后，同一局域网的其他电脑可使用这里的地址访问网关。"
-    ));
+    assert!(has_label(&h, "开启后，外部设备可使用这里的地址访问网关。"));
 }
 
 #[test]
-fn lan_quick_switch_disabled_states_show_reason() {
+fn external_quick_switch_disabled_states_show_reason() {
     let mut state = ready_state(Lang::Zh);
     let mut control = state.runtime_control.data().cloned().unwrap();
     control.gateway_address_source = "env".to_owned();
@@ -440,7 +443,7 @@ fn lan_quick_switch_disabled_states_show_reason() {
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let h = harness(DesktopApp::for_harness_with_client(state, client));
-    assert!(h.get(Role::Switch, "允许局域网访问").node.is_disabled());
+    assert!(h.get(Role::Switch, "允许外部访问").node.is_disabled());
     assert!(
         support::labels(&h)
             .iter()
@@ -455,7 +458,7 @@ fn lan_quick_switch_disabled_states_show_reason() {
     control.gateway_state = "stopped".to_owned();
     set_runtime_control(&mut state, control);
     let h = harness(DesktopApp::for_harness(state));
-    assert!(h.get(Role::Switch, "允许局域网访问").node.is_disabled());
+    assert!(h.get(Role::Switch, "允许外部访问").node.is_disabled());
     assert!(has_label(&h, "请先恢复网关，再修改路由地址"));
 
     let mut state = ready_state(Lang::Zh);
@@ -463,12 +466,12 @@ fn lan_quick_switch_disabled_states_show_reason() {
     control.gateway_state = "applying".to_owned();
     set_runtime_control(&mut state, control);
     let h = harness(DesktopApp::for_harness(state));
-    assert!(h.get(Role::Switch, "允许局域网访问").node.is_disabled());
+    assert!(h.get(Role::Switch, "允许外部访问").node.is_disabled());
     assert!(has_label(&h, "正在切换网关地址"));
 }
 
 #[test]
-fn lan_quick_switch_failure_shows_backend_reason_and_recovers() {
+fn external_quick_switch_failure_shows_backend_reason_and_recovers() {
     let state = ready_state(Lang::Zh);
     let rpc = shared_rpc(&state);
     let fallback = rpc.clone();
@@ -485,7 +488,7 @@ fn lan_quick_switch_failure_shows_backend_reason_and_recovers() {
             .handle(method, args)
     });
     let mut h = harness(DesktopApp::for_harness_with_client(state, client));
-    h.click(Role::Switch, "允许局域网访问");
+    h.click(Role::Switch, "允许外部访问");
     h.frame();
     assert!(
         has_label(&h, "port in use"),
@@ -497,11 +500,11 @@ fn lan_quick_switch_failure_shows_backend_reason_and_recovers() {
         Some("port in use")
     );
     assert_eq!(
-        h.get(Role::Switch, "允许局域网访问").node.toggled(),
+        h.get(Role::Switch, "允许外部访问").node.toggled(),
         Some(Toggled::False)
     );
     assert!(
-        !h.get(Role::Switch, "允许局域网访问").node.is_disabled(),
+        !h.get(Role::Switch, "允许外部访问").node.is_disabled(),
         "失败后可直接重试"
     );
 }

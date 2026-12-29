@@ -1,5 +1,5 @@
 //! 生产接线守卫（20261226_01）：`run_serve_with_shutdown` 必须把
-//! `ConnectInfo<SocketAddr>` 注入网关路由器，否则回环请求会被判为局域网，
+//! `ConnectInfo<SocketAddr>` 注入网关路由器，否则回环请求会被判为外部，
 //! 仅本地密钥会被误拒、日志徽章全错。
 
 use std::io::{Read, Write};
@@ -175,7 +175,7 @@ fn gateway_serves_loopback_requests_as_local_source() {
     .expect("网关应响应回环请求");
     assert!(
         response.starts_with("HTTP/1.1 200"),
-        "仅本地密钥经回环应放行（ConnectInfo 未接线会误判局域网→403）: {response}"
+        "仅本地密钥经回环应放行（ConnectInfo 未接线会误判外部→403）: {response}"
     );
     assert!(response.contains("hello"), "上游响应应透传: {response}");
 

@@ -573,11 +573,11 @@ fn source_and_stream_selects_fetch_with_new_filter_params() {
         page_with(vec![ok_entry(), rejected_entry()], json!({})),
         Lang::Zh,
     );
-    choose_option(&mut h, "筛选调用日志来源", "局域网");
+    choose_option(&mut h, "筛选调用日志来源", "外部");
     h.frame();
     let calls = client.args(ApiMethod::GetCallLogs);
     let last = calls.last().unwrap()[0].clone();
-    assert_eq!(last["source"], json!("lan"));
+    assert_eq!(last["source"], json!("external"));
     assert_eq!(last["page"], json!(1));
 
     choose_option(&mut h, "筛选调用日志请求方式", "流式");
@@ -585,7 +585,7 @@ fn source_and_stream_selects_fetch_with_new_filter_params() {
     let calls = client.args(ApiMethod::GetCallLogs);
     let last = calls.last().unwrap()[0].clone();
     assert_eq!(last["stream"], json!(true));
-    assert_eq!(last["source"], json!("lan"));
+    assert_eq!(last["source"], json!("external"));
     assert_eq!(
         h.get(Role::ComboBox, "筛选调用日志请求方式").node.value(),
         Some("流式")
@@ -997,16 +997,20 @@ fn request_source_badge_renders_below_request_id_and_in_details() {
     local["id"] = json!(101);
     local["requestId"] = json!("req_local_1");
     local["requestSource"] = json!("local");
-    let mut lan = ok_entry();
-    lan["id"] = json!(102);
-    lan["requestId"] = json!("req_lan_1");
-    lan["requestSource"] = json!("lan");
+    let mut external = ok_entry();
+    external["id"] = json!(102);
+    external["requestId"] = json!("req_lan_1");
+    external["requestSource"] = json!("external");
+    external["callerIp"] = json!("192.168.1.50");
     let mut legacy = ok_entry();
     legacy["id"] = json!(103);
     legacy["requestId"] = json!("req_old_1");
     legacy.as_object_mut().unwrap().remove("requestSource");
 
-    let (mut h, _) = open_wide(page_with(vec![local, lan, legacy], json!({})), Lang::Zh);
+    let (mut h, _) = open_wide(
+        page_with(vec![local, external, legacy], json!({})),
+        Lang::Zh,
+    );
     let all = labels(&h);
     assert_eq!(
         all.iter().filter(|label| *label == "本地").count(),
@@ -1014,9 +1018,9 @@ fn request_source_badge_renders_below_request_id_and_in_details() {
         "只有带 local 来源的行显示本地徽章: {all:?}"
     );
     assert_eq!(
-        all.iter().filter(|label| *label == "局域网").count(),
+        all.iter().filter(|label| *label == "外部").count(),
         1,
-        "只有带 lan 来源的行显示局域网徽章: {all:?}"
+        "只有带 external 来源的行显示外部徽章: {all:?}"
     );
 
     // 徽章在请求 ID 下方第二行，并与列头居中对齐。

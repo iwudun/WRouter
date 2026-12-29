@@ -24,7 +24,7 @@ async fn streaming_eof_drains_unterminated_final_event() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -33,6 +33,7 @@ async fn streaming_eof_drains_unterminated_final_event() {
             json!({"model":"prov-test/m-test","stream":true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -60,7 +61,7 @@ async fn truncated_stream_does_not_synthesize_success_terminal() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -69,6 +70,7 @@ async fn truncated_stream_does_not_synthesize_success_terminal() {
             json!({"model":"prov-test/m-test","stream":true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

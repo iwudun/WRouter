@@ -77,7 +77,7 @@ fn app_info_and_runtime_control_parse_into_typed_dto() {
         "gatewayError": null,
         "gatewayEndpoint": "http://127.0.0.1:3460",
         "gatewayBindHost": "127.0.0.1",
-        "networkEndpoints": [],
+        "externalEndpoints": [],
         "managementEndpoint": "http://127.0.0.1:3462",
         "gatewayAddressSource": "default"
     });

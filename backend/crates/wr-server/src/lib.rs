@@ -24,7 +24,7 @@ pub mod admin;
 pub mod first_run;
 pub mod gateway;
 pub mod gateway_dispatch;
-pub mod lan;
+pub mod external;
 pub mod logging;
 pub mod service_control;
 pub mod settings;
@@ -33,6 +33,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::middleware::from_fn_with_state;
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 use std::future::IntoFuture;
@@ -193,6 +194,11 @@ pub fn gateway_router(settings: Arc<settings::Settings>, gateway: SharedGatewayD
         // 入站体积上限(20261016_01 A-4):替代此前的 disable(),默认
         // 64MiB,`WROUTER_MAX_BODY_BYTES` 可调。
         .layer(DefaultBodyLimit::max(body_limit))
+        // 全局 IP 黑名单（security.blockedIps）：读 body / 认证之前拦截。
+        .layer(from_fn_with_state(
+            state.clone(),
+            gateway::ip_block::blocked_ip_middleware,
+        ))
         .with_state(state)
 }
 
@@ -381,8 +387,8 @@ where
         gateway::maintenance::LogMaintenanceService::from_settings(store.clone(), &shared);
     let maintenance_task = tokio::spawn(maintenance.run_forever());
     // 管理面绑定独立于 `WROUTER_HOST`(网关默认地址):只认 `web_host`,
-    // 避免为开局域网访问把管理面也绑到所有网卡。
-    if !lan::is_loopback_host(&settings.web_host) {
+    // 避免为开外部访问把管理面也绑到所有网卡。
+    if !external::is_loopback_host(&settings.web_host) {
         tracing::warn!(
             target: "wrouter.cli",
             host = %settings.web_host,
@@ -410,7 +416,7 @@ where
                     gateway_address.endpoint_url()
                 )
             })?;
-    tracing::info!(target: "wrouter.cli", "WRouter {} 管理面 http://{}:{} 网关面 {}", VERSION, lan::display_host(&settings.web_host), settings.web_port, gateway_address.endpoint_url());
+    tracing::info!(target: "wrouter.cli", "WRouter {} 管理面 http://{}:{} 网关面 {}", VERSION, external::display_host(&settings.web_host), settings.web_port, gateway_address.endpoint_url());
     // 单一停机信号 → 广播给管理面/网关面两个 server(见函数文档)。
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     // 「网关面已收尾」信号 → 管理面据此收尾(**顺序停机**,见 mgmt_stop)。
@@ -686,7 +692,7 @@ async fn run_gateway_face(
         // axum 0.8:`with_graceful_shutdown` 返回 IntoFuture,需显式
         // `.into_future()` 才能在 select! 里 await。
         // 20261226_01:注入对端地址 `ConnectInfo<SocketAddr>`,网关入口据此
-        // 判定请求来源（本地 / 局域网）；缺失时提取器按局域网 fail-closed。
+        // 判定请求来源（本地 / 外部）；缺失时提取器按外部 fail-closed。
         let server = axum::serve(
             listener,
             router

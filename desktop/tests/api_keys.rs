@@ -790,6 +790,62 @@ fn quota_fields_and_window_select_are_present_in_dialog() {
 }
 
 #[test]
+fn quota_controls_fill_dialog_width_and_currency_tab_lives_in_cost_header() {
+    let state = state_with(|config| config.api_keys = Vec::new(), Lang::En);
+    let mut h = open(state);
+    open_add_dialog(&mut h);
+
+    let name = h.get(Role::TextInput, "Name");
+    let window = h.get(Role::ComboBox, "Statistics window");
+    let cost = h.get(Role::TextInput, "Cost quota");
+    let token = h.get(Role::TextInput, "Token quota");
+
+    // 三列等宽铺满弹窗内容宽度（与顶部「Name」输入框同宽），列间距只留紧凑间隙。
+    let widths = [window.rect().w, cost.rect().w, token.rect().w];
+    assert!(
+        (widths[0] - widths[1]).abs() <= 1.5 && (widths[1] - widths[2]).abs() <= 1.5,
+        "三列应等宽: {widths:?}"
+    );
+    let span = token.rect().x + token.rect().w - window.rect().x;
+    assert!(
+        (span - name.rect().w).abs() <= 2.0,
+        "额度三列应铺满弹窗输入区: span={span}, name={}",
+        name.rect().w
+    );
+    let first_gap = cost.rect().x - (window.rect().x + window.rect().w);
+    let second_gap = token.rect().x - (cost.rect().x + cost.rect().w);
+    assert!(
+        (0.0..=12.5).contains(&first_gap) && (0.0..=12.5).contains(&second_gap),
+        "列间距不应留大空隙: first={first_gap}, second={second_gap}"
+    );
+
+    // 币种 TAB 在「费用限制」标题行内、输入框上方；高度接近标题行（明显小于输入框）。
+    let label = h.get(Role::Label, "Cost quota");
+    let cny = h.get(Role::RadioButton, "CNY");
+    let usd = h.get(Role::RadioButton, "USD");
+    assert!(
+        (cny.center().1 - label.center().1).abs() <= 1.5
+            && (usd.center().1 - label.center().1).abs() <= 1.5,
+        "币种 TAB 应与标题同行: label={:?}, cny={:?}, usd={:?}",
+        label.rect(),
+        cny.rect(),
+        usd.rect()
+    );
+    assert!(
+        cny.rect().y + cny.rect().h <= cost.rect().y + 1.0,
+        "币种 TAB 应在费用输入框上方: tab={:?}, input={:?}",
+        cny.rect(),
+        cost.rect()
+    );
+    assert!(
+        cny.rect().h < cost.rect().h / 2.0 + 2.0,
+        "TAB 应明显小于输入框高度: tab={}, input={}",
+        cny.rect().h,
+        cost.rect().h
+    );
+}
+
+#[test]
 fn cost_currency_switch_converts_entered_amount_by_rate() {
     let state = state_with(|config| config.api_keys = Vec::new(), Lang::En);
     let mut h = open(state);
@@ -1167,7 +1223,7 @@ fn source_scope_defaults_all_and_restricted_list_badge() {
         "仅受限密钥显示「仅本地」徽章，labels={:?}",
         support::labels(&h)
     );
-    assert_eq!(label_count(&h, "LAN only"), 0);
+    assert_eq!(label_count(&h, "External only"), 0);
 
     // 新建弹窗：默认全部；切到「仅本地」后提交落盘 allowedSource。
     open_add_dialog(&mut h);
@@ -1199,26 +1255,59 @@ fn source_scope_defaults_all_and_restricted_list_badge() {
 }
 
 #[test]
+fn allowed_ips_input_validates_and_saves_with_key() {
+    let state = state_with(|_| {}, Lang::En);
+    let mut h = open(state);
+    open_add_dialog(&mut h);
+    fill(&mut h, "Name", "IpRestricted");
+    fill(&mut h, "Allowed IPs", "not-an-ip");
+    h.frame();
+    assert!(
+        any_label_contains(&h, "Enter valid IPs or CIDRs"),
+        "非法 IP 应就地提示，labels={:?}",
+        support::labels(&h)
+    );
+    h.click(Role::TextInput, "Allowed IPs");
+    h.shortcut(Shortcut::command('a'));
+    h.type_text("10.118.0.0/16, 192.168.1.7");
+    h.frame();
+    click_last_named(&mut h, "Add");
+    h.frame();
+    let saved = &h.app.state.config.saved().unwrap().api_keys;
+    let created = saved
+        .iter()
+        .find(|key| key.name.as_deref() == Some("IpRestricted"))
+        .expect("新密钥应已保存");
+    assert_eq!(
+        created.allowed_ips,
+        Some(vec!["10.118.0.0/16".to_owned(), "192.168.1.7".to_owned()])
+    );
+    click_last_named(&mut h, "Done");
+    h.frame();
+    assert_eq!(label_count(&h, "2 IP"), 1, "列表应显示 IP 白名单徽章");
+}
+
+#[test]
 fn edit_dialog_prefills_source_scope_and_clearing_removes_allowed_source() {
     let state = state_with(
         |config| {
             config.api_keys = vec![key_config(key_json(json!({
                 "id": "k1",
-                "name": "LanOnly",
-                "allowedSource": "lan"
+                "name": "ExternalOnly",
+                "allowedSource": "external"
             })))];
         },
         Lang::En,
     );
     let mut h = open(state);
-    assert_eq!(label_count(&h, "LAN only"), 1);
+    assert_eq!(label_count(&h, "External only"), 1);
 
     h.click(Role::Button, "Edit routing key");
     h.frame();
-    let lan = h.get(Role::RadioButton, "LAN only");
+    let external = h.get(Role::RadioButton, "External only");
     assert!(
-        format!("{:?}", lan.node.toggled()).contains("True"),
-        "编辑弹窗应回填仅局域网"
+        format!("{:?}", external.node.toggled()).contains("True"),
+        "编辑弹窗应回填仅外部"
     );
     // 弹窗「全部」与页面状态筛选的「All」重名：取树中靠后的弹窗项。
     let all = h
@@ -1237,5 +1326,5 @@ fn edit_dialog_prefills_source_scope_and_clearing_removes_allowed_source() {
         saved[0].allowed_source, None,
         "改回全部后不写 allowedSource"
     );
-    assert_eq!(label_count(&h, "LAN only"), 0, "列表徽章消失");
+    assert_eq!(label_count(&h, "External only"), 0, "列表徽章消失");
 }

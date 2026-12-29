@@ -12,15 +12,20 @@ pub(super) fn name_cell(ui: &mut Ui<'_>, lang: Lang, item: &ApiKeyListItem) {
                 wr_viewmodel::RequestSource::Local => {
                     (TextKey::LocalOnly, crate::ui::theme::SourceBadge::Local)
                 }
-                wr_viewmodel::RequestSource::Lan => {
-                    (TextKey::LanOnly, crate::ui::theme::SourceBadge::Lan)
-                }
+                wr_viewmodel::RequestSource::External => (
+                    TextKey::ExternalOnly,
+                    crate::ui::theme::SourceBadge::External,
+                ),
             };
             let scoped = crate::ui::theme::source_badge_theme(&ui.theme(), badge_kind);
             ui.with_theme(scoped, |ui| {
                 ui.badge(t(lang, label_key))
                     .tooltip(t(lang, TextKey::RequestSourceHint).to_owned());
             });
+        }
+        if !item.allowed_ips.is_empty() {
+            ui.badge(format!("{} IP", item.allowed_ips.len()))
+                .tooltip(item.allowed_ips.join("\n"));
         }
         if !item.models.is_empty() {
             let count = item.models.len();

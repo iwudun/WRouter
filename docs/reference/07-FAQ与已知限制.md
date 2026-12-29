@@ -17,7 +17,9 @@
 > 请求需带 `x-api-key` 或 `Authorization: Bearer <路由密钥>`;密钥在桌面端「路由密钥」页
 > 创建/查看,首次使用会自动生成一条默认密钥(删光后不再自动重建)。详见 [03 §1](./03-网关协议与路由.md)。
 >
-> **403 `API key is restricted to local/LAN requests.`**:该路由密钥设置了「请求来源」限制(`allowedSource`)。来源按 TCP 对端地址判定:回环(`127.0.0.1`/`::1`)为「本地」,其他地址为「局域网」;不读取 `X-Forwarded-For`。注意本机反向代理转发的公网流量会被算作本地、Docker 网桥 NAT 下宿主机访问会被算作局域网、本机用局域网 IP 访问也算局域网 —— 来源限制只用于区分本机与局域网设备,**不是公网安全边界**。调用日志请求 ID 列第二行的「本地 / 局域网」徽章与密钥设置同一口径(旧日志无徽章)。
+> **403 `API key is restricted to local/external requests.`**（或 `API key is not allowed from this IP address.` / `API key source restriction is invalid.`）:该路由密钥设置了来源限制(`allowedSource`)或 IP 白名单(`allowedIps`),或配置了已弃用的 `lan` 旧值。来源按 TCP 对端地址判定:回环(`127.0.0.1`/`::1`)为「本地」,其他地址为「外部」;不读取 `X-Forwarded-For`。注意本机反向代理转发的公网流量会被算作本地、Docker 网桥 NAT 下宿主机访问会被算作外部、本机用局域网 IP 访问也算外部、反向代理后所有客户端共享代理 IP —— 来源与 IP 限制只用于本机/外部区分与简单白名单,**不是公网安全边界**。调用日志请求 ID 列第二行的「本地 / 外部」徽章与密钥设置同一口径(旧日志/旧 `lan` 行不显示徽章);`callerIp` 显示调用方 IP,旧日志为 `null`。
+>
+> **403 `Management token is restricted to local requests.`**：管理令牌在数据面仅允许回环来源使用；外部设备即使持有令牌也会被拒（请为外部客户端创建路由密钥）。
 
 ### 1.2 后端进程没起来
 
@@ -82,9 +84,9 @@ Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:
 - 新地址立即写入配置,重启后继续使用;快速开始页、状态接口与 SSE 心跳都会读取新地址。
 - 地址来源为「环境变量」时输入框只读,需修改 `WROUTER_HOST` / `WROUTER_GATEWAY_PORT` 后重启;网关暂停时需先恢复再修改。(systemd 单元默认不设 `WROUTER_GATEWAY_PORT`,来源为 `default`/`config`,可热切换。)
 - 端口占用、绑定失败或切换失败会显示错误并保留输入;后端恢复旧配置,不会把旧监听提前关闭。
-- 非回环 Host 会让网关监听局域网/网卡地址。管理面仍有自己的 token 鉴权,但数据面路由密钥与暴露面也要按网络安全策略管理。
-- **允许局域网访问**:监听地址分区顶部的开关开启后直接把 Host 设为 `0.0.0.0`(关闭回 `127.0.0.1`),切换同样走 `applyGatewayAddress` 热生效。开启后面板列出主机各网卡的局域网端点(`http://<局域网IP>:<端口>`,来自 `getGatewayStatus.networkEndpoints` / `getRuntimeControl.networkEndpoints`)与接入三步(防火墙放行 TCP、其他电脑配置 Base URL + 路由密钥、`curl .../health` 验证),并给出对应平台的防火墙命令。通配绑定下界面展示端点统一回落为 `http://127.0.0.1:<端口>`,不再出现不可用的 `0.0.0.0`。
-- **管理面绑定与环境变量解耦**:管理面只认 `WROUTER_WEB_HOST`(缺省 `127.0.0.1`),`WROUTER_HOST` 只影响网关面默认地址;为开局域网访问设置 `WROUTER_HOST=0.0.0.0` 不会把管理面暴露到所有网卡。非回环 `WROUTER_WEB_HOST` 会在启动日志告警。
+- 非回环 Host 会让网关监听外部/网卡地址。管理面仍有自己的 token 鉴权,但数据面路由密钥与暴露面也要按网络安全策略管理；可在「设置 › 网关 › IP 黑名单」或配置 `security.blockedIps` 中维护全局 IP/CIDR 黑名单（保存后立即生效）。
+- **允许外部访问（外部网关）**:监听地址分区顶部的开关开启后直接把 Host 设为 `0.0.0.0`(关闭回 `127.0.0.1`),切换同样走 `applyGatewayAddress` 热生效。开启后面板列出主机各网卡的外部网关端点(`http://<IP>:<端口>`,来自 `getGatewayStatus.externalEndpoints` / `getRuntimeControl.externalEndpoints`)与接入三步(防火墙放行 TCP、其他电脑配置 Base URL + 路由密钥、`curl .../health` 验证),并给出对应平台的防火墙命令。通配绑定下界面展示端点统一回落为 `http://127.0.0.1:<端口>`,不再出现不可用的 `0.0.0.0`。原「局域网网关」术语、界面文案、变量与字段均已统一改名为「外部网关 / 外部」；快速开始选择的展示地址在 `ui-prefs.json` 的键由 `lanAddress` 改为 `externalAddress`（旧键不再读取，回退自动推荐）。
+- **管理面绑定与环境变量解耦**:管理面只认 `WROUTER_WEB_HOST`(缺省 `127.0.0.1`),`WROUTER_HOST` 只影响网关面默认地址;为开外部访问设置 `WROUTER_HOST=0.0.0.0` 不会把管理面暴露到所有网卡。非回环 `WROUTER_WEB_HOST` 会在启动日志告警。
 
 ### 1.6 CPUI 桌面壳(Windows)
 

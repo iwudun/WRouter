@@ -180,11 +180,15 @@ fn call_log_entry_projects_request_source_with_null_fallback() {
     row.insert("model".to_owned(), json!("m1"));
     row.insert("status".to_owned(), json!(200));
     row.insert("request_source".to_owned(), json!("local"));
+    row.insert("caller_ip".to_owned(), json!("127.0.0.1"));
     let entry = call_log_entry(&row, &catalog, &protocols);
     assert_eq!(entry["requestSource"], json!("local"));
+    assert_eq!(entry["callerIp"], json!("127.0.0.1"));
 
     let mut legacy = row.clone();
     legacy.remove("request_source");
+    legacy.remove("caller_ip");
     let entry = call_log_entry(&legacy, &catalog, &protocols);
     assert_eq!(entry.get("requestSource"), Some(&Value::Null));
+    assert_eq!(entry.get("callerIp"), Some(&Value::Null));
 }

@@ -197,7 +197,7 @@ fn request_routing_section(
         .and_then(RequestSource::parse)
         .map(|source| match source {
             RequestSource::Local => t(lang, TextKey::SourceLocal),
-            RequestSource::Lan => t(lang, TextKey::SourceLan),
+            RequestSource::External => t(lang, TextKey::SourceExternal),
         })
         .unwrap_or("-");
     plain_row(
@@ -206,6 +206,18 @@ fn request_routing_section(
         t(lang, TextKey::RequestSource),
         source,
         false,
+        false,
+        None,
+    );
+    plain_row(
+        ui,
+        lang,
+        t(lang, TextKey::CallerIp),
+        item.caller_ip
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("-"),
+        true,
         false,
         None,
     );

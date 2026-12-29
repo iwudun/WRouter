@@ -20,10 +20,10 @@ WRouter sits between the client and the upstream: a single local endpoint that s
 
 - **One endpoint, three protocol families** — `POST /v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/embeddings`, `/v1beta/models/{action}`, plus Google Interactions.
 - **Routing you can see** — model groups with priority, sticky selection and automatic failover; every decision written to the call log.
-- **Keys under your control** — routing keys with token / cost quotas and a per-key source restriction (local only, LAN only).
+- **Keys under your control** — routing keys with token / cost quotas plus per-key source and IP/CIDR restrictions.
 - **Costs that add up** — per-model pricing, token and cost totals, cache hit rate, decode/output throughput and per-model health.
 - **A native desktop app** — CPUI (pure Rust, CPU-rendered, no WebView) on Windows and Linux; light/dark theme, Chinese/English UI.
-- **Local-first** — no account, no telemetry, no cloud. Loopback by default; LAN access is an explicit opt-in.
+- **Local-first** — no account, no telemetry, no cloud. Loopback by default; external access is an explicit opt-in.
 
 <!-- Screenshots are on hold: add a SCREENSHOTS section (## heading + image) here once images of the CPUI native desktop app are available. -->
 
@@ -107,7 +107,7 @@ Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` /
 
 - **Routing keys** — required on every data-plane request (`x-api-key` or `Authorization: Bearer`).
 - **Quotas** — token limits per window or lifetime, and cost limits per key, enforced against actual usage.
-- **Source restriction** — each key can be limited to loopback (`local`) or LAN (`lan`) requests; anything else gets `403`. The source is judged by the TCP peer address, never by `Host` or `X-Forwarded-For`.
+- **Access restrictions** — each key can be limited to loopback (`local`) or external (`external`) requests, and to an IP/CIDR allowlist (`allowedIps`); violations get `403`. The source is judged by the TCP peer address, never by `Host` or `X-Forwarded-For`. The management token only works on the data plane from loopback, and a global IP/CIDR blocklist lives in `security.blockedIps`.
 
 ### OBSERVABILITY & COST
 
@@ -125,7 +125,7 @@ Ports: gateway `3460`, management `3462`. Override with `WROUTER_GATEWAY_PORT` /
 
 ### SECURITY & DATA
 
-- **Loopback by default** — the gateway binds `127.0.0.1`; LAN exposure is an explicit toggle. The management API binds `127.0.0.1` independently (`WROUTER_WEB_HOST`), and Docker sets it to `0.0.0.0` for port mapping.
+- **Loopback by default** — the gateway binds `127.0.0.1`; external exposure is an explicit toggle. The management API binds `127.0.0.1` independently (`WROUTER_WEB_HOST`), and Docker sets it to `0.0.0.0` for port mapping.
 - **Keys stay local** — SQLite `secrets` table, masked in every API response; three-state write semantics (missing / `***` keeps the key, explicit `null` clears it).
 - **Back up before upgrading** — only the latest data format is supported. Old config keys are not read and SQLite rows are not migrated.
 

@@ -46,7 +46,7 @@ async fn translated_sse_sends_keepalive_after_first_frame() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/messages")
         .header("content-type", "application/json")
@@ -61,6 +61,7 @@ async fn translated_sse_sends_keepalive_after_first_frame() {
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
 

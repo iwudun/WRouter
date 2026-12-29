@@ -1,5 +1,5 @@
-//! P4 设置 · 网关页的监听地址与局域网区块用例（L3，移植
-//! `settings-router-address.test.tsx` 8 项 + 局域网地址/防火墙命令复制）。
+//! P4 设置 · 网关页的监听地址与外部区块用例（L3，移植
+//! `settings-router-address.test.tsx` 8 项 + 外部网关地址/防火墙命令复制）。
 
 mod support;
 
@@ -9,7 +9,7 @@ use cpui::Shortcut;
 use cpui::accesskit::Toggled;
 use cpui_test::{Harness, Role};
 use serde_json::json;
-use wr_viewmodel::dto::{GatewayNetworkEndpoint, RuntimeControl};
+use wr_viewmodel::dto::{GatewayExternalEndpoint, RuntimeControl};
 
 use support::{
     FakeClient, client_for, harness, has_label, ready_state, set_runtime_control, shared_rpc,
@@ -41,7 +41,7 @@ fn status_texts(h: &Harness<DesktopApp>) -> Vec<String> {
         .collect()
 }
 
-fn lan_control(endpoints: Vec<GatewayNetworkEndpoint>) -> RuntimeControl {
+fn external_control(endpoints: Vec<GatewayExternalEndpoint>) -> RuntimeControl {
     RuntimeControl {
         ok: true,
         managed_by: "embedded".to_owned(),
@@ -52,7 +52,7 @@ fn lan_control(endpoints: Vec<GatewayNetworkEndpoint>) -> RuntimeControl {
         gateway_enabled: true,
         gateway_endpoint: "http://127.0.0.1:3460".to_owned(),
         gateway_bind_host: "0.0.0.0".to_owned(),
-        network_endpoints: endpoints,
+        external_endpoints: endpoints,
         management_endpoint: "http://127.0.0.1:3462".to_owned(),
         gateway_address_source: "config".to_owned(),
         ..Default::default()
@@ -159,8 +159,8 @@ fn environment_fixed_address_disables_editing_and_apply() {
         "env 固定地址时应用按钮禁用"
     );
     assert!(
-        h.get(Role::Switch, "允许局域网访问").node.is_disabled(),
-        "env 固定地址时局域网开关禁用"
+        h.get(Role::Switch, "允许外部访问").node.is_disabled(),
+        "env 固定地址时外部网关开关禁用"
     );
 }
 
@@ -245,28 +245,28 @@ fn enabling_lan_access_applies_wildcard_bind_host() {
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let mut h = gateway_harness(state, client.clone());
-    let toggle = h.get(Role::Switch, "允许局域网访问");
+    let toggle = h.get(Role::Switch, "允许外部访问");
     assert!(!toggle.node.is_disabled());
     assert_eq!(toggle.node.toggled(), Some(Toggled::False));
-    h.click(Role::Switch, "允许局域网访问");
+    h.click(Role::Switch, "允许外部访问");
     h.frame();
     assert_eq!(
         client.args(ApiMethod::ApplyGatewayAddress),
         vec![vec![json!({"host": "0.0.0.0", "port": 3460})]]
     );
     assert_eq!(
-        h.get(Role::Switch, "允许局域网访问").node.toggled(),
+        h.get(Role::Switch, "允许外部访问").node.toggled(),
         Some(Toggled::True),
         "成功后开关依据已生效绑定（0.0.0.0）"
     );
 }
 
 #[test]
-fn lan_enabled_shows_addresses_guide_and_can_turn_off() {
+fn external_enabled_shows_addresses_guide_and_can_turn_off() {
     let mut state = ready_state(Lang::Zh);
     set_runtime_control(
         &mut state,
-        lan_control(vec![GatewayNetworkEndpoint {
+        external_control(vec![GatewayExternalEndpoint {
             address: "192.168.1.10".to_owned(),
             interface_name: "以太网".to_owned(),
             endpoint: "http://192.168.1.10:3460".to_owned(),
@@ -287,16 +287,16 @@ fn lan_enabled_shows_addresses_guide_and_can_turn_off() {
     h.frame();
 
     assert_eq!(
-        h.get(Role::Switch, "允许局域网访问").node.toggled(),
+        h.get(Role::Switch, "允许外部访问").node.toggled(),
         Some(Toggled::True)
     );
-    assert!(has_label(&h, "局域网地址"));
+    assert!(has_label(&h, "外部网关地址"));
     assert!(has_label(&h, "http://192.168.1.10:3460"));
-    assert!(has_label(&h, "以太网"), "局域网地址应带接口名");
+    assert!(has_label(&h, "以太网"), "外部网关地址应带接口名");
     assert!(has_label(&h, "curl http://192.168.1.10:3460/health"));
     assert!(
         has_label(&h, "在主机防火墙放行入站 TCP（专用网络）。"),
-        "局域网接入引导第一步"
+        "外部接入引导第一步"
     );
     // 防火墙命令按平台生成（Windows → netsh，Linux → firewall-cmd）。
     let expected_firewall = if wrouter_desktop::features::gateway::platform_is_windows() {
@@ -306,11 +306,11 @@ fn lan_enabled_shows_addresses_guide_and_can_turn_off() {
     };
     assert!(
         has_label(&h, expected_firewall),
-        "局域网区块应显示当前平台的防火墙命令，labels={:?}",
+        "外部区块应显示当前平台的防火墙命令，labels={:?}",
         support::labels(&h)
     );
 
-    // 复制局域网端点 + 防火墙命令，并出现 1.3s 对勾反馈。
+    // 复制外部网关端点 + 防火墙命令，并出现 1.3s 对勾反馈。
     h.click(Role::Button, "复制地址 http://192.168.1.10:3460");
     assert_eq!(
         records
@@ -332,34 +332,34 @@ fn lan_enabled_shows_addresses_guide_and_can_turn_off() {
     );
 
     // 关闭开关 → 应用回 127.0.0.1。
-    h.click(Role::Switch, "允许局域网访问");
+    h.click(Role::Switch, "允许外部访问");
     h.frame();
     assert_eq!(
         client.args(ApiMethod::ApplyGatewayAddress),
         vec![vec![json!({"host": "127.0.0.1", "port": 3460})]]
     );
     assert!(
-        !has_label(&h, "局域网地址"),
-        "关闭后回到回环监听，不再展示局域网区块"
+        !has_label(&h, "外部网关地址"),
+        "关闭后回到回环监听，不再展示外部区块"
     );
 }
 
 #[test]
-fn lan_enabled_without_addresses_shows_hint() {
+fn external_enabled_without_addresses_shows_hint() {
     let mut state = ready_state(Lang::Zh);
-    set_runtime_control(&mut state, lan_control(Vec::new()));
+    set_runtime_control(&mut state, external_control(Vec::new()));
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let h = gateway_harness(state, client);
     assert!(has_label(
         &h,
-        "未检测到可用的局域网地址，请检查主机的网络连接。"
+        "未检测到可用的外部地址，请检查主机的网络连接。"
     ));
 }
 
-fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
+fn mixed_external_endpoints() -> Vec<GatewayExternalEndpoint> {
     vec![
-        GatewayNetworkEndpoint {
+        GatewayExternalEndpoint {
             address: "192.168.1.4".to_owned(),
             interface_name: "以太网 2".to_owned(),
             endpoint: "http://192.168.1.4:3460".to_owned(),
@@ -367,7 +367,7 @@ fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
             virtual_adapter: false,
             ..Default::default()
         },
-        GatewayNetworkEndpoint {
+        GatewayExternalEndpoint {
             address: "172.22.64.1".to_owned(),
             interface_name: "vEthernet (Default Switch)".to_owned(),
             endpoint: "http://172.22.64.1:3460".to_owned(),
@@ -375,7 +375,7 @@ fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
             virtual_adapter: true,
             ..Default::default()
         },
-        GatewayNetworkEndpoint {
+        GatewayExternalEndpoint {
             address: "192.168.150.1".to_owned(),
             interface_name: "VMware Network Adapter VMnet8".to_owned(),
             endpoint: "http://192.168.150.1:3460".to_owned(),
@@ -388,7 +388,7 @@ fn mixed_lan_endpoints() -> Vec<GatewayNetworkEndpoint> {
 
 fn temp_prefs_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "wrouter-lan-selection-{name}-{}-{:?}",
+        "wrouter-external-selection-{name}-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
     ));
@@ -397,12 +397,12 @@ fn temp_prefs_dir(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn lan_selection_lists_auto_and_persists_choice_without_touching_config() {
+fn external_selection_lists_auto_and_persists_choice_without_touching_config() {
     let dir = temp_prefs_dir("selection");
     let mut state = ready_state(Lang::Zh);
     // UpdatePrefs 会按 ui-prefs 的 language 重新解析界面语言，夹具需与 state.lang 一致。
     state.prefs.language = LanguagePreference::Zh;
-    set_runtime_control(&mut state, lan_control(mixed_lan_endpoints()));
+    set_runtime_control(&mut state, external_control(mixed_external_endpoints()));
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let app =
@@ -431,18 +431,18 @@ fn lan_selection_lists_auto_and_persists_choice_without_touching_config() {
     assert!(has_label(&h, "虚拟网卡"));
     assert!(has_label(
         &h,
-        "虚拟网卡通常仅本机虚拟机、WSL 或容器可达，其他局域网电脑可能无法访问。"
+        "虚拟网卡通常仅本机虚拟机、WSL 或容器可达，其他外部设备可能无法访问。"
     ));
     assert!(has_label(
         &h,
-        "选择快速开始页展示的局域网地址；切换仅影响展示，网关仍监听全部网卡（0.0.0.0）。"
+        "选择快速开始页展示的外部网关地址；切换仅影响展示，网关仍监听全部网卡（0.0.0.0）。"
     ));
     assert!(has_label(&h, "curl http://192.168.1.4:3460/health"));
 
     h.click(Role::RadioButton, "http://172.22.64.1:3460");
     h.frame();
     assert_eq!(
-        h.app.state.prefs.lan_address.as_deref(),
+        h.app.state.prefs.external_address.as_deref(),
         Some("172.22.64.1")
     );
     assert_eq!(
@@ -457,7 +457,10 @@ fn lan_selection_lists_auto_and_persists_choice_without_touching_config() {
     );
     assert!(has_label(&h, "curl http://172.22.64.1:3460/health"));
     let raw = std::fs::read_to_string(wrouter_desktop::features::prefs::prefs_path(&dir)).unwrap();
-    assert!(raw.contains("\"lanAddress\": \"172.22.64.1\""), "raw={raw}");
+    assert!(
+        raw.contains("\"externalAddress\": \"172.22.64.1\""),
+        "raw={raw}"
+    );
     assert_eq!(
         client.count(ApiMethod::SaveConfig),
         0,
@@ -468,25 +471,28 @@ fn lan_selection_lists_auto_and_persists_choice_without_touching_config() {
     h.click(Role::Button, "复制地址 http://192.168.1.4:3460");
     h.frame();
     assert_eq!(
-        h.app.state.prefs.lan_address.as_deref(),
+        h.app.state.prefs.external_address.as_deref(),
         Some("172.22.64.1")
     );
 
     // 选回自动（点击整行文字也生效，不只点圆点）：清空偏好并从偏好文件省略该键。
     h.click(Role::Label, "自动（推荐）");
     h.frame();
-    assert_eq!(h.app.state.prefs.lan_address, None);
+    assert_eq!(h.app.state.prefs.external_address, None);
     let raw = std::fs::read_to_string(wrouter_desktop::features::prefs::prefs_path(&dir)).unwrap();
-    assert!(!raw.contains("lanAddress"), "自动模式不落键，raw={raw}");
+    assert!(
+        !raw.contains("externalAddress"),
+        "自动模式不落键，raw={raw}"
+    );
     assert!(has_label(&h, "curl http://192.168.1.4:3460/health"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn stale_lan_selection_warns_and_falls_back_to_recommended() {
+fn stale_external_selection_warns_and_falls_back_to_recommended() {
     let mut state = ready_state(Lang::Zh);
-    set_runtime_control(&mut state, lan_control(mixed_lan_endpoints()));
-    state.prefs.lan_address = Some("10.0.0.9".to_owned());
+    set_runtime_control(&mut state, external_control(mixed_external_endpoints()));
+    state.prefs.external_address = Some("10.0.0.9".to_owned());
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
     let h = gateway_harness(state, client);
@@ -498,8 +504,7 @@ fn stale_lan_selection_warns_and_falls_back_to_recommended() {
     );
     assert!(
         support::labels(&h).iter().any(|label| {
-            label.contains("原选择的局域网地址不可用，已回退到推荐地址")
-                && label.contains("10.0.0.9")
+            label.contains("原选择的外部地址不可用，已回退到推荐地址") && label.contains("10.0.0.9")
         }),
         "设置页应提示失效的原选择，labels={:?}",
         support::labels(&h)

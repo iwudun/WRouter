@@ -108,6 +108,7 @@ pub fn default_app_config(generated_config_file: &str) -> AppConfig {
             body_retention_days: Some(7),
             extra: Map::new(),
         },
+        security: None,
         router: crate::dto::config::RouterConfig {
             fallback: crate::dto::config::RouterFallbackConfig {
                 mode: Some("off".to_owned()),
@@ -175,6 +176,7 @@ pub fn normalize_config(config: AppConfig) -> AppConfig {
         gateway,
         proxy: normalize_proxy_config(config.proxy),
         observability: normalize_observability_config(config.observability),
+        security: config.security,
         router,
         extra: config.extra,
     }

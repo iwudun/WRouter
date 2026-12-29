@@ -548,9 +548,7 @@ fn api_key_quota(
             Some(TextKey::LeaveBothEmptyForUnlimitedQuotaCostAndAllTimeTokenQuotasAreEnfor),
         );
         let columns = if compact { 1 } else { 3 };
-        let weights: &[f32] = if compact { &[1.0] } else { &[1.0, 1.2, 1.0] };
         ui.grid_cols(columns)
-            .col_weights(weights)
             .w_fill()
             .min_w(0.0)
             .gap(10.0)
@@ -605,6 +603,7 @@ fn api_key_quota(
                 let window_label = t(lang, TextKey::StatisticsWindow).to_owned();
                 let window_changed = ui.field(window_label.clone()).children(|ui| {
                     ui.select_adaptive(&mut window_value, &window_options)
+                        .w_fill()
                         .disabled(disabled)
                         .aria_label(window_label)
                         .changed()
@@ -616,44 +615,52 @@ fn api_key_quota(
                     draft.quota_window = choice;
                 }
 
-                // 金额限额（与 Token 共用统计窗口）。
+                // 金额限额（与 Token 共用统计窗口）；币种切换收进字段标题行。
                 let cost_error = issues.quota_cost.map(|key| t(lang, key).to_owned());
                 let cost_label = t(lang, TextKey::CostQuota).to_owned();
-                ui.field(cost_label.clone())
-                    .when_some(cost_error, |field, error| field.error(error))
-                    .children(|ui| {
-                        ui.row()
+                ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
+                    ui.row()
+                        .w_fill()
+                        .min_w(0.0)
+                        .items_center()
+                        .justify_between()
+                        .gap(8.0)
+                        .children(|ui| {
+                            ui.text(cost_label.clone()).font_medium();
+                            let mut currency = draft.quota_cost_currency;
+                            let currency_changed = ui.with_theme(
+                                crate::ui::theme::inline_segmented_theme(&ui.theme()),
+                                |ui| {
+                                    ui.segmented(&mut currency)
+                                        .small()
+                                        .aria_label(t(lang, TextKey::Currency))
+                                        .children(|group| {
+                                            group.item(DisplayCurrency::Cny, "CNY");
+                                            group.item(DisplayCurrency::Usd, "USD");
+                                        })
+                                },
+                            );
+                            if currency_changed && !disabled {
+                                switch_cost_currency(draft, currency, usd_cny_rate);
+                            }
+                        });
+                    let mut input_theme = ui.theme();
+                    if cost_error.is_some() {
+                        input_theme.border = input_theme.danger;
+                        input_theme.ring = input_theme.danger;
+                    }
+                    ui.with_theme(input_theme, |ui| {
+                        ui.text_input(&mut draft.quota_cost)
                             .w_fill()
-                            .min_w(0.0)
-                            .items_center()
-                            .gap(6.0)
-                            .children(|ui| {
-                                ui.container(Style::row().w_fill().min_w(0.0))
-                                    .children(|ui| {
-                                        ui.text_input(&mut draft.quota_cost)
-                                            .w_fill()
-                                            .disabled(disabled)
-                                            .aria_label(cost_label.clone())
-                                            .placeholder(t(lang, TextKey::Unlimited).to_owned());
-                                    });
-                                let mut currency = draft.quota_cost_currency;
-                                let currency_changed = ui.with_theme(
-                                    crate::ui::theme::segmented_theme(&ui.theme()),
-                                    |ui| {
-                                        ui.segmented(&mut currency)
-                                            .small()
-                                            .aria_label(t(lang, TextKey::Currency))
-                                            .children(|group| {
-                                                group.item(DisplayCurrency::Cny, "CNY");
-                                                group.item(DisplayCurrency::Usd, "USD");
-                                            })
-                                    },
-                                );
-                                if currency_changed && !disabled {
-                                    switch_cost_currency(draft, currency, usd_cny_rate);
-                                }
-                            });
+                            .disabled(disabled)
+                            .aria_label(cost_label.clone())
+                            .placeholder(t(lang, TextKey::Unlimited).to_owned());
                     });
+                    if let Some(error) = cost_error {
+                        let danger = ui.theme().danger;
+                        ui.text(error).text_size(11.0).text_color(danger);
+                    }
+                });
 
                 // Token 限额。
                 let token_error = issues.quota_tokens.map(|key| t(lang, key).to_owned());
@@ -661,6 +668,7 @@ fn api_key_quota(
                     .when_some(token_error, |field, error| field.error(error))
                     .children(|ui| {
                         ui.text_input(&mut draft.quota_tokens)
+                            .w_fill()
                             .disabled(disabled)
                             .mono()
                             .placeholder(t(lang, TextKey::Unlimited).to_owned());
@@ -806,7 +814,13 @@ fn api_key_model_restrictions(
     });
 }
 
-fn api_key_source_scope(ui: &mut Ui<'_>, lang: Lang, draft: &mut AddApiKeyDraft) {
+fn api_key_source_scope(
+    ui: &mut Ui<'_>,
+    lang: Lang,
+    draft: &mut AddApiKeyDraft,
+    issues: DraftIssues,
+    disabled: bool,
+) {
     ui.column().w_fill().gap(6.0).children(|ui| {
         section_title(
             ui,
@@ -821,11 +835,22 @@ fn api_key_source_scope(ui: &mut Ui<'_>, lang: Lang, draft: &mut AddApiKeyDraft)
                 .children(|group| {
                     group.item(None, t(lang, TextKey::All));
                     group.item(Some(RequestSource::Local), t(lang, TextKey::LocalOnly));
-                    group.item(Some(RequestSource::Lan), t(lang, TextKey::LanOnly));
+                    group.item(
+                        Some(RequestSource::External),
+                        t(lang, TextKey::ExternalOnly),
+                    );
                 })
         });
         if changed {
             draft.allowed_source = scope;
+        }
+        section_title(ui, lang, TextKey::AllowedIps, Some(TextKey::AllowedIpsHint));
+        ui.text_input(&mut draft.allowed_ips)
+            .disabled(disabled)
+            .aria_label(t(lang, TextKey::AllowedIps).to_owned())
+            .placeholder("192.168.1.7, 10.118.0.0/16");
+        if let Some(key) = issues.allowed_ips {
+            error_line(ui, t(lang, key));
         }
     });
 }
@@ -845,7 +870,7 @@ fn form_fields(
     disabled: bool,
 ) {
     api_key_basic_info(ui, lang, draft, name_touched, issues, disabled);
-    api_key_source_scope(ui, lang, draft);
+    api_key_source_scope(ui, lang, draft, issues, disabled);
     api_key_expiration(ui, lang, draft, issues, disabled);
     api_key_quota(ui, lang, compact, draft, issues, usd_cny_rate, disabled);
     api_key_model_restrictions(

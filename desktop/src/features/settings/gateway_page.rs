@@ -1,8 +1,8 @@
-//! 设置 · 网关子页（方案 §8.1 / §8.2）：服务控制 + 监听地址与局域网。
+//! 设置 · 网关子页（方案 §8.1 / §8.2）：服务控制 + 监听地址与外部网关。
 
 use cpui::{Style, Ui};
 use wr_viewmodel::common::is_loopback_host;
-use wr_viewmodel::dto::{GatewayNetworkEndpoint, RuntimeControl};
+use wr_viewmodel::dto::{GatewayExternalEndpoint, RuntimeControl};
 
 use crate::features::config::ConfigKernel;
 use crate::features::gateway::{
@@ -32,6 +32,7 @@ pub fn view(
     ui.column().w_fill().min_w(0.0).gap(20.0).children(|ui| {
         service_control_section(ui, state, ctx, outcome);
         listen_address_section(ui, state, clipboard, kernel, ctx, outcome);
+        crate::features::settings::ip_blacklist::section(ui, state, kernel, ctx);
     });
     exit_confirm_dialog(ui, state, ctx, outcome);
 }
@@ -293,16 +294,16 @@ fn exit_confirm_dialog(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn listen_lan_toggle(
+fn listen_external_toggle(
     ui: &mut Ui<'_>,
     lang: Lang,
-    lan_enabled: bool,
+    external_enabled: bool,
     toggle_disabled: bool,
     parsed_port: Option<u16>,
     outcome: &mut SettingsOutcome,
 ) {
     let theme = ui.theme();
-    // ---- 允许局域网访问（状态依据生效绑定，不取草稿）----
+    // ---- 允许外部访问（状态依据生效绑定，不取草稿）----
     ui.container(
         Style::row()
             .w_fill()
@@ -318,31 +319,31 @@ fn listen_lan_toggle(
     .children(|ui| {
         ui.column().w_fill().min_w(0.0).gap(2.0).children(|ui| {
             ui.row().items_center().gap(4.0).children(|ui| {
-                ui.text(t(lang, TextKey::AllowLANAccess))
+                ui.text(t(lang, TextKey::AllowExternalAccess))
                     .text_size(12.5)
                     .font_medium();
                 field::field_label_hint(
                     ui,
                     t(
                         lang,
-                        TextKey::WhenEnabledTheGatewayListensOnAllInterfaces0000AndOtherComputers,
+                        TextKey::WhenEnabledTheGatewayListensOnAllInterfaces0000AndExternalDevices,
                     ),
                 );
             });
-            if lan_enabled {
+            if external_enabled {
                 ui.text(t(
                     lang,
-                    TextKey::LANAccessUsesPlainHTTPEnableItOnlyOnTrustedNetworks,
+                    TextKey::ExternalAccessUsesPlainHTTPEnableItOnlyOnTrustedNetworks,
                 ))
                 .text_size(11.0)
                 .line_height(16.0)
                 .text_color(theme.muted_foreground);
             }
         });
-        let mut toggle = lan_enabled;
+        let mut toggle = external_enabled;
         let changed = ui
             .switch(&mut toggle, "")
-            .aria_label(t(lang, TextKey::AllowLANAccess).to_owned())
+            .aria_label(t(lang, TextKey::AllowExternalAccess).to_owned())
             .disabled(toggle_disabled)
             .changed();
         if changed && !toggle_disabled {
@@ -406,18 +407,18 @@ fn listen_address_fields(
 fn listen_address_notices(
     ui: &mut Ui<'_>,
     lang: Lang,
-    lan_enabled: bool,
+    external_enabled: bool,
     normalized_host: &str,
     env_locked: bool,
     paused: bool,
     apply_error: Option<&str>,
 ) {
-    if !normalized_host.is_empty() && !is_loopback_host(normalized_host) && !lan_enabled {
+    if !normalized_host.is_empty() && !is_loopback_host(normalized_host) && !external_enabled {
         widgets::warning_box(
             ui,
             t(
                 lang,
-                TextKey::TheGatewayWillListenOnANonLoopbackAddressLANDevicesMayConnectMak,
+                TextKey::TheGatewayWillListenOnANonLoopbackAddressExternalDevicesMayConnectMak,
             ),
         );
     }
@@ -549,11 +550,11 @@ fn listen_address_section(
         && !unchanged;
     let bound_host =
         gateway::effective_bound_host(control.map(|c| c.gateway_bind_host.as_str()), &cfg_host);
-    let lan_enabled = !is_loopback_host(&bound_host);
+    let external_enabled = !is_loopback_host(&bound_host);
     let toggle_disabled =
         !editable || busy || control.is_none() || env_locked || paused || applying || !valid_port;
-    let network_endpoints = control
-        .map(|c| c.network_endpoints.clone())
+    let external_endpoints = control
+        .map(|c| c.external_endpoints.clone())
         .unwrap_or_default();
     let firewall_port = parsed_port.unwrap_or(cfg_port.clamp(1, 65_535) as u16);
     let firewall_command = firewall_command(firewall_port, platform_is_windows());
@@ -565,7 +566,14 @@ fn listen_address_section(
         .p(12.0)
         .gap(12.0)
         .children(|ui| {
-            listen_lan_toggle(ui, lang, lan_enabled, toggle_disabled, parsed_port, outcome);
+            listen_external_toggle(
+                ui,
+                lang,
+                external_enabled,
+                toggle_disabled,
+                parsed_port,
+                outcome,
+            );
             listen_address_fields(
                 ui,
                 state,
@@ -576,13 +584,13 @@ fn listen_address_section(
                 valid_host_value,
                 valid_port,
             );
-            if lan_enabled {
-                lan_section(
+            if external_enabled {
+                external_section(
                     ui,
                     state,
                     clipboard,
                     ctx,
-                    &network_endpoints,
+                    &external_endpoints,
                     &firewall_command,
                     outcome,
                 );
@@ -590,7 +598,7 @@ fn listen_address_section(
             listen_address_notices(
                 ui,
                 lang,
-                lan_enabled,
+                external_enabled,
                 &normalized_host,
                 env_locked,
                 paused,
@@ -612,7 +620,7 @@ fn listen_address_section(
         });
 }
 
-struct LanOption {
+struct ExternalOption {
     key: String,
     title: String,
     mono: bool,
@@ -624,13 +632,13 @@ struct LanOption {
     aria_label: String,
 }
 
-fn lan_option_row(
+fn external_option_row(
     ui: &mut Ui<'_>,
     selected_key: &mut String,
     copied: &mut Option<feedback::CopiedFeedback>,
     clipboard: &mut ClipboardFn,
     lang: Lang,
-    option: LanOption,
+    option: ExternalOption,
 ) {
     let theme = ui.theme();
     let selected = *selected_key == option.key;
@@ -680,7 +688,8 @@ fn lan_option_row(
                         .truncate()
                         .w_fill();
                     if option.recommended {
-                        ui.badge(t(lang, TextKey::RecommendedLANAddress)).primary();
+                        ui.badge(t(lang, TextKey::RecommendedExternalAddress))
+                            .primary();
                     }
                     if option.virtual_adapter {
                         ui.badge(t(lang, TextKey::VirtualAdapter));
@@ -701,7 +710,7 @@ fn lan_option_row(
                 .text_color(theme.muted_foreground);
         }
         if let Some(endpoint) = option.copy_endpoint.clone() {
-            let key = format!("lan:{endpoint}");
+            let key = format!("external:{endpoint}");
             let is_copied = feedback::is_copied(copied, &key);
             let aria = format!("{} {}", t(lang, TextKey::CopyEndpoint), endpoint);
             if feedback::copy_button(
@@ -723,29 +732,29 @@ fn lan_option_row(
     }
 }
 
-fn lan_section(
+fn external_section(
     ui: &mut Ui<'_>,
     state: &mut SettingsUiState,
     clipboard: &mut ClipboardFn,
     ctx: &SettingsContext<'_>,
-    network_endpoints: &[GatewayNetworkEndpoint],
+    external_endpoints: &[GatewayExternalEndpoint],
     firewall_command: &str,
     outcome: &mut SettingsOutcome,
 ) {
     let lang = ctx.lang;
     let theme = ui.theme();
-    let preferred = ctx.prefs.preferred_lan_address();
-    let matched = gateway::lan::preferred_lan_endpoint(network_endpoints, preferred);
-    let recommended = gateway::lan::recommended_lan_endpoint(network_endpoints);
+    let preferred = ctx.prefs.preferred_external_address();
+    let matched = gateway::external::preferred_external_endpoint(external_endpoints, preferred);
+    let recommended = gateway::external::recommended_external_endpoint(external_endpoints);
     let effective = matched.or(recommended);
-    let stale = gateway::lan::missing_lan_preference(network_endpoints, preferred);
+    let stale = gateway::external::missing_external_preference(external_endpoints, preferred);
     let initial_key = matched
         .map(|endpoint| endpoint.address.clone())
         .unwrap_or_default();
-    state.lan_selection_key = initial_key.clone();
+    state.external_selection_key = initial_key.clone();
     let SettingsUiState {
         copied,
-        lan_selection_key,
+        external_selection_key,
         ..
     } = state;
     ui.container(
@@ -759,14 +768,14 @@ fn lan_section(
             .bg(theme.muted.alpha(0.25)),
     )
     .children(|ui| {
-        ui.text(t(lang, TextKey::LANAddresses))
+        ui.text(t(lang, TextKey::ExternalAddresses))
             .text_size(11.0)
             .font_medium()
             .text_color(theme.muted_foreground);
-        if network_endpoints.is_empty() {
+        if external_endpoints.is_empty() {
             ui.text(t(
                 lang,
-                TextKey::NoLANAddressDetectedCheckTheHostNetworkConnection,
+                TextKey::NoExternalAddressDetectedCheckTheHostNetworkConnection,
             ))
             .text_size(11.0)
             .line_height(16.0)
@@ -774,7 +783,7 @@ fn lan_section(
         } else {
             ui.text(t(
                 lang,
-                TextKey::ChooseTheLANAddressShownOnQuickstartTheGatewayStillListensOnAllInterfaces,
+                TextKey::ChooseTheExternalAddressShownOnQuickstartTheGatewayStillListensOnAllInterfaces,
             ))
             .text_size(11.0)
             .line_height(16.0)
@@ -787,32 +796,32 @@ fn lan_section(
                         format!("{} · {}", endpoint.endpoint, endpoint.interface_name)
                     }
                 });
-                lan_option_row(
+                external_option_row(
                     ui,
-                    &mut *lan_selection_key,
+                    &mut *external_selection_key,
                     &mut *copied,
                     clipboard,
                     lang,
-                    LanOption {
+                    ExternalOption {
                         key: String::new(),
-                        title: t(lang, TextKey::AutoRecommendedLANAddress).to_owned(),
+                        title: t(lang, TextKey::AutoRecommendedExternalAddress).to_owned(),
                         mono: false,
                         subtitle: auto_subtitle,
                         interface_name: String::new(),
                         recommended: false,
                         virtual_adapter: false,
                         copy_endpoint: None,
-                        aria_label: t(lang, TextKey::AutoRecommendedLANAddress).to_owned(),
+                        aria_label: t(lang, TextKey::AutoRecommendedExternalAddress).to_owned(),
                     },
                 );
-                for endpoint in network_endpoints {
-                    lan_option_row(
+                for endpoint in external_endpoints {
+                    external_option_row(
                         ui,
-                        &mut *lan_selection_key,
+                        &mut *external_selection_key,
                         &mut *copied,
                         clipboard,
                         lang,
-                        LanOption {
+                        ExternalOption {
                             key: endpoint.address.clone(),
                             title: endpoint.endpoint.clone(),
                             mono: true,
@@ -833,12 +842,12 @@ fn lan_section(
                         "{}{stale}",
                         t(
                             lang,
-                            TextKey::PreviouslySelectedLANAddressIsUnavailableUsingRecommendedInstead,
+                            TextKey::PreviouslySelectedExternalAddressIsUnavailableUsingRecommendedInstead,
                         )
                     ),
                 );
             }
-            if network_endpoints
+            if external_endpoints
                 .iter()
                 .any(|endpoint| endpoint.virtual_adapter)
             {
@@ -850,9 +859,9 @@ fn lan_section(
                 .line_height(16.0)
                 .text_color(theme.muted_foreground);
             }
-            if *lan_selection_key != initial_key {
+            if *external_selection_key != initial_key {
                 let mut next = ctx.prefs.clone();
-                next.lan_address = (!lan_selection_key.is_empty()).then(|| lan_selection_key.clone());
+                next.external_address = (!external_selection_key.is_empty()).then(|| external_selection_key.clone());
                 outcome.actions.push(SettingsAction::UpdatePrefs(next));
             }
         }
@@ -865,7 +874,7 @@ fn lan_section(
             .to_owned(),
             t(
                 lang,
-                TextKey::OnOtherComputersSetTheBaseURLToTheLANAddressAboveAndSendARouting,
+                TextKey::OnOtherComputersSetTheBaseURLToTheExternalGatewayAddressAboveAndSendARouting,
             )
             .to_owned(),
         ];
@@ -883,7 +892,7 @@ fn lan_section(
         }
         let first_endpoint = effective
             .map(|endpoint| endpoint.endpoint.as_str())
-            .unwrap_or("http://<LAN IP>:<port>");
+            .unwrap_or("http://<IP>:<port>");
         let curl_command = format!("curl {first_endpoint}/health");
         ui.row().gap(6.0).items_start().flex_wrap().children(|ui| {
             ui.text("3.")

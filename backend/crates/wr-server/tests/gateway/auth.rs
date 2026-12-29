@@ -107,15 +107,29 @@ async fn auth_disabled_key_is_403_and_empty_registry_requires_key() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // 管理 token 恒放行(internal)。
-    let (status, _, _) = send_json_no_auth(
+    // 管理 token 仅回环放行(internal)；外部来源一律 403。
+    let (status, _, _) = send_json_no_auth_from(
         app.clone(),
+        Some(LOCAL_PEER),
         "/v1/chat/completions",
         json!({"model": "prov-test/m-test"}),
         &[("Authorization", "Bearer test-token")],
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    let (status, body, _) = send_json_no_auth_from(
+        app.clone(),
+        Some(EXTERNAL_PEER),
+        "/v1/chat/completions",
+        json!({"model": "prov-test/m-test"}),
+        &[("Authorization", "Bearer test-token")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        body["error"]["message"],
+        json!("Management token is restricted to local requests.")
+    );
 
     // dev-open 已移除:无任何 key 配置 + 匿名 → 401(不再放行)。
     let (app2, dir2) = build_app(
@@ -147,7 +161,7 @@ async fn auth_disabled_key_is_403_and_empty_registry_requires_key() {
 // ---------------------------------------------------------------------------
 
 const LOCAL_PEER: &str = "127.0.0.1:43100";
-const LAN_PEER: &str = "192.168.1.50:43100";
+const EXTERNAL_PEER: &str = "192.168.1.50:43100";
 
 async fn wait_log_entry(dir: &std::path::Path, request_id: &str) -> Value {
     use wr_app::ports::RequestLogStore as _;
@@ -171,7 +185,7 @@ async fn wait_log_entry(dir: &std::path::Path, request_id: &str) -> Value {
 }
 
 #[tokio::test]
-async fn request_source_is_logged_for_local_and_lan_requests() {
+async fn request_source_is_logged_for_local_and_external_requests() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/chat/completions"))
@@ -202,18 +216,20 @@ async fn request_source_is_logged_for_local_and_lan_requests() {
 
     let (status, _, _) = send_json_no_auth_from(
         app.clone(),
-        Some(LAN_PEER),
+        Some(EXTERNAL_PEER),
         "/v1/chat/completions",
         json!({"model": "prov-test/m-test"}),
         &[
             ("x-api-key", "sk-test-1"),
-            ("x-request-id", "req-source-lan"),
+            ("x-request-id", "req-source-external"),
         ],
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let lan = wait_log_entry(&dir, "req-source-lan").await;
-    assert_eq!(lan["requestSource"], json!("lan"));
+    let external = wait_log_entry(&dir, "req-source-external").await;
+    assert_eq!(external["requestSource"], json!("external"));
+    assert_eq!(local["callerIp"], json!("127.0.0.1"));
+    assert_eq!(external["callerIp"], json!("192.168.1.50"));
 
     // 原始 payload 键名 request_source。
     use wr_app::ports::RequestLogStore as _;
@@ -224,11 +240,13 @@ async fn request_source_is_logged_for_local_and_lan_requests() {
         .find(|row| row["request_id"] == json!("req-source-local"))
         .expect("local raw row");
     assert_eq!(local_raw["request_source"], json!("local"));
-    let lan_raw = rows
+    assert_eq!(local_raw["caller_ip"], json!("127.0.0.1"));
+    let external_raw = rows
         .iter()
-        .find(|row| row["request_id"] == json!("req-source-lan"))
-        .expect("lan raw row");
-    assert_eq!(lan_raw["request_source"], json!("lan"));
+        .find(|row| row["request_id"] == json!("req-source-external"))
+        .expect("external raw row");
+    assert_eq!(external_raw["request_source"], json!("external"));
+    assert_eq!(external_raw["caller_ip"], json!("192.168.1.50"));
     store.close().await;
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -246,16 +264,16 @@ async fn allowed_source_key_rejects_wrong_source_with_403_and_audit_row() {
         json!([provider_entry(&server.uri(), json!({}))]),
         json!([
             {"key": "sk-local", "enabled": true, "name": "Local", "allowedSource": "local"},
-            {"key": "sk-lan", "enabled": true, "name": "Lan", "allowedSource": "lan"},
+            {"key": "sk-external", "enabled": true, "name": "External", "allowedSource": "external"},
             {"key": "sk-all", "enabled": true, "name": "All"}
         ]),
     )
     .await;
 
-    // 仅本地密钥：局域网被拒，不触达上游；审计行带来源与独立 end_reason。
+    // 仅本地密钥：外部来源被拒，不触达上游；审计行带来源与独立 end_reason。
     let (status, body, _) = send_json_no_auth_from(
         app.clone(),
-        Some(LAN_PEER),
+        Some(EXTERNAL_PEER),
         "/v1/chat/completions",
         json!({"model": "prov-test/m-test"}),
         &[
@@ -274,7 +292,8 @@ async fn allowed_source_key_rejects_wrong_source_with_403_and_audit_row() {
     assert_eq!(denied["statusCode"], json!(403));
     assert_eq!(denied["status"], json!("failed"));
     assert_eq!(denied["endReason"], json!("source_forbidden"));
-    assert_eq!(denied["requestSource"], json!("lan"));
+    assert_eq!(denied["requestSource"], json!("external"));
+    assert_eq!(denied["callerIp"], json!("192.168.1.50"));
     assert_eq!(
         denied["error"],
         json!("API key is restricted to local requests.")
@@ -291,32 +310,32 @@ async fn allowed_source_key_rejects_wrong_source_with_403_and_audit_row() {
     .await;
     assert_eq!(status, StatusCode::OK);
 
-    // 仅局域网密钥：本地被拒、局域网放行。
+    // 仅外部密钥：本地被拒、外部放行。
     let (status, body, _) = send_json_no_auth_from(
         app.clone(),
         Some(LOCAL_PEER),
         "/v1/chat/completions",
         json!({"model": "prov-test/m-test"}),
-        &[("x-api-key", "sk-lan"), ("x-request-id", "req-lan-denied")],
+        &[("x-api-key", "sk-external"), ("x-request-id", "req-external-denied")],
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
         body["error"]["message"],
-        json!("API key is restricted to LAN requests.")
+        json!("API key is restricted to external requests.")
     );
     let (status, _, _) = send_json_no_auth_from(
         app.clone(),
-        Some(LAN_PEER),
+        Some(EXTERNAL_PEER),
         "/v1/chat/completions",
         json!({"model": "prov-test/m-test"}),
-        &[("x-api-key", "sk-lan"), ("x-request-id", "req-lan-ok")],
+        &[("x-api-key", "sk-external"), ("x-request-id", "req-external-ok")],
     )
     .await;
     assert_eq!(status, StatusCode::OK);
 
     // 未配置 allowedSource = 全部来源。
-    for peer in [LOCAL_PEER, LAN_PEER] {
+    for peer in [LOCAL_PEER, EXTERNAL_PEER] {
         let (status, _, _) = send_json_no_auth_from(
             app.clone(),
             Some(peer),
@@ -355,7 +374,7 @@ async fn models_endpoint_honors_source_restriction() {
             app.oneshot(request).await.unwrap().status()
         }
     };
-    assert_eq!(status_from(LAN_PEER).await, StatusCode::FORBIDDEN);
+    assert_eq!(status_from(EXTERNAL_PEER).await, StatusCode::FORBIDDEN);
     assert_eq!(status_from(LOCAL_PEER).await, StatusCode::OK);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -406,6 +425,7 @@ async fn inflight_row_carries_request_source() {
     }
     let row = found.expect("在途行应出现");
     assert_eq!(row["requestSource"], json!("local"));
+    assert_eq!(row["callerIp"], json!("127.0.0.1"));
     assert_eq!(handle.await.unwrap(), StatusCode::OK);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -450,7 +470,7 @@ async fn call_log_filters_by_source_and_stream() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    // 流式 + 局域网（无 ConnectInfo 的既有 helper 按 lan fail-closed）。
+    // 流式 + 外部（无 ConnectInfo 的既有 helper 按 external fail-closed）。
     let (status, _) = send_stream(app.clone(), "prov-test/m-test", "sk-test-1").await;
     assert_eq!(status, StatusCode::OK);
 
@@ -480,11 +500,11 @@ async fn call_log_filters_by_source_and_stream() {
     assert_eq!(page["statusCounts"]["all"], json!(1), "计数跟随其他筛选");
 
     let page = store
-        .query_request_logs(&json!({"page": 1, "pageSize": 25, "source": "lan"}), &[])
+        .query_request_logs(&json!({"page": 1, "pageSize": 25, "source": "external"}), &[])
         .await
         .unwrap();
     assert_eq!(page["total"], json!(1));
-    assert_eq!(page["items"][0]["requestSource"], json!("lan"));
+    assert_eq!(page["items"][0]["requestSource"], json!("external"));
     assert_eq!(page["items"][0]["isStream"], json!(true));
 
     let page = store
@@ -492,7 +512,7 @@ async fn call_log_filters_by_source_and_stream() {
         .await
         .unwrap();
     assert_eq!(page["total"], json!(1));
-    assert_eq!(page["items"][0]["requestSource"], json!("lan"));
+    assert_eq!(page["items"][0]["requestSource"], json!("external"));
 
     let page = store
         .query_request_logs(&json!({"page": 1, "pageSize": 25, "stream": false}), &[])
@@ -503,7 +523,7 @@ async fn call_log_filters_by_source_and_stream() {
 
     let page = store
         .query_request_logs(
-            &json!({"page": 1, "pageSize": 25, "source": "lan", "stream": false}),
+            &json!({"page": 1, "pageSize": 25, "source": "external", "stream": false}),
             &[],
         )
         .await

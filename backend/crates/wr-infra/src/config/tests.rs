@@ -613,3 +613,34 @@ fn invalid_model_prices_warn_but_do_not_block_load() {
     assert!(provider.model_prices.lookup("good").is_some());
     assert!(provider.model_prices.lookup("bad").is_none());
 }
+
+#[test]
+fn security_blocked_ips_parses_and_roundtrips() {
+    let raw = json!({
+        "version": 2,
+        "security": {"blockedIps": ["192.168.1.50", " 10.0.0.0/8 ", ""]},
+    });
+    let cfg = AppConfig::from_json(&raw).unwrap();
+    assert_eq!(cfg.security.blocked_ips, vec!["192.168.1.50", "10.0.0.0/8"]);
+    let out = cfg.to_dict(true);
+    assert_eq!(out["security"]["blockedIps"], json!(["192.168.1.50", "10.0.0.0/8"]));
+
+    // 缺失 / null / 空块 → 空黑名单；旧配置不写 security 也能读。
+    for sample in [json!({}), json!({"security": {}}), json!({"security": {"blockedIps": null}})] {
+        let cfg = AppConfig::from_json(&sample).unwrap();
+        assert!(cfg.security.blocked_ips.is_empty());
+    }
+}
+
+#[test]
+fn security_blocked_ips_rejects_invalid_entries_and_shapes() {
+    for bad in [
+        json!({"security": "nope"}),
+        json!({"security": {"blockedIps": "192.168.1.50"}}),
+        json!({"security": {"blockedIps": [123]}}),
+        json!({"security": {"blockedIps": ["not-an-ip"]}}),
+        json!({"security": {"blockedIps": ["10.0.0.1/33"]}}),
+    ] {
+        assert!(AppConfig::from_json(&bad).is_err(), "应拒绝: {bad}");
+    }
+}

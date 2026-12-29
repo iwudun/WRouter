@@ -87,7 +87,7 @@ pub fn platform_is_windows() -> bool {
     cfg!(windows)
 }
 
-/// 局域网区块的防火墙放行命令（方案 §8.2）。
+/// 外部区块的防火墙放行命令（方案 §8.2）。
 pub fn firewall_command(port: u16, windows: bool) -> String {
     if windows {
         format!(
@@ -107,8 +107,8 @@ pub fn effective_bound_host(control_bind_host: Option<&str>, config_host: &str) 
         .to_owned()
 }
 
-/// 局域网开关状态：已生效绑定不是回环即开启。
-pub fn lan_enabled(control_bind_host: Option<&str>, config_host: &str) -> bool {
+/// 外部网关开关状态：已生效绑定不是回环即开启。
+pub fn external_enabled(control_bind_host: Option<&str>, config_host: &str) -> bool {
     !is_loopback_host(&effective_bound_host(control_bind_host, config_host))
 }
 
@@ -193,13 +193,16 @@ mod tests {
     }
 
     #[test]
-    fn lan_state_follows_effective_binding_not_draft() {
-        assert!(!lan_enabled(Some("127.0.0.1"), "0.0.0.0"));
-        assert!(lan_enabled(Some("0.0.0.0"), "127.0.0.1"));
-        assert!(lan_enabled(Some("192.168.1.2"), "127.0.0.1"));
-        assert!(!lan_enabled(Some(""), "127.0.0.1"), "空绑定回落配置主机");
-        assert!(lan_enabled(Some(""), "0.0.0.0"));
-        assert!(!lan_enabled(None, "127.0.0.1"));
+    fn external_state_follows_effective_binding_not_draft() {
+        assert!(!external_enabled(Some("127.0.0.1"), "0.0.0.0"));
+        assert!(external_enabled(Some("0.0.0.0"), "127.0.0.1"));
+        assert!(external_enabled(Some("192.168.1.2"), "127.0.0.1"));
+        assert!(
+            !external_enabled(Some(""), "127.0.0.1"),
+            "空绑定回落配置主机"
+        );
+        assert!(external_enabled(Some(""), "0.0.0.0"));
+        assert!(!external_enabled(None, "127.0.0.1"));
     }
 
     #[test]

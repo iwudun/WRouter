@@ -196,7 +196,7 @@ async fn health_ok(web_port: u16) -> bool {
 
 /// 装配桌面壳的后端设置（方案 §5.1）：
 ///
-/// - 只监听回环 `127.0.0.1`（网关面与管理面都固定回环，局域网开关由运行期
+/// - 只监听回环 `127.0.0.1`（网关面与管理面都固定回环，外部网关开关由运行期
 ///   `applyGatewayAddress` 切换）；
 /// - 不再托管任何前端静态资源（D1 不再使用浏览器）；
 /// - `capabilities_file` 指向随包契约文件（与 exe 同级，见 [`resolve_capabilities_file`]）；

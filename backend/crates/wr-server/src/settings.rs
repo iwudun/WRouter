@@ -23,7 +23,7 @@ pub struct Settings {
     /// 网关面默认绑定地址(`WROUTER_HOST`,缺省 127.0.0.1)。
     pub host: String,
     /// 管理面(3462)绑定地址(`WROUTER_WEB_HOST`,缺省 127.0.0.1)。
-    /// 与 `host` 解耦:为开局域网访问设置 `WROUTER_HOST=0.0.0.0` 时
+    /// 与 `host` 解耦:为开外部访问设置 `WROUTER_HOST=0.0.0.0` 时
     /// 管理面仍只监听回环,不会把管理面暴露到所有网卡。
     pub web_host: String,
     pub gateway_port: u16,

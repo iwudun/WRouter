@@ -12,7 +12,8 @@ use serde_json::Value;
 use wr_viewmodel::api_keys::{
     AddApiKeyDraft, ApiKeyExpirationPreset, ApiKeyListItem, create_api_key_draft,
     create_api_key_edit_draft, create_api_key_list, create_generated_api_key,
-    expires_at_from_api_key_draft, normalize_api_keys, update_api_key_editable_config,
+    expires_at_from_api_key_draft, normalize_api_keys, parse_allowed_ips,
+    update_api_key_editable_config,
 };
 use wr_viewmodel::dto::ApiKeyConfig;
 use wr_viewmodel::format::DisplayCurrency;
@@ -93,6 +94,8 @@ pub struct DraftIssues {
     pub expiration: Option<TextKey>,
     pub quota_tokens: Option<TextKey>,
     pub quota_cost: Option<TextKey>,
+    /// IP 白名单输入（逗号/空白分隔的 IP 或 CIDR）。
+    pub allowed_ips: Option<TextKey>,
 }
 
 impl DraftIssues {
@@ -101,6 +104,7 @@ impl DraftIssues {
             && self.expiration.is_none()
             && self.quota_tokens.is_none()
             && self.quota_cost.is_none()
+            && self.allowed_ips.is_none()
     }
 }
 
@@ -148,6 +152,9 @@ pub fn draft_issues(draft: &AddApiKeyDraft, require_name: bool) -> DraftIssues {
         expiration,
         quota_tokens: quota_tokens_issue(&draft.quota_tokens),
         quota_cost: quota_cost_issue(&draft.quota_cost),
+        allowed_ips: parse_allowed_ips(&draft.allowed_ips)
+            .is_none()
+            .then_some(TextKey::AllowedIpsInvalid),
     }
 }
 

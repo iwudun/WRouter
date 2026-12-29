@@ -655,9 +655,9 @@ fn allowed_source_normalizes_and_roundtrips_through_draft() {
     let keys = normalize_api_keys(
         &json!([
             {"id": "k-local", "key": "sk-1", "allowedSource": "local"},
-            {"id": "k-lan", "key": "sk-2", "allowedSource": " LAN "},
+            {"id": "k-external", "key": "sk-2", "allowedSource": " EXTERNAL "},
             {"id": "k-all", "key": "sk-3"},
-            {"id": "k-unknown", "key": "sk-4", "allowedSource": "external"}
+            {"id": "k-unknown", "key": "sk-4", "allowedSource": "lan"}
         ]),
         None,
     );
@@ -665,16 +665,19 @@ fn allowed_source_normalizes_and_roundtrips_through_draft() {
         find(&keys, "k-local").allowed_source.as_deref(),
         Some("local")
     );
-    assert_eq!(find(&keys, "k-lan").allowed_source.as_deref(), Some("lan"));
+    assert_eq!(
+        find(&keys, "k-external").allowed_source.as_deref(),
+        Some("external")
+    );
     assert_eq!(find(&keys, "k-all").allowed_source, None);
     assert_eq!(find(&keys, "k-unknown").allowed_source, None);
 
     // 编辑回填 + 改档 + 清回全部。
     let mut draft = create_api_key_edit_draft(find(&keys, "k-local"));
     assert_eq!(draft.allowed_source, Some(crate::RequestSource::Local));
-    draft.allowed_source = Some(crate::RequestSource::Lan);
+    draft.allowed_source = Some(crate::RequestSource::External);
     let updated = update_api_key_editable_config(find(&keys, "k-local"), &draft);
-    assert_eq!(updated.allowed_source.as_deref(), Some("lan"));
+    assert_eq!(updated.allowed_source.as_deref(), Some("external"));
     draft.allowed_source = None;
     let cleared = update_api_key_editable_config(find(&keys, "k-local"), &draft);
     assert_eq!(cleared.allowed_source, None);
@@ -682,15 +685,32 @@ fn allowed_source_normalizes_and_roundtrips_through_draft() {
     // 新建草稿默认全部；选定来源后生成条目写入 allowedSource。
     let mut add_draft = create_api_key_draft();
     assert_eq!(add_draft.allowed_source, None);
+    assert_eq!(add_draft.allowed_ips, "");
     add_draft.allowed_source = Some(crate::RequestSource::Local);
+    add_draft.allowed_ips = "10.0.0.1, 10.118.0.0/16 10.0.0.1".to_owned();
+    let generated = create_generated_api_key(&add_draft);
+    assert_eq!(generated.allowed_source.as_deref(), Some("local"));
     assert_eq!(
-        create_generated_api_key(&add_draft)
-            .allowed_source
-            .as_deref(),
-        Some("local")
+        generated.allowed_ips,
+        Some(vec!["10.0.0.1".to_owned(), "10.118.0.0/16".to_owned()])
     );
 
-    // 列表项暴露来源。
+    // 编辑回填 allowedIps 文本；非法输入不会写入配置。
+    let with_ips = normalize_api_keys(
+        &json!([{"id": "k-ips", "key": "sk-ips", "allowedIps": ["10.118.0.0/16", "192.168.1.7"]}]),
+        None,
+    );
+    let edit = create_api_key_edit_draft(find(&with_ips, "k-ips"));
+    assert_eq!(edit.allowed_ips, "10.118.0.0/16, 192.168.1.7");
+    assert!(parse_allowed_ips("not-an-ip").is_none());
+    let mut bad = edit.clone();
+    bad.allowed_ips = "not-an-ip".to_owned();
+    assert_eq!(
+        update_api_key_editable_config(find(&with_ips, "k-ips"), &bad).allowed_ips,
+        None
+    );
+
+    // 列表项暴露来源与 IP 白名单。
     let config = AppConfig {
         api_keys: keys,
         ..Default::default()
@@ -698,7 +718,15 @@ fn allowed_source_normalizes_and_roundtrips_through_draft() {
     let list = create_api_key_list(&config);
     let item = list
         .iter()
-        .find(|item| item.key.id.as_deref() == Some("k-lan"))
+        .find(|item| item.key.id.as_deref() == Some("k-external"))
         .unwrap();
-    assert_eq!(item.allowed_source, Some(crate::RequestSource::Lan));
+    assert_eq!(item.allowed_source, Some(crate::RequestSource::External));
+    let ips_item = create_api_key_list(&AppConfig {
+        api_keys: with_ips,
+        ..Default::default()
+    });
+    assert_eq!(
+        ips_item[0].allowed_ips,
+        vec!["10.118.0.0/16", "192.168.1.7"]
+    );
 }

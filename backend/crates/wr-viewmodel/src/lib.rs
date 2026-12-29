@@ -54,5 +54,6 @@ pub mod usage;
 pub mod usage_activity;
 pub mod usage_view;
 
-/// 请求来源枚举（本地 / 局域网）重导出，供桌面壳与后端共用同一词表。
+/// 请求来源枚举（本地 / 外部）重导出，供桌面壳与后端共用同一词表。
+pub use wr_domain::ip_match::IpCidr;
 pub use wr_domain::request_source::RequestSource;

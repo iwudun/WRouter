@@ -134,9 +134,9 @@ pub struct UiPrefs {
     pub theme: ThemePreference,
     pub language: LanguagePreference,
     pub number_units: UnitPreference,
-    /// 快速开始页展示的局域网地址（IP）；`None` 表示自动推荐。
+    /// 快速开始页展示的外部网关地址（IP）；`None` 表示自动推荐。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub lan_address: Option<String>,
+    pub external_address: Option<String>,
 }
 
 impl UiPrefs {
@@ -150,9 +150,9 @@ impl UiPrefs {
         self.language.resolve(system_lang)
     }
 
-    /// 非空的已选局域网地址。
-    pub fn preferred_lan_address(&self) -> Option<&str> {
-        self.lan_address
+    /// 非空的已选外部网关地址。
+    pub fn preferred_external_address(&self) -> Option<&str> {
+        self.external_address
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -253,7 +253,7 @@ mod tests {
             theme: ThemePreference::Dark,
             language: LanguagePreference::Zh,
             number_units: UnitPreference::En,
-            lan_address: Some("192.168.1.4".to_owned()),
+            external_address: Some("192.168.1.4".to_owned()),
         };
         save_to_dir(&dir, &prefs).unwrap();
         assert_eq!(load_from_dir(&dir), PrefsLoad::Loaded(prefs.clone()));
@@ -305,15 +305,15 @@ mod tests {
             theme: ThemePreference::Dark,
             language: LanguagePreference::Zh,
             number_units: UnitPreference::En,
-            lan_address: Some("192.168.1.4".to_owned()),
+            external_address: Some("192.168.1.4".to_owned()),
         };
         assert_eq!(prefs.effective_lang(Lang::En), Lang::Zh);
-        assert_eq!(prefs.preferred_lan_address(), Some("192.168.1.4"));
+        assert_eq!(prefs.preferred_external_address(), Some("192.168.1.4"));
         let auto = UiPrefs {
-            lan_address: Some("   ".to_owned()),
+            external_address: Some("   ".to_owned()),
             ..UiPrefs::default()
         };
-        assert_eq!(auto.preferred_lan_address(), None);
+        assert_eq!(auto.preferred_external_address(), None);
     }
 
     #[test]

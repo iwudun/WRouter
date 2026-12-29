@@ -18,10 +18,10 @@ pub struct Ports {
     pub extra: Map<String, Value>,
 }
 
-/// 局域网端点（`GatewayNetworkEndpoint`）。
+/// 外部网关端点（`GatewayExternalEndpoint`）。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GatewayNetworkEndpoint {
+pub struct GatewayExternalEndpoint {
     #[serde(default)]
     pub address: String,
     #[serde(default)]
@@ -63,7 +63,7 @@ pub struct GatewayStatus {
     #[serde(default)]
     pub generated_config_file: String,
     #[serde(default)]
-    pub network_endpoints: Vec<GatewayNetworkEndpoint>,
+    pub external_endpoints: Vec<GatewayExternalEndpoint>,
     #[serde(default)]
     pub ports: Ports,
     #[serde(default)]
@@ -72,13 +72,6 @@ pub struct GatewayStatus {
     pub compat_gateway: Value,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
-}
-
-impl GatewayStatus {
-    /// 局域网端点非空列表（仅非回环监听时有值）。
-    pub fn lan_endpoints(&self) -> &[GatewayNetworkEndpoint] {
-        &self.network_endpoints
-    }
 }
 
 /// `getAppInfo` 回包。
@@ -136,7 +129,7 @@ pub struct RuntimeControl {
     #[serde(default)]
     pub gateway_bind_host: String,
     #[serde(default)]
-    pub network_endpoints: Vec<GatewayNetworkEndpoint>,
+    pub external_endpoints: Vec<GatewayExternalEndpoint>,
     #[serde(default)]
     pub management_endpoint: String,
     /// `env` | `config` | `default`。
@@ -159,7 +152,7 @@ pub struct ApplyGatewayAddressResult {
     #[serde(default)]
     pub gateway_bind_host: String,
     #[serde(default)]
-    pub network_endpoints: Vec<GatewayNetworkEndpoint>,
+    pub external_endpoints: Vec<GatewayExternalEndpoint>,
     #[serde(default)]
     pub management_endpoint: String,
     #[serde(default)]
@@ -213,7 +206,7 @@ mod tests {
             "lastError": null,
             "coreManagedExternally": false,
             "generatedConfigFile": "",
-            "networkEndpoints": [{
+            "externalEndpoints": [{
                 "address": "192.168.1.5",
                 "interfaceName": "Wi-Fi",
                 "endpoint": "http://192.168.1.5:3460",
@@ -232,10 +225,10 @@ mod tests {
         assert!(status.gateway_enabled);
         assert_eq!(status.last_error, None);
         assert!(!status.core_managed_externally);
-        assert_eq!(status.network_endpoints.len(), 1);
-        assert_eq!(status.network_endpoints[0].interface_name, "Wi-Fi");
-        assert!(status.network_endpoints[0].recommended);
-        assert!(!status.network_endpoints[0].virtual_adapter);
+        assert_eq!(status.external_endpoints.len(), 1);
+        assert_eq!(status.external_endpoints[0].interface_name, "Wi-Fi");
+        assert!(status.external_endpoints[0].recommended);
+        assert!(!status.external_endpoints[0].virtual_adapter);
         assert_eq!(status.ports.web, 3462);
         assert_eq!(status.data_dir, "/data");
         assert_eq!(serde_json::to_value(&status).unwrap(), sample);
@@ -256,7 +249,7 @@ mod tests {
             "gatewayError": null,
             "gatewayEndpoint": "http://127.0.0.1:3460",
             "gatewayBindHost": "127.0.0.1",
-            "networkEndpoints": [],
+            "externalEndpoints": [],
             "managementEndpoint": "http://127.0.0.1:3462",
             "gatewayAddressSource": "default"
         });
@@ -297,7 +290,7 @@ mod tests {
             "state": "running",
             "gatewayEndpoint": "http://127.0.0.1:3460",
             "gatewayBindHost": "127.0.0.1",
-            "networkEndpoints": [],
+            "externalEndpoints": [],
             "managementEndpoint": "http://127.0.0.1:3462",
             "gatewayAddressSource": "config"
         });

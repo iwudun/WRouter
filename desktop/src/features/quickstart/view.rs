@@ -5,7 +5,7 @@ use cpui::{Style, Ui, accesskit::Role};
 use wr_viewmodel::api_keys::{
     ApiKeyExpirationStatus, api_key_expiration_status, create_api_key_list,
 };
-use wr_viewmodel::dto::{AppConfig, GatewayNetworkEndpoint, GatewayProviderConfig};
+use wr_viewmodel::dto::{AppConfig, GatewayExternalEndpoint, GatewayProviderConfig};
 use wr_viewmodel::format::NumberUnitLocale;
 
 use crate::features::config::ConfigPhase;
@@ -27,23 +27,23 @@ pub struct QuickstartInput<'a> {
     pub config: Option<&'a AppConfig>,
     pub config_phase: &'a ConfigPhase,
     pub endpoint: &'a str,
-    pub lan_endpoint: Option<&'a GatewayNetworkEndpoint>,
+    pub external_endpoint: Option<&'a GatewayExternalEndpoint>,
     pub running: bool,
     /// 当前网关端口（快捷开关切换监听地址时复用）。
     pub gateway_port: Option<u16>,
-    /// 局域网网关是否开启（依据已生效绑定主机）。
-    pub lan_enabled: bool,
+    /// 外部网关是否开启（依据已生效绑定主机）。
+    pub external_enabled: bool,
     /// 快捷开关不可用原因（环境变量锁定 / 暂停 / 切换中 / 无控制状态）。
-    pub lan_toggle_disabled: bool,
-    pub lan_toggle_hint: Option<TextKey>,
-    pub lan_error: Option<&'a str>,
+    pub external_toggle_disabled: bool,
+    pub external_toggle_hint: Option<TextKey>,
+    pub external_error: Option<&'a str>,
 }
 
 /// 快速开始页产出的意图。
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct QuickstartOutcome {
     pub navigate: Option<Route>,
-    /// 局域网快捷开关：应用新的网关监听地址（host, port）。
+    /// 外部网关快捷开关：应用新的网关监听地址（host, port）。
     pub apply_gateway_address: Option<(String, u16)>,
 }
 

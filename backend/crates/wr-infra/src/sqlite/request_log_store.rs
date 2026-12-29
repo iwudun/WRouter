@@ -1191,7 +1191,7 @@ impl RequestLogStore for SqliteStore {
         };
         let model_filter = str_or_empty(map.get("model")).trim().to_owned();
         let credential_filter = str_or_empty(map.get("credential")).trim().to_owned();
-        // 20261226_02：来源（local / lan）与请求方式（stream 布尔）。
+        // 20261226_02：来源（local / external）与请求方式（stream 布尔）。
         let source_filter = str_or_empty(map.get("source")).trim().to_ascii_lowercase();
         let stream_filter = map.get("stream").and_then(Value::as_bool);
         let mut page = positive_int(map.get("page"), 1, None);
@@ -1907,8 +1907,10 @@ fn call_log_entry(
         ("client", opt_text("client")),
         ("apiKeyId", opt_text("api_key_id")),
         ("apiKeyName", opt_text("api_key_name")),
-        // 20261226_01:请求来源（local / lan）；旧行缺键落 null。
+        // 20261226_01:请求来源（local / external）；旧行缺键落 null。
         ("requestSource", opt_text("request_source")),
+        // 20261228:调用方 IP（payload 键 caller_ip）；旧行缺键落 null。
+        ("callerIp", opt_text("caller_ip")),
         ("statusCode", Value::from(status)),
         ("ok", Value::Bool(ok)),
         ("status", Value::String(status_text.to_owned())),

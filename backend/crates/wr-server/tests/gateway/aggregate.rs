@@ -101,18 +101,16 @@ async fn aggregate_appears_in_models_list_and_routes_first_target() {
     .await;
 
     // /v1/models 含聚合名(owned_by=wrouter,available 静态标记)。
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri("/v1/models")
-                .header("authorization", "Bearer test-token")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let request = attach_peer(
+        Request::builder()
+            .method("GET")
+            .uri("/v1/models")
+            .header("authorization", "Bearer test-token")
+            .body(Body::empty())
+            .unwrap(),
+        LOOPBACK_PEER,
+    );
+    let response = app.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let list: Value = serde_json::from_slice(&bytes).unwrap();

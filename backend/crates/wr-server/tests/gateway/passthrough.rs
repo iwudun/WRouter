@@ -102,7 +102,7 @@ async fn streaming_native_raw_relays_upstream_bytes() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -111,6 +111,7 @@ async fn streaming_native_raw_relays_upstream_bytes() {
             json!({"model": "prov-test/m-test", "messages": [], "stream": true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
@@ -152,7 +153,7 @@ async fn streaming_emits_single_finish_reason_matching_upstream() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -161,6 +162,7 @@ async fn streaming_emits_single_finish_reason_matching_upstream() {
             json!({"model": "prov-test/m-test", "messages": [], "stream": true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

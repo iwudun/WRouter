@@ -35,6 +35,7 @@ pub mod cache_prefix;
 pub mod configuration;
 pub mod digest;
 pub mod gateway;
+pub mod ip_match;
 pub mod json_py;
 pub mod observability;
 pub mod policy;

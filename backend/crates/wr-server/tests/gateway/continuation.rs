@@ -102,7 +102,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/messages")
         .header("content-type", "application/json")
@@ -117,6 +117,7 @@ event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

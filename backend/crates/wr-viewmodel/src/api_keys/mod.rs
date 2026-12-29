@@ -50,5 +50,6 @@ pub use types::{
 };
 
 pub use utils::{
-    generate_api_key_id, generate_api_key_value, mask_api_key, positive_integer, positive_number,
+    format_allowed_ips, generate_api_key_id, generate_api_key_value, mask_api_key,
+    parse_allowed_ips, positive_integer, positive_number,
 };

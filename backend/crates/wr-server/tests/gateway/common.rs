@@ -222,6 +222,17 @@ pub(super) fn test_settings() -> wr_server::settings::Settings {
 /// internal token(`test_settings` 的 `auth_token="test-token"`,恒放行);
 /// 认证专项测试改用 `send_json_no_auth` 精确控制请求头(含“无凭据→401”)。
 pub(super) const INTERNAL_AUTH: (&str, &str) = ("authorization", "Bearer test-token");
+/// 测试用回环对端地址（internal 管理 token 仅限回环来源）。
+pub(super) const LOOPBACK_PEER: &str = "127.0.0.1:43210";
+
+/// 给请求注入连接对端地址（模拟 `ConnectInfo<SocketAddr>`）。
+pub(super) fn attach_peer(mut request: axum::http::Request<Body>, peer: &str) -> axum::http::Request<Body> {
+    let addr: std::net::SocketAddr = peer.parse().expect("peer address");
+    request
+        .extensions_mut()
+        .insert(axum::extract::ConnectInfo(addr));
+    request
+}
 
 pub(super) fn has_auth_header(headers: &[(&str, &str)]) -> bool {
     headers.iter().any(|(name, _)| {
@@ -238,10 +249,17 @@ pub(super) async fn send_json(
     headers: &[(&str, &str)],
 ) -> (StatusCode, Value, axum::http::HeaderMap) {
     let mut effective = headers.to_vec();
-    if !has_auth_header(headers) {
+    let injected = !has_auth_header(headers);
+    if injected {
         effective.push(INTERNAL_AUTH);
     }
-    send_json_no_auth(app, path, body, &effective).await
+    // internal 管理 token 仅限回环来源：自动注入或显式携带时补回环对端地址。
+    let uses_internal = injected
+        || effective
+            .iter()
+            .any(|(_, value)| *value == INTERNAL_AUTH.1 || *value == "test-token");
+    let peer = uses_internal.then_some(LOOPBACK_PEER);
+    send_json_request(app, peer, path, body, &effective).await
 }
 
 /// 原样发送(不注入凭据)——认证专项测试用。
@@ -255,7 +273,7 @@ pub(super) async fn send_json_no_auth(
 }
 
 /// 指定连接对端地址（20261226_01：注入 `ConnectInfo<SocketAddr>`，
-/// `None` 等同缺失扩展，提取器按局域网 fail-closed）。
+/// `None` 等同缺失扩展，提取器按外部 fail-closed）。
 pub(super) async fn send_json_no_auth_from(
     app: axum::Router,
     peer: Option<&str>,
@@ -359,6 +377,7 @@ pub(super) async fn send_stream_body_path(
         .header(INTERNAL_AUTH.0, INTERNAL_AUTH.1)
         .body(Body::from(body.to_string()))
         .unwrap();
+    let request = attach_peer(request, LOOPBACK_PEER);
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let headers = response.headers().clone();
@@ -394,6 +413,7 @@ pub(super) async fn send_stream_internal_path(
             json!({"model": model, "messages": [], "stream": true}).to_string(),
         ))
         .unwrap();
+    let request = attach_peer(request, LOOPBACK_PEER);
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

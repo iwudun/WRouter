@@ -99,6 +99,29 @@ pub(super) fn datetime_local_value_from_iso(value: Option<&str>, now: DateTime<L
 // 掩码与随机生成
 // ---------------------------------------------------------------------------
 
+/// 解析密钥 IP 白名单输入（逗号/分号/空白分隔的 IP 或 CIDR）。
+/// 非法项返回 `None`；空输入返回 `Some(vec![])`；重复项去重保序。
+pub fn parse_allowed_ips(text: &str) -> Option<Vec<String>> {
+    let mut result: Vec<String> = Vec::new();
+    for token in text.split(|ch: char| ch == ',' || ch == ';' || ch.is_whitespace()) {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        crate::IpCidr::parse(trimmed)?;
+        let value = trimmed.to_owned();
+        if !result.contains(&value) {
+            result.push(value);
+        }
+    }
+    Some(result)
+}
+
+/// IP 白名单列表 → 输入框展示文本。
+pub fn format_allowed_ips(ips: &[String]) -> String {
+    ips.join(", ")
+}
+
 /// 密钥掩码（`maskApiKey`）：≤12 字符全掩；否则保留头 6 尾 4。
 pub fn mask_api_key(value: &str) -> String {
     let trimmed = value.trim();

@@ -48,8 +48,8 @@ pub async fn svc_gateway_status(state: &AdminState) -> Value {
         // 前端据此决定「退出」按钮是「退出应用」还是「停止服务」。
         "coreManagedExternally": s.managed_by.can_stop_from_page(),
         "generatedConfigFile": "",
-        // 其他电脑可用的局域网端点(回环监听时为空)。
-        "networkEndpoints": crate::lan::network_endpoints(&address.host, address.port),
+        // 其他设备可用的外部网关端点(回环监听时为空)。
+        "externalEndpoints": crate::external::external_endpoints(&address.host, address.port),
         "ports": {
             "gateway": address.port,
             "web": s.web_port,

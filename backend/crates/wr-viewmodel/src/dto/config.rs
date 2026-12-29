@@ -250,9 +250,12 @@ pub struct ApiKeyConfig {
     pub enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub models: Option<Vec<String>>,
-    /// 允许的请求来源（`local` / `lan`；缺失 = 全部来源，20261226_01）。
+    /// 允许的请求来源（`local` / `external`；缺失 = 全部来源，20261226_01）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_source: Option<String>,
+    /// 允许的调用方 IP / CIDR 列表（`allowedIps`；缺失或空 = 不限制，20261228）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_ips: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<ApiKeyLimitConfig>,
     #[serde(flatten)]
@@ -308,6 +311,17 @@ pub struct ProviderProxyOverride {
     pub extra: Map<String, Value>,
 }
 
+/// 全局访问控制配置（`security` 块）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityConfig {
+    /// 全局 IP / CIDR 黑名单（`blockedIps`）。
+    #[serde(default)]
+    pub blocked_ips: Vec<String>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
 /// 全局配置（`getConfig` / `saveConfig` 回包）。
 ///
 /// 顶层的 `version` / `preferredProvider` / `Providers` / `APIKEYS` /
@@ -359,6 +373,9 @@ pub struct AppConfig {
     pub proxy: ProxyRuntimeConfig,
     #[serde(default)]
     pub observability: ObservabilityConfig,
+    /// 全局访问控制（`security.blockedIps` 黑名单）；旧配置缺失为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security: Option<SecurityConfig>,
     #[serde(rename = "Router", default)]
     pub router: RouterConfig,
     #[serde(flatten)]
@@ -510,6 +527,7 @@ mod tests {
                 "fallback": {"mode": "model-chain", "models": ["p1/m2"], "retryCount": 2, "fallbackExtra": 1},
                 "routerExtra": 1
             },
+            "security": {"blockedIps": ["10.0.0.0/8"], "securityExtra": true},
             "unknownTopLevel": {"keep": true}
         })
     }
@@ -569,6 +587,8 @@ mod tests {
         assert_eq!(parsed.proxy.presets.as_ref().unwrap()[0].id, "clash");
         assert_eq!(parsed.proxy.upstream.as_ref().unwrap().preset_id, "clash");
         assert_eq!(parsed.observability.capture_bodies, Some(true));
+        let security = parsed.security.as_ref().expect("security 块应解析");
+        assert_eq!(security.blocked_ips, vec!["10.0.0.0/8".to_owned()]);
     }
 
     #[test]

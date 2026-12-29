@@ -101,8 +101,8 @@ fn source_and_stream_filters_reset_page_and_serialize() {
     assert!(state.set_stream(None));
     assert!(state.filter.args().get("stream").is_none());
 
-    assert!(state.set_source(Some(RequestSource::Lan)));
-    assert_eq!(state.filter.args()["source"], json!("lan"));
+    assert!(state.set_source(Some(RequestSource::External)));
+    assert_eq!(state.filter.args()["source"], json!("external"));
     assert!(state.set_source(None));
     assert!(state.filter.args().get("source").is_none());
     assert!(!state.set_source(None));

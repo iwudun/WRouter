@@ -87,7 +87,7 @@ async fn concurrency_stream_rejects_with_sse_envelope() {
     let first = {
         let app = app.clone();
         tokio::spawn(async move {
-            let request = Request::builder()
+            let mut request = Request::builder()
                 .method("POST")
                 .uri("/v1/chat/completions")
                 .header("content-type", "application/json")
@@ -97,12 +97,13 @@ async fn concurrency_stream_rejects_with_sse_envelope() {
                         .to_string(),
                 ))
                 .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
             let response = (*app).clone().oneshot(request).await.unwrap();
             response.into_body().collect().await.unwrap().to_bytes()
         })
     };
     tokio::time::sleep(std::time::Duration::from_millis(40)).await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -111,6 +112,7 @@ async fn concurrency_stream_rejects_with_sse_envelope() {
             json!({"model": "prov-test/m-test", "messages": [], "stream": true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = (*app).clone().oneshot(request).await.unwrap();
     assert_eq!(
         response.status(),

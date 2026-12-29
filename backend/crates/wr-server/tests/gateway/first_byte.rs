@@ -62,7 +62,7 @@ async fn streaming_first_byte_ms_fixed_at_first_content() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -71,6 +71,7 @@ async fn streaming_first_byte_ms_fixed_at_first_content() {
             json!({"model": "prov-test/m-test", "messages": [], "stream": true}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let request_id = response

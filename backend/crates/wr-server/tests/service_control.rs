@@ -258,8 +258,8 @@ fn apply_gateway_address_rebinds_and_persists() {
         "回执未报告实际绑定地址: {response}"
     );
     assert!(
-        response.contains("\"networkEndpoints\":[]"),
-        "回环地址不应报告局域网端点: {response}"
+        response.contains("\"externalEndpoints\":[]"),
+        "回环地址不应报告外部网关端点: {response}"
     );
     assert!(
         wait_for_gateway_closed(old_port, Duration::from_secs(15)),
@@ -355,12 +355,12 @@ fn apply_gateway_address_same_port_switches_host() {
 
     // 同端口 127.0.0.1 → 0.0.0.0：新旧绑定地址重叠，不能预绑定，
     // 必须排空旧监听后重绑，不能报 EADDRINUSE。
-    let to_lan = format!("[{{\"host\":\"0.0.0.0\",\"port\":{gateway_port}}}]");
+    let to_external = format!("[{{\"host\":\"0.0.0.0\",\"port\":{gateway_port}}}]");
     let response = rpc_call(
         web_port,
         "test-service-control-token",
         "applyGatewayAddress",
-        &to_lan,
+        &to_external,
     )
     .expect("同端口切 0.0.0.0 请求失败");
     assert!(
@@ -503,7 +503,7 @@ fn runtime_control_reports_capabilities() {
         response.contains("\"exitAction\":\"stopService\""),
         "独立进程下 exitAction 应为 stopService: {response}"
     );
-    // 回环监听:展示端点为本机回环、实际绑定地址回传、无局域网端点。
+    // 回环监听:展示端点为本机回环、实际绑定地址回传、无外部网关端点。
     assert!(
         response.contains("\"gatewayEndpoint\":\"http://127.0.0.1:"),
         "gatewayEndpoint 应为回环地址: {response}"
@@ -513,8 +513,8 @@ fn runtime_control_reports_capabilities() {
         "gatewayBindHost 应为 127.0.0.1: {response}"
     );
     assert!(
-        response.contains("\"networkEndpoints\":[]"),
-        "回环监听不应有局域网端点: {response}"
+        response.contains("\"externalEndpoints\":[]"),
+        "回环监听不应有外部网关端点: {response}"
     );
     assert!(
         response.contains("\"managementEndpoint\":\"http://127.0.0.1:"),

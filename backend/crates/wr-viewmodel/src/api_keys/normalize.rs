@@ -43,6 +43,7 @@ pub fn normalize_api_keys(values: &Value, legacy_key: Option<&str>) -> Vec<ApiKe
             enabled,
             models,
             allowed_source: api_key.allowed_source,
+            allowed_ips: api_key.allowed_ips,
             limits: api_key.limits,
             extra: Map::new(),
         });
@@ -94,12 +95,29 @@ pub fn normalize_api_key_config(value: &Value, index: usize) -> Option<ApiKeyCon
     } else {
         None
     };
-    // `allowedSource` 仅认 `local` / `lan`；缺失或未知值归一为「全部」。
+    // `allowedSource` 仅认 `local` / `external`；缺失或未知值归一为「全部」。
     let allowed_source = value
         .get("allowedSource")
         .and_then(|item| item.as_str())
         .and_then(RequestSource::parse)
         .map(|source| source.as_str().to_owned());
+    // `allowedIps`：字符串数组，trim 后去空保留（非法项保留给输入校验提示）。
+    let allowed_ips = value
+        .get("allowedIps")
+        .and_then(|item| item.as_array())
+        .map(|items| {
+            let mut result: Vec<String> = Vec::new();
+            for item in items {
+                let Some(text) = item.as_str() else { continue };
+                let trimmed = text.trim();
+                if trimmed.is_empty() || result.iter().any(|existing| existing == trimmed) {
+                    continue;
+                }
+                result.push(trimmed.to_owned());
+            }
+            result
+        });
+    let allowed_ips = allowed_ips.filter(|items| !items.is_empty());
     Some(ApiKeyConfig {
         id: Some(id),
         key: Some(key),
@@ -113,6 +131,7 @@ pub fn normalize_api_key_config(value: &Value, index: usize) -> Option<ApiKeyCon
             Some(models)
         },
         allowed_source,
+        allowed_ips,
         limits,
         extra: Map::new(),
     })
@@ -174,6 +193,7 @@ pub fn create_api_key_list(config: &AppConfig) -> Vec<ApiKeyListItem> {
                 .unwrap_or_else(|| format!("Routing Key {}", index + 1));
             ApiKeyListItem {
                 allowed_source: key.allowed_source.as_deref().and_then(RequestSource::parse),
+                allowed_ips: key.allowed_ips.clone().unwrap_or_default(),
                 created_at: key.created_at.clone(),
                 enabled: key.enabled != Some(false),
                 expires_at: key.expires_at.clone(),

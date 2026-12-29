@@ -154,13 +154,23 @@ async fn send_json(
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }
+    let uses_internal = !has_auth_header(headers)
+        || headers.iter().any(|(_, value)| {
+            *value == INTERNAL_AUTH.1 || *value == "test-token"
+        });
     if !has_auth_header(headers) {
         builder = builder.header(INTERNAL_AUTH.0, INTERNAL_AUTH.1);
     }
-    let response = app
-        .oneshot(builder.body(Body::from(body.to_string())).unwrap())
-        .await
-        .unwrap();
+    let mut request = builder.body(Body::from(body.to_string())).unwrap();
+    if uses_internal {
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                43210,
+            ))));
+    }
+    let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -182,13 +192,23 @@ async fn send_raw_capture_body(
     for (name, value) in headers {
         builder = builder.header(*name, *value);
     }
+    let uses_internal = !has_auth_header(headers)
+        || headers.iter().any(|(_, value)| {
+            *value == INTERNAL_AUTH.1 || *value == "test-token"
+        });
     if !has_auth_header(headers) {
         builder = builder.header(INTERNAL_AUTH.0, INTERNAL_AUTH.1);
     }
-    let response = app
-        .oneshot(builder.body(Body::from(body.to_string())).unwrap())
-        .await
-        .unwrap();
+    let mut request = builder.body(Body::from(body.to_string())).unwrap();
+    if uses_internal {
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                43210,
+            ))));
+    }
+    let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     (status, String::from_utf8_lossy(&bytes).into_owned())

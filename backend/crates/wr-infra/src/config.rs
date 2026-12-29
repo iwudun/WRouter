@@ -16,6 +16,7 @@ use crate::python_semantics::{
     get_key_chain, get_truthy_chain, py_bool, py_float, py_int, py_str, try_truthy_chain,
 };
 use wr_domain::configuration::normalize_theme;
+use wr_domain::ip_match::IpCidr;
 use wr_domain::policy::PolicyEffect;
 
 #[derive(Debug, thiserror::Error)]
@@ -700,6 +701,69 @@ impl ProviderRecord {
     }
 }
 
+/// 全局访问控制配置（`security` 块）：IP/CIDR 黑名单。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SecurityConfig {
+    /// 全局 IP/CIDR 黑名单（`security.blockedIps`），保存后随配置热加载。
+    pub blocked_ips: Vec<String>,
+}
+
+impl SecurityConfig {
+    fn from_object(value: Option<&Value>, path: &str) -> Result<Self, ConfigError> {
+        let Some(v) = value else {
+            return Ok(Self::default());
+        };
+        let Some(map) = v.as_object() else {
+            return Err(ConfigError::invalid(path, "必须是对象"));
+        };
+        let blocked_ips = match map.get("blockedIps").unwrap_or(&Value::Null) {
+            Value::Null => Vec::new(),
+            Value::Array(items) => {
+                let mut result = Vec::new();
+                for (index, item) in items.iter().enumerate() {
+                    let entry_path = key_path(path, &format!("blockedIps[{index}]"));
+                    let Some(text) = item.as_str() else {
+                        return Err(ConfigError::invalid(entry_path, "必须是字符串"));
+                    };
+                    let trimmed = text.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if IpCidr::parse(trimmed).is_none() {
+                        return Err(ConfigError::invalid(
+                            entry_path,
+                            format!("不是合法 IP 或 CIDR: {trimmed}"),
+                        ));
+                    }
+                    result.push(trimmed.to_owned());
+                }
+                result
+            }
+            _ => {
+                return Err(ConfigError::invalid(
+                    key_path(path, "blockedIps"),
+                    "必须是数组",
+                ));
+            }
+        };
+        Ok(Self { blocked_ips })
+    }
+
+    fn to_dict(&self) -> Value {
+        let mut map = Map::new();
+        map.insert(
+            "blockedIps".to_owned(),
+            Value::Array(
+                self.blocked_ips
+                    .iter()
+                    .map(|ip| Value::String(ip.clone()))
+                    .collect(),
+            ),
+        );
+        Value::Object(map)
+    }
+}
+
 /// 镜像 Python `AppConfig`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppConfig {
@@ -734,6 +798,8 @@ pub struct AppConfig {
     pub gateway_address_present: bool,
     pub proxy: Map<String, Value>,
     pub observability: Map<String, Value>,
+    /// 全局访问控制（`security.blockedIps` 黑名单）。
+    pub security: SecurityConfig,
     pub router_fallback: Map<String, Value>,
 }
 
@@ -758,6 +824,7 @@ impl Default for AppConfig {
             gateway_address_present: false,
             proxy: Map::new(),
             observability: Map::new(),
+            security: SecurityConfig::default(),
             router_fallback: Map::new(),
         }
     }
@@ -887,6 +954,7 @@ impl AppConfig {
             gateway_address_present,
             proxy,
             observability,
+            security: SecurityConfig::from_object(root.get("security"), "security")?,
             router_fallback,
         })
     }
@@ -976,6 +1044,9 @@ impl AppConfig {
             "observability".to_owned(),
             Value::Object(self.observability.clone()),
         );
+        // 20261228:全局 IP 黑名单（security.blockedIps）必须显式写出，否则
+        // saveConfig 保存链路会把黑名单静默丢弃。
+        root.insert("security".to_owned(), self.security.to_dict());
         // Router 块:20261101_02 T3 起仅存全局失败回退。
         let mut router = Map::new();
         router.insert(

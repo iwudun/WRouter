@@ -32,7 +32,7 @@ async fn decisions_direct_passthrough() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/decisions")
         .header("content-type", "application/json")
@@ -46,6 +46,7 @@ async fn decisions_direct_passthrough() {
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -263,7 +264,7 @@ async fn systemone_translates_to_decisions_endpoint() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/systemone")
         .header("content-type", "application/json")
@@ -277,6 +278,7 @@ async fn systemone_translates_to_decisions_endpoint() {
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

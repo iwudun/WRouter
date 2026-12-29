@@ -486,6 +486,45 @@ pub fn validate_client_fingerprint_raw(
     Ok(())
 }
 
+/// 校验路由密钥的来源 / IP 限制字段（保存即拒非法值，避免落库后运行时
+/// fail-closed 把整条密钥锁死且用户看不到原因）。
+fn validate_api_key_restrictions(map: &serde_json::Map<String, Value>) -> Result<(), String> {
+    if let Some(value) = map.get("allowedSource") {
+        let valid = match value {
+            Value::Null => true,
+            Value::String(text) if text.trim().is_empty() => true,
+            Value::String(text) => wr_domain::request_source::RequestSource::parse(text).is_some(),
+            _ => false,
+        };
+        if !valid {
+            return Err("API key allowedSource must be 'local' or 'external'.".to_owned());
+        }
+    }
+    if let Some(value) = map.get("allowedIps") {
+        if value.is_null() {
+            return Ok(());
+        }
+        let Some(items) = value.as_array() else {
+            return Err("API key allowedIps must be an array of IP or CIDR strings.".to_owned());
+        };
+        for item in items {
+            let Some(text) = item.as_str() else {
+                return Err("API key allowedIps must be an array of IP or CIDR strings.".to_owned());
+            };
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if wr_domain::ip_match::IpCidr::parse(trimmed).is_none() {
+                return Err(format!(
+                    "API key allowedIps entry is not a valid IP or CIDR: {trimmed}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `saveApiKeys`:归一化(key trim 非空、按 id 去重末位胜)+ 剪路由绑定
 /// (镜像 config_service.save_api_keys + _strip_key_bindings)。
 async fn save_api_keys(state: &AdminState, args: &[Value]) -> Result<Value, String> {
@@ -508,6 +547,7 @@ async fn save_api_keys(state: &AdminState, args: &[Value]) -> Result<Value, Stri
         if key.is_empty() {
             continue; // 空 key 条目跳过
         }
+        validate_api_key_restrictions(map)?;
         let mut item = map.clone();
         item.insert("key".to_owned(), Value::String(key.to_owned()));
         let id = item

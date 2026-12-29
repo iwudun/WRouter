@@ -33,10 +33,23 @@ async fn post_raw(
     }) {
         builder = builder.header(INTERNAL_AUTH.0, INTERNAL_AUTH.1);
     }
-    let response = app
-        .oneshot(builder.body(Body::from(body)).unwrap())
-        .await
-        .unwrap();
+    let mut request = builder.body(Body::from(body)).unwrap();
+    let uses_internal = !headers.iter().any(|(name, _)| {
+        name.eq_ignore_ascii_case("authorization")
+            || name.eq_ignore_ascii_case("x-api-key")
+            || name.eq_ignore_ascii_case("api-key")
+    }) || headers
+        .iter()
+        .any(|(_, value)| *value == INTERNAL_AUTH.1 || *value == "test-token");
+    if uses_internal {
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                43100,
+            ))));
+    }
+    let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     let headers = response.headers().clone();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

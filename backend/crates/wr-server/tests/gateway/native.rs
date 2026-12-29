@@ -23,7 +23,7 @@ async fn non_stream_native_raw_preserves_upstream_bytes() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
@@ -32,6 +32,7 @@ async fn non_stream_native_raw_preserves_upstream_bytes() {
             json!({"model":"prov-test/m-test","messages":[]}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -60,13 +61,14 @@ async fn native_request_patches_only_model_span() {
     )
     .await;
     let client_raw = "{ \"model\" : \"prov-test/m-test\" , \"messages\":[{\"role\":\"user\",\"content\":\"hi\"}] , \"temperature\":0.70 , \"stream\":false }\n";
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
         .header(INTERNAL_AUTH.0, INTERNAL_AUTH.1)
         .body(Body::from(client_raw))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let _ = response.into_body().collect().await.unwrap();
@@ -184,7 +186,7 @@ async fn streaming_native_gemini_raw_preserves_bytes() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1beta/models/prov-test/m-test:streamGenerateContent")
         .header("content-type", "application/json")
@@ -193,6 +195,7 @@ async fn streaming_native_gemini_raw_preserves_bytes() {
             json!({"contents":[{"parts":[{"text":"hi"}]}]}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -224,7 +227,7 @@ async fn interactions_streaming_native_raw_preserves_bytes() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/interactions")
         .header("content-type", "application/json")
@@ -238,6 +241,7 @@ async fn interactions_streaming_native_raw_preserves_bytes() {
             .to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
@@ -262,7 +266,7 @@ async fn non_stream_embeddings_native_raw_preserves_bytes() {
         json!([]),
     )
     .await;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method("POST")
         .uri("/v1/embeddings")
         .header("content-type", "application/json")
@@ -271,6 +275,7 @@ async fn non_stream_embeddings_native_raw_preserves_bytes() {
             json!({"model":"prov-test/m-test","input":"hi"}).to_string(),
         ))
         .unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 43100))));
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();

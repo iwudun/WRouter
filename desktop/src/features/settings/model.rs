@@ -48,6 +48,13 @@ pub fn update_cost(config: &mut AppConfig, edit: impl FnOnce(&mut CostConfig)) {
     config.cost = normalize_cost_config(next);
 }
 
+/// 更新全局 IP 黑名单（`security.blockedIps`），保留 `security` 块里的未知字段。
+pub fn set_security_blocked_ips(config: &mut AppConfig, blocked_ips: Vec<String>) {
+    let mut next = config.security.clone().unwrap_or_default();
+    next.blocked_ips = blocked_ips;
+    config.security = Some(next);
+}
+
 pub fn update_proxy_presets(config: &mut AppConfig, presets: Vec<ProxyPreset>) {
     update_proxy(config, |proxy| {
         proxy.presets = Some(presets);

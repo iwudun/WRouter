@@ -221,9 +221,12 @@ pub struct CallLogEntry {
     pub api_key_id: Option<String>,
     #[serde(default)]
     pub api_key_name: Option<String>,
-    /// 请求来源（`local` / `lan`；旧行缺失为 `None`，20261226_01）。
+    /// 请求来源（`local` / `external`；旧行缺失为 `None`，20261226_01）。
     #[serde(default)]
     pub request_source: Option<String>,
+    /// 调用方 TCP 对端 IP（旧行缺失为 `None`，20261228）。
+    #[serde(default)]
+    pub caller_ip: Option<String>,
     #[serde(default)]
     pub base_model: String,
     #[serde(default)]
@@ -560,6 +563,7 @@ mod tests {
                 "apiKeyId": "key-1",
                 "apiKeyName": "Key One",
                 "requestSource": "local",
+                "callerIp": "127.0.0.1",
                 "reasoningEffort": "high",
                 "error": null,
                 "endReason": "stop",
@@ -607,6 +611,7 @@ mod tests {
         assert_eq!(entry.id, 42);
         assert_eq!(entry.request_id, "req-1");
         assert_eq!(entry.request_source.as_deref(), Some("local"));
+        assert_eq!(entry.caller_ip.as_deref(), Some("127.0.0.1"));
         assert_eq!(entry.status, "completed");
         assert_eq!(entry.sent_ms, Some(Some(10.0)));
         assert_eq!(entry.queued_ms, Some(None));

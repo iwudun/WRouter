@@ -53,8 +53,10 @@ pub struct InFlightRequest {
     pub stream: bool,
     pub api_key_id: Option<String>,
     pub api_key_name: Option<String>,
-    /// 请求来源（本地 / 局域网；在途行快照键 `requestSource`）。
+    /// 请求来源（本地 / 外部；在途行快照键 `requestSource`）。
     pub request_source: RequestSource,
+    /// 调用方 TCP 对端 IP（在途行快照键 `callerIp`；无连接信息时 None）。
+    pub caller_ip: Option<std::net::IpAddr>,
     /// 客户端请求体里的思考强度(归一枚举词;无则 None)。
     pub reasoning_effort: Option<String>,
     /// 登记时刻(`%Y-%m-%dT%H:%M:%SZ`,与落库行 created_at 同形)。
@@ -201,6 +203,13 @@ fn snapshot_row(request_id: &str, entry: &InFlightRequest) -> Value {
         "requestSource".to_owned(),
         Value::String(entry.request_source.as_str().to_owned()),
     );
+    row.insert(
+        "callerIp".to_owned(),
+        entry
+            .caller_ip
+            .map(|ip| Value::String(ip.to_string()))
+            .unwrap_or(Value::Null),
+    );
     row.insert("protocol".to_owned(), Value::String(entry.protocol.clone()));
     row.insert("endpointPath".to_owned(), Value::String(String::new()));
     row.insert("method".to_owned(), Value::String("POST".to_owned()));
@@ -280,6 +289,7 @@ mod tests {
             api_key_id: Some("k1".to_owned()),
             api_key_name: Some("golden".to_owned()),
             request_source: RequestSource::Local,
+            caller_ip: Some("127.0.0.1".parse().unwrap()),
             reasoning_effort: Some("high".to_owned()),
             created_at: "2026-09-26T00:00:00Z".to_owned(),
             started_at: Instant::now(),

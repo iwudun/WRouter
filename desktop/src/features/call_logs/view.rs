@@ -171,7 +171,7 @@ fn toolbar(
                     .push(CallLogsAction::Fetch { manual: false });
             }
 
-            // 来源筛选（全部来源 / 本地 / 局域网）。
+            // 来源筛选（全部来源 / 本地 / 外部）。
             let mut source = state.filter.source;
             let source_pairs: Vec<(Option<RequestSource>, String)> = vec![
                 (None, t(lang, TextKey::AllSources).to_owned()),
@@ -180,8 +180,8 @@ fn toolbar(
                     t(lang, TextKey::SourceLocal).to_owned(),
                 ),
                 (
-                    Some(RequestSource::Lan),
-                    t(lang, TextKey::SourceLan).to_owned(),
+                    Some(RequestSource::External),
+                    t(lang, TextKey::SourceExternal).to_owned(),
                 ),
             ];
             let source_aria = t(lang, TextKey::FilterCallLogSource).to_owned();

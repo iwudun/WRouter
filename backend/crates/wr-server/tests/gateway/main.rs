@@ -38,6 +38,7 @@ mod errors;
 mod fingerprint;
 mod first_byte;
 mod interactions;
+mod ip_filter;
 mod keepalive;
 mod native;
 mod passthrough;

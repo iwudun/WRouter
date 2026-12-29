@@ -158,8 +158,8 @@ pub struct SettingsUiState {
     pub address_draft_dirty: bool,
     /// 上一次与草稿同步的配置 (host, port)；用于识别外部配置变化。
     pub address_synced: Option<(String, i64)>,
-    /// 局域网地址单选组当前键（空串 = 自动推荐；CPUI radio 组以字段地址为组键）。
-    pub lan_selection_key: String,
+    /// 外部网关地址单选组当前键（空串 = 自动推荐；CPUI radio 组以字段地址为组键）。
+    pub external_selection_key: String,
     /// 当前显示「已复制」的条目（同一时刻只有一个）。
     pub copied: Option<CopiedFeedback>,
     /// 退出 / 停止服务二次确认弹窗。
@@ -182,6 +182,8 @@ pub struct SettingsUiState {
     pub fallback_models_text: DraftText,
     pub retention_text: DraftText,
     pub rate_text: DraftText,
+    /// 全局 IP 黑名单多行文本（`security.blockedIps`）。
+    pub ip_blacklist_text: DraftText,
     /// 代理测试（单测 + 批量）统一序号源。
     pub next_test_seq: u64,
 }

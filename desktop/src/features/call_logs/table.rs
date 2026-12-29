@@ -89,7 +89,7 @@ pub fn header(ui: &mut Ui<'_>, lang: crate::ui::i18n::Lang, columns: &[Column]) 
     }
 }
 
-/// 请求 ID：全 ID + 复制；下方来源徽章（本地 / 局域网；旧行缺来源不显示）。
+/// 请求 ID：全 ID + 复制；下方来源徽章（本地 / 外部；旧行缺来源不显示）。
 fn log_cell_request_id(
     ui: &mut Ui<'_>,
     ctx: &CallLogsContext,
@@ -139,27 +139,41 @@ fn log_cell_request_id(
                             );
                         }
                     });
-                if let Some(source) = item
+                let source = item
                     .request_source
                     .as_deref()
-                    .and_then(RequestSource::parse)
-                {
-                    let (label_key, tooltip_key, badge_kind) = match source {
-                        RequestSource::Local => (
-                            TextKey::SourceLocal,
-                            TextKey::SourceLocalTooltip,
-                            crate::ui::theme::SourceBadge::Local,
-                        ),
-                        RequestSource::Lan => (
-                            TextKey::SourceLan,
-                            TextKey::SourceLanTooltip,
-                            crate::ui::theme::SourceBadge::Lan,
-                        ),
-                    };
-                    let scoped = crate::ui::theme::source_badge_theme(&theme, badge_kind);
-                    ui.with_theme(scoped, |ui| {
-                        ui.badge(t(lang, label_key))
-                            .tooltip(t(lang, tooltip_key).to_owned());
+                    .and_then(RequestSource::parse);
+                if source.is_some() || item.caller_ip.is_some() {
+                    ui.row().items_center().gap(4.0).children(|ui| {
+                        if let Some(source) = source {
+                            let (label_key, tooltip_key, badge_kind) = match source {
+                                RequestSource::Local => (
+                                    TextKey::SourceLocal,
+                                    TextKey::SourceLocalTooltip,
+                                    crate::ui::theme::SourceBadge::Local,
+                                ),
+                                RequestSource::External => (
+                                    TextKey::SourceExternal,
+                                    TextKey::SourceExternalTooltip,
+                                    crate::ui::theme::SourceBadge::External,
+                                ),
+                            };
+                            let scoped = crate::ui::theme::source_badge_theme(&theme, badge_kind);
+                            ui.with_theme(scoped, |ui| {
+                                ui.badge(t(lang, label_key))
+                                    .tooltip(t(lang, tooltip_key).to_owned());
+                            });
+                        }
+                        if let Some(ip) =
+                            item.caller_ip.as_deref().filter(|value| !value.is_empty())
+                        {
+                            ui.text(ip.to_owned())
+                                .mono()
+                                .text_size(10.5)
+                                .text_color(theme.muted_foreground)
+                                .truncate()
+                                .tooltip(ip.to_owned());
+                        }
                     });
                 }
             });

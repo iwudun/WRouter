@@ -1,17 +1,17 @@
-//! 局域网访问辅助:网卡地址枚举与「展示用端点」计算。
+//! 外部访问辅助:网卡地址枚举与「展示用端点」计算。
 //!
 //! 网关绑定通配地址(`0.0.0.0` / `::`)时,对客户端可用的地址不是
-//! `0.0.0.0` 本身,而是主机各网卡的局域网 IP;展示与接入引导统一走
+//! `0.0.0.0` 本身,而是主机各网卡的外部 IP;展示与接入引导统一走
 //! 本模块,避免 `http://0.0.0.0:3460` 这类不可用地址出现在界面上。
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
 
 use serde::Serialize;
 
-/// 其他电脑可用的网关端点(对应前端 `GatewayNetworkEndpoint`)。
+/// 其他电脑可用的网关端点(对应前端 `GatewayExternalEndpoint`)。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NetworkEndpoint {
+pub struct ExternalEndpoint {
     pub address: String,
     pub interface_name: String,
     pub endpoint: String,
@@ -67,7 +67,7 @@ fn format_endpoint(host: &str, port: u16) -> String {
     }
 }
 
-/// 枚举本机可供局域网访问的非回环 IPv4 地址(按 IP 排序、去重)。
+/// 枚举本机可供外部访问的非回环 IPv4 地址(按 IP 排序、去重)。
 ///
 /// 过滤回环、link-local(169.254.0.0/16)与未指定地址;接口名用于界面
 /// 区分多网卡(如「以太网」「WLAN」)。
@@ -137,14 +137,14 @@ fn wildcard_endpoints(
     port: u16,
     interfaces: &[LocalIpv4Interface],
     default_route: Option<Ipv4Addr>,
-) -> Vec<NetworkEndpoint> {
-    let mut entries: Vec<(LocalIpv4Interface, NetworkEndpoint)> = interfaces
+) -> Vec<ExternalEndpoint> {
+    let mut entries: Vec<(LocalIpv4Interface, ExternalEndpoint)> = interfaces
         .iter()
         .map(|interface| {
             let address = interface.ip.to_string();
             (
                 interface.clone(),
-                NetworkEndpoint {
+                ExternalEndpoint {
                     endpoint: format_endpoint(&address, port),
                     address,
                     interface_name: interface.name.clone(),
@@ -188,7 +188,7 @@ fn wildcard_endpoints(
 /// - 回环监听:空(没有对外暴露);
 /// - 通配监听(`0.0.0.0`):枚举本机所有非回环 IPv4 网卡,推荐地址排首位;
 /// - 指定非回环地址:返回该地址本身(接口名按枚举结果回填,未知留空)。
-pub fn network_endpoints(host: &str, port: u16) -> Vec<NetworkEndpoint> {
+pub fn external_endpoints(host: &str, port: u16) -> Vec<ExternalEndpoint> {
     let host = host.trim();
     if is_loopback_host(host) {
         return Vec::new();
@@ -205,7 +205,7 @@ pub fn network_endpoints(host: &str, port: u16) -> Vec<NetworkEndpoint> {
         .map(|interface| interface.name.clone())
         .unwrap_or_default();
     let virtual_adapter = is_virtual_adapter_name(&interface_name);
-    vec![NetworkEndpoint {
+    vec![ExternalEndpoint {
         endpoint: format_endpoint(host, port),
         address,
         interface_name,
@@ -230,15 +230,15 @@ mod tests {
     }
 
     #[test]
-    fn loopback_has_no_network_endpoints() {
-        assert!(network_endpoints("127.0.0.1", 3460).is_empty());
-        assert!(network_endpoints("localhost", 3460).is_empty());
-        assert!(network_endpoints("::1", 3460).is_empty());
+    fn loopback_has_no_external_endpoints() {
+        assert!(external_endpoints("127.0.0.1", 3460).is_empty());
+        assert!(external_endpoints("localhost", 3460).is_empty());
+        assert!(external_endpoints("::1", 3460).is_empty());
     }
 
     #[test]
-    fn specific_lan_host_is_listed_as_endpoint() {
-        let endpoints = network_endpoints("192.168.1.10", 3460);
+    fn specific_external_host_is_listed_as_endpoint() {
+        let endpoints = external_endpoints("192.168.1.10", 3460);
         assert_eq!(endpoints.len(), 1);
         assert_eq!(endpoints[0].address, "192.168.1.10");
         assert_eq!(endpoints[0].endpoint, "http://192.168.1.10:3460");
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn wildcard_endpoints_never_include_loopback_or_wildcard() {
-        for endpoint in network_endpoints("0.0.0.0", 3460) {
+        for endpoint in external_endpoints("0.0.0.0", 3460) {
             assert_ne!(endpoint.address, "127.0.0.1");
             assert_ne!(endpoint.address, "0.0.0.0");
             assert!(endpoint.endpoint.starts_with("http://"));

@@ -1,5 +1,5 @@
-//! 快速开始 · 网关地址面板：左右双栏展示本地与局域网网关地址及协议路径，
-//! 局域网栏提供快捷开关（复用 applyGatewayAddress 热切换）。
+//! 快速开始 · 网关地址面板：左右双栏展示本地与外部网关地址及协议路径，
+//! 外部栏提供快捷开关（复用 applyGatewayAddress 热切换）。
 
 use cpui::{Style, Theme, Ui};
 use wr_viewmodel::common::normalize_display_endpoint;
@@ -15,21 +15,21 @@ use crate::ui::icons;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AddressScope {
     Local,
-    Lan,
+    External,
 }
 
 impl AddressScope {
     fn key_prefix(self) -> &'static str {
         match self {
             Self::Local => "local",
-            Self::Lan => "lan",
+            Self::External => "external",
         }
     }
 
     fn label_key(self) -> TextKey {
         match self {
             Self::Local => TextKey::LocalGatewayAddress,
-            Self::Lan => TextKey::LANGatewayAddress,
+            Self::External => TextKey::ExternalGatewayAddress,
         }
     }
 }
@@ -67,7 +67,7 @@ pub fn view(
     let local_base = normalize_display_endpoint(input.endpoint.trim())
         .trim_end_matches('/')
         .to_owned();
-    let lan_base = input.lan_endpoint.map(|endpoint| {
+    let external_base = input.external_endpoint.map(|endpoint| {
         normalize_display_endpoint(endpoint.endpoint.trim())
             .trim_end_matches('/')
             .to_owned()
@@ -75,7 +75,14 @@ pub fn view(
     if input.compact {
         ui.column().w_fill().min_w(0.0).gap(12.0).children(|ui| {
             local_column(ui, state, input, clipboard, &local_base);
-            lan_column(ui, state, input, clipboard, outcome, lan_base.as_deref());
+            external_column(
+                ui,
+                state,
+                input,
+                clipboard,
+                outcome,
+                external_base.as_deref(),
+            );
         });
     } else {
         ui.grid_cols(2)
@@ -84,7 +91,14 @@ pub fn view(
             .gap(16.0)
             .children(|ui| {
                 local_column(ui, state, input, clipboard, &local_base);
-                lan_column(ui, state, input, clipboard, outcome, lan_base.as_deref());
+                external_column(
+                    ui,
+                    state,
+                    input,
+                    clipboard,
+                    outcome,
+                    external_base.as_deref(),
+                );
             });
     }
 }
@@ -124,13 +138,13 @@ fn local_column(
         });
 }
 
-fn lan_column(
+fn external_column(
     ui: &mut Ui<'_>,
     state: &mut QuickstartUiState,
     input: &QuickstartInput<'_>,
     clipboard: &mut ClipboardFn,
     outcome: &mut QuickstartOutcome,
-    lan_base: Option<&str>,
+    external_base: Option<&str>,
 ) {
     let lang = input.lang;
     let theme = ui.theme();
@@ -143,34 +157,34 @@ fn lan_column(
                 .items_center()
                 .gap(4.0)
                 .children(|ui| {
-                    ui.text(t(lang, TextKey::LANGatewayAddress))
+                    ui.text(t(lang, TextKey::ExternalGatewayAddress))
                         .text_size(12.5)
                         .font_semibold();
-                    field::field_label_hint(ui, t(lang, TextKey::LANGatewayAddressHint));
+                    field::field_label_hint(ui, t(lang, TextKey::ExternalGatewayAddressHint));
                     ui.spacer();
-                    let mut toggle = input.lan_enabled;
+                    let mut toggle = input.external_enabled;
                     let changed = ui
                         .switch(&mut toggle, "")
-                        .aria_label(t(lang, TextKey::AllowLANAccess).to_owned())
-                        .disabled(input.lan_toggle_disabled)
+                        .aria_label(t(lang, TextKey::AllowExternalAccess).to_owned())
+                        .disabled(input.external_toggle_disabled)
                         .changed();
                     if changed
-                        && !input.lan_toggle_disabled
+                        && !input.external_toggle_disabled
                         && let Some(port) = input.gateway_port
                     {
                         let host = if toggle { "0.0.0.0" } else { "127.0.0.1" };
                         outcome.apply_gateway_address = Some((host.to_owned(), port));
                     }
                 });
-            if let Some(error) = input.lan_error {
+            if let Some(error) = input.external_error {
                 inline_error(ui, error);
-            } else if let Some(hint) = input.lan_toggle_hint {
+            } else if let Some(hint) = input.external_toggle_hint {
                 ui.text(t(lang, hint))
                     .text_size(11.0)
                     .line_height(16.0)
                     .text_color(muted);
             }
-            if !input.lan_enabled {
+            if !input.external_enabled {
                 ui.container(
                     Style::column()
                         .w_fill()
@@ -183,13 +197,13 @@ fn lan_column(
                         .bg(theme.surface),
                 )
                 .children(|ui| {
-                    ui.text(t(lang, TextKey::EnableLANGatewayToShowItsEndpoints))
+                    ui.text(t(lang, TextKey::EnableExternalGatewayToShowItsEndpoints))
                         .text_size(11.0)
                         .line_height(16.0)
                         .text_color(muted);
                     ui.text(t(
                         lang,
-                        TextKey::LANAccessUsesPlainHTTPEnableItOnlyOnTrustedNetworks,
+                        TextKey::ExternalAccessUsesPlainHTTPEnableItOnlyOnTrustedNetworks,
                     ))
                     .text_size(11.0)
                     .line_height(16.0)
@@ -197,7 +211,7 @@ fn lan_column(
                 });
                 return;
             }
-            let Some(endpoint) = input.lan_endpoint else {
+            let Some(endpoint) = input.external_endpoint else {
                 ui.container(
                     Style::column()
                         .w_fill()
@@ -211,7 +225,7 @@ fn lan_column(
                 .children(|ui| {
                     ui.text(t(
                         lang,
-                        TextKey::NoLANAddressDetectedCheckTheHostNetworkConnection,
+                        TextKey::NoExternalAddressDetectedCheckTheHostNetworkConnection,
                     ))
                     .text_size(11.0)
                     .line_height(16.0)
@@ -224,8 +238,8 @@ fn lan_column(
                 state,
                 clipboard,
                 lang,
-                lan_base.unwrap_or(""),
-                AddressScope::Lan,
+                external_base.unwrap_or(""),
+                AddressScope::External,
             );
             if endpoint.virtual_adapter {
                 ui.row()
@@ -249,8 +263,8 @@ fn lan_column(
                 state,
                 clipboard,
                 lang,
-                lan_base.unwrap_or(""),
-                AddressScope::Lan,
+                external_base.unwrap_or(""),
+                AddressScope::External,
             );
         });
 }

@@ -30,6 +30,7 @@ pub mod events;
 pub mod forward;
 pub mod idempotency;
 pub mod in_flight;
+pub mod ip_block;
 pub mod limits;
 pub mod maintenance;
 pub mod metrics;
@@ -45,6 +46,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use wr_app::ports::{GatewayStore, UsageStore};
+use wr_domain::ip_match::{IpCidr, matches_any, parse_rules};
 use wr_domain::policy::PolicyEngine;
 use wr_domain::provider::Provider;
 use wr_domain::request_source::RequestSource;
@@ -81,6 +83,8 @@ pub struct ConfigSnapshot {
     pub compiled: CompiledRouterConfig,
     /// R3:身份访问控制引擎(A3;空规则时恒按 default_effect)。
     pub access_policy: PolicyEngine,
+    /// 全局 IP/CIDR 黑名单（`security.blockedIps` 编译态，请求前中间件直接匹配）。
+    pub blocked_ips: Vec<IpCidr>,
 }
 
 impl ConfigSnapshot {
@@ -124,13 +128,20 @@ impl ConfigSnapshot {
             config.policies.default_effect,
             config.policies.enabled,
         );
+        let blocked_ips = parse_rules(&config.security.blocked_ips);
         Self {
             config,
             providers,
             provider_error,
             compiled,
             access_policy,
+            blocked_ips,
         }
+    }
+
+    /// 调用方 IP 是否命中全局黑名单。
+    pub fn is_ip_blocked(&self, ip: std::net::IpAddr) -> bool {
+        matches_any(&self.blocked_ips, ip)
     }
 }
 
@@ -297,6 +308,7 @@ impl GatewayDeps {
         end_reason: &'static str,
         error: Option<&str>,
         request_source: RequestSource,
+        peer_ip: Option<std::net::IpAddr>,
     ) {
         let mut extra = serde_json::Map::new();
         if let Some(message) = error {
@@ -328,6 +340,7 @@ impl GatewayDeps {
             request_log::RequestLogExtra {
                 extra,
                 request_source: Some(request_source),
+                caller_ip: peer_ip,
                 ..Default::default()
             },
         );

@@ -208,6 +208,8 @@ impl From<&crate::dto::usage::ApiKeyQuotaUsageEntry> for ApiKeyQuotaUsageEntry {
 pub struct AddApiKeyDraft {
     /// 允许的请求来源（`None` = 全部来源，20261226_01）。
     pub allowed_source: Option<RequestSource>,
+    /// 允许的调用方 IP/CIDR 输入（逗号/空白分隔；空 = 不限制）。
+    pub allowed_ips: String,
     pub enabled: bool,
     pub expiration_preset: ApiKeyExpirationPreset,
     /// 录入态 `datetime-local` 值（`YYYY-MM-DDTHH:MM`，本地时区）。
@@ -228,6 +230,8 @@ pub struct AddApiKeyDraft {
 pub struct ApiKeyListItem {
     /// 允许的请求来源（`None` = 全部来源）。
     pub allowed_source: Option<RequestSource>,
+    /// 允许的调用方 IP/CIDR 列表（空 = 不限制）。
+    pub allowed_ips: Vec<String>,
     pub created_at: Option<String>,
     pub enabled: bool,
     pub expires_at: Option<String>,

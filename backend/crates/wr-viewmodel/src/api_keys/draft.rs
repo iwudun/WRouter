@@ -49,9 +49,15 @@ pub fn create_generated_api_key(draft: &AddApiKeyDraft) -> ApiKeyConfig {
         allowed_source: draft
             .allowed_source
             .map(|source| source.as_str().to_owned()),
+        allowed_ips: allowed_ips_from_draft(&draft.allowed_ips),
         limits,
         extra: Map::new(),
     }
+}
+
+/// 草稿输入 → `allowedIps`（空输入无限制为 `None`；非法输入不会写入）。
+fn allowed_ips_from_draft(text: &str) -> Option<Vec<String>> {
+    parse_allowed_ips(text).filter(|items| !items.is_empty())
 }
 
 /// 新建密钥草稿（`createApiKeyDraft`）：默认过期时间为 30 天后的本地
@@ -63,6 +69,7 @@ pub fn create_api_key_draft() -> AddApiKeyDraft {
 pub fn create_api_key_draft_at(now: DateTime<Local>) -> AddApiKeyDraft {
     AddApiKeyDraft {
         allowed_source: None,
+        allowed_ips: String::new(),
         enabled: true,
         expiration_preset: ApiKeyExpirationPreset::Never,
         expires_at: to_datetime_local_value(add_days(now, 30)),
@@ -128,6 +135,7 @@ pub fn create_api_key_edit_draft(api_key: &ApiKeyConfig) -> AddApiKeyDraft {
             .allowed_source
             .as_deref()
             .and_then(RequestSource::parse),
+        allowed_ips: format_allowed_ips(api_key.allowed_ips.as_deref().unwrap_or(&[])),
         enabled: api_key.enabled != Some(false),
         expiration_preset,
         expires_at: datetime_local_value_from_iso(api_key.expires_at.as_deref(), Local::now()),
@@ -168,6 +176,7 @@ pub fn update_api_key_editable_config(
         allowed_source: draft
             .allowed_source
             .map(|source| source.as_str().to_owned()),
+        allowed_ips: allowed_ips_from_draft(&draft.allowed_ips),
         limits,
         extra: Map::new(),
     }

@@ -3,7 +3,7 @@
 
 use cpui::{Edges, Key, Locale, Shortcut, Style, ToastPosition, Ui};
 use wr_viewmodel::common::normalize_display_endpoint;
-use wr_viewmodel::dto::GatewayNetworkEndpoint;
+use wr_viewmodel::dto::GatewayExternalEndpoint;
 
 use crate::app::{AppState, BackendPhase, ConnectionView};
 use crate::features::api_keys::{self, ApiKeysAction, ApiKeysContext};
@@ -166,10 +166,10 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
     }
 
     let endpoint = display_endpoint(app);
-    let network_endpoints: Vec<GatewayNetworkEndpoint> = app
+    let external_endpoints: Vec<GatewayExternalEndpoint> = app
         .gateway
         .data()
-        .map(|status| status.network_endpoints.clone())
+        .map(|status| status.external_endpoints.clone())
         .unwrap_or_default();
     let running = app
         .gateway
@@ -202,7 +202,7 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
                 app,
                 ui_state,
                 &endpoint,
-                &network_endpoints,
+                &external_endpoints,
                 running,
                 compact,
                 &mut actions,
@@ -223,7 +223,7 @@ pub fn view(ui: &mut Ui<'_>, app: &mut AppState, ui_state: &mut UiState) -> Shel
                 app,
                 ui_state,
                 &endpoint,
-                &network_endpoints,
+                &external_endpoints,
                 running,
                 compact,
                 &mut actions,
@@ -268,14 +268,16 @@ fn route_quickstart(
     app: &mut AppState,
     ui_state: &mut UiState,
     endpoint: &str,
-    network_endpoints: &[GatewayNetworkEndpoint],
+    external_endpoints: &[GatewayExternalEndpoint],
     running: bool,
     compact: bool,
     lang: Lang,
     actions: &mut ShellActions,
 ) {
-    let lan_endpoint =
-        gateway::lan::selected_lan_endpoint(network_endpoints, app.prefs.preferred_lan_address());
+    let external_endpoint = gateway::external::selected_external_endpoint(
+        external_endpoints,
+        app.prefs.preferred_external_address(),
+    );
     let control = app.runtime_control.data();
     let (config_host, config_port) = app
         .config
@@ -283,7 +285,7 @@ fn route_quickstart(
         .map(gateway::config_host_port)
         .unwrap_or_else(|| ("127.0.0.1".to_owned(), 3460));
     let gateway_port = u16::try_from(config_port).ok().filter(|port| *port > 0);
-    let lan_enabled = gateway::lan_enabled(
+    let external_enabled = gateway::external_enabled(
         control.map(|control| control.gateway_bind_host.as_str()),
         &config_host,
     );
@@ -291,9 +293,9 @@ fn route_quickstart(
         || app.gateway_control.applying();
     let env_locked = control.is_some_and(|control| control.gateway_address_source == "env");
     let paused = control.is_some_and(|control| !control.gateway_enabled);
-    let lan_toggle_disabled =
+    let external_toggle_disabled =
         control.is_none() || env_locked || paused || applying || gateway_port.is_none();
-    let lan_toggle_hint = if control.is_none() {
+    let external_toggle_hint = if control.is_none() {
         Some(TextKey::ServiceControlIsUnavailable)
     } else if env_locked {
         Some(TextKey::TheGatewayAddressIsFixedByEnvironmentVariablesChangeTheStartupCo)
@@ -313,13 +315,13 @@ fn route_quickstart(
         config: app.config.draft(),
         config_phase: app.config.phase(),
         endpoint,
-        lan_endpoint,
+        external_endpoint,
         running,
         gateway_port,
-        lan_enabled,
-        lan_toggle_disabled,
-        lan_toggle_hint,
-        lan_error: app.gateway_control.apply_error.as_deref(),
+        external_enabled,
+        external_toggle_disabled,
+        external_toggle_hint,
+        external_error: app.gateway_control.apply_error.as_deref(),
     };
     let outcome = {
         let UiState {
@@ -578,7 +580,7 @@ fn main_content(
     app: &mut AppState,
     ui_state: &mut UiState,
     endpoint: &str,
-    network_endpoints: &[GatewayNetworkEndpoint],
+    external_endpoints: &[GatewayExternalEndpoint],
     running: bool,
     compact: bool,
     actions: &mut ShellActions,
@@ -594,7 +596,7 @@ fn main_content(
                 app,
                 ui_state,
                 endpoint,
-                network_endpoints,
+                external_endpoints,
                 running,
                 compact,
                 lang,

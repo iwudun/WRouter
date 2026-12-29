@@ -38,7 +38,7 @@ fn any_label_contains(h: &Harness<DesktopApp>, needle: &str) -> bool {
 }
 
 #[test]
-fn gateway_page_carries_service_control_and_listen_address_only() {
+fn gateway_page_carries_service_control_listen_address_and_ip_blacklist() {
     let h = open(SettingsPage::Gateway);
     assert!(
         exact_label(&h, "服务控制"),
@@ -46,6 +46,7 @@ fn gateway_page_carries_service_control_and_listen_address_only() {
         support::labels(&h)
     );
     assert!(exact_label(&h, "监听地址"));
+    assert!(exact_label(&h, "IP 黑名单"));
     assert!(!exact_label(&h, "代理"));
     assert!(!exact_label(&h, "缓存亲和"));
     assert!(!exact_label(&h, "数据"));
@@ -62,6 +63,7 @@ fn network_page_carries_proxy_management() {
     assert!(exact_label(&h, "默认代理配置"));
     assert!(exact_label(&h, "自定义代理管理"));
     assert!(!exact_label(&h, "监听地址"));
+    assert!(!exact_label(&h, "IP 黑名单"));
     assert!(!exact_label(&h, "缓存亲和"));
 }
 

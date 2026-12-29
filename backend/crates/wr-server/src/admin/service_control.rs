@@ -35,7 +35,7 @@ const STOP_DELAY_MS: u64 = 1200;
 
 /// 管理面展示端点:管理面绑定地址独立于网关地址(`web_host`)。
 fn management_endpoint(state: &AdminState) -> String {
-    crate::lan::display_endpoint(&state.settings.web_host, state.settings.web_port)
+    crate::external::display_endpoint(&state.settings.web_host, state.settings.web_port)
 }
 
 /// RPC `getRuntimeControl`:后端自报运行时控制能力。
@@ -61,7 +61,7 @@ pub fn svc_runtime_control(state: &AdminState) -> Value {
         // 展示用端点:通配绑定回落 127.0.0.1;实际绑定地址见 gatewayBindHost。
         "gatewayEndpoint": gateway.display_endpoint_url(),
         "gatewayBindHost": gateway.host,
-        "networkEndpoints": crate::lan::network_endpoints(&gateway.host, gateway.port),
+        "externalEndpoints": crate::external::external_endpoints(&gateway.host, gateway.port),
         "managementEndpoint": management_endpoint(state),
         "gatewayAddressSource": gateway.source.as_str(),
     })
@@ -140,7 +140,7 @@ pub async fn svc_apply_gateway_address(
             "state": state.control.gateway_state(),
             "gatewayEndpoint": current.display_endpoint_url(),
             "gatewayBindHost": current.host,
-            "networkEndpoints": crate::lan::network_endpoints(&current.host, current.port),
+            "externalEndpoints": crate::external::external_endpoints(&current.host, current.port),
             "managementEndpoint": management_endpoint(state),
             "gatewayAddressSource": current.source.as_str(),
         }));
@@ -202,7 +202,7 @@ pub async fn svc_apply_gateway_address(
         "state": state.control.gateway_state(),
         "gatewayEndpoint": address.display_endpoint_url(),
         "gatewayBindHost": address.host,
-        "networkEndpoints": crate::lan::network_endpoints(&address.host, address.port),
+        "externalEndpoints": crate::external::external_endpoints(&address.host, address.port),
         "managementEndpoint": management_endpoint(state),
         "gatewayAddressSource": address.source.as_str(),
     }))
