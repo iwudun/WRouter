@@ -97,7 +97,7 @@ Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:
 - **dev 数据目录**:debug 与发布构建共用 `%APPDATA%\WRouter\data`(见 01 §5);要隔离测试数据用 `WROUTER_DATA_DIR` 覆盖(`WROUTER_LOG_DIR` 可单独覆盖日志目录)。
 - **字体与许可**:内嵌官方未修改 TTF(Inter Variable + MiSans Regular/Semibold),不子集化不切片;许可文本随包并在关于页署名。字体无关的界面测试在 cpui-test 里加载同一套字体。
 - **自绘标题栏**:CPUI 窗口 `decorations(false)`,标题栏最小化/最大化/关闭三键与拖拽区由壳绘制;最大化状态每帧读 `ui.window_maximized()`,最大化按钮保留 Snap Layouts。
-- **自动更新**:无更新通道、无更新弹窗,升级需手动下载安装包。
+- **检查更新**:关于页「检查更新」查询 GitHub 最新 Release(使用全局默认代理,未配置则直连,不读系统/环境代理),有新版本时只打开 Release 页由用户下载安装;不下载、不自动安装,启动时不自动检查。
 - **开机自启**:配置落盘在后端 `AppConfig.launchAtLogin`;壳启动时对账 OS 登录项(`HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Run`,值名 `WRouter`,带引号 exe 路径),设置页改开关后立即同步。**注册表条目指向当前 exe** → dev 构建(`cargo run`)会指向 debug exe,正式安装后由安装版接管。
 - **关闭行为**:关窗口进入排空态(保留窗口显示「正在停止服务」,转圈持续出帧),后端退出后再退出进程;后端异常退出在窗口内弹 `alert_dialog`(确认后退出),未建窗时系统消息框。
 - **大响应内容预览**:调用日志详情的响应内容预览只渲染前 32,000 个字符（超出时预览上方提示）；完整正文仍保存在日志中，可切换到「JSON 原文」查看或下载，避免单条超大 Markdown 把桌面壳文本/布局缓存撑到上百 MB。
@@ -202,7 +202,7 @@ Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:
 | # | 项 | 状态 | 说明 |
 |---|---|---|---|
 | TD-1 | 代码签名未启用 | Accepted | Windows 未签 Authenticode、Linux 未签 GPG;分发时会有 SmartScreen/来源告警 |
-| TD-2 | 无自动更新通道 | Accepted | 不接更新通道、无更新 UI 与更新状态 RPC(旧更新状态查询已删除);升级靠手动下载安装包 |
+| TD-2 | 无自动更新通道 | Accepted | 不接更新通道/feed、不自动下载安装,无更新状态 RPC;仅关于页「检查更新」查询 GitHub 最新 Release 并打开下载页,升级仍靠手动下载安装包 |
 | TD-3 | macOS 发布轨缺失 | Accepted | 无构建目标与验证 |
 | TD-4 | systemd 服务文件打包链路 | Closed | RPM `%files` 直接拥有 `/usr/lib/systemd/user/wrouter.service` → 卸载随包删除 |
 | TD-5 | NewStartOS / 麒麟 V10 实机验收 | Closed | Linux 无界面形态为纯后端(无 GUI 依赖);容器 glibc 2.28 基线 + RPM/systemd 两层冒烟已过;桌面形态二进制同为 glibc 2.28 基线 |

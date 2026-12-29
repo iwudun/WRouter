@@ -49,6 +49,7 @@ pub mod providers;
 pub mod proxy_presets;
 pub mod router_fallback;
 pub mod rpc_error;
+pub mod update_check;
 pub mod url;
 pub mod usage;
 pub mod usage_activity;

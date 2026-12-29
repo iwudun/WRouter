@@ -171,7 +171,7 @@ No. The gateway binds loopback by default, writes to local SQLite, and has no te
 Anything that speaks the OpenAI, Anthropic or Gemini HTTP API and lets you set a base URL and a key: Claude Code, Codex, OpenCode and most OpenAI-compatible tools.
 
 **How do I upgrade?**
-Download the new installer from [Releases](https://github.com/iwudun/WRouter/releases) and run it — there is no auto-update channel. The Windows installer upgrades in place from 0.2.6. Your data stays in `%APPDATA%\WRouter\data` (Windows) or `~/.wrouter/` (Linux) and is not migrated, so back it up first: only the latest data format is supported.
+Use "Check for Updates" in Settings → About; if a new version exists it opens the [Releases](https://github.com/iwudun/WRouter/releases) page where you download and run the new installer. Nothing is downloaded or installed automatically. The Windows installer upgrades in place from 0.2.6. Your data stays in `%APPDATA%\WRouter\data` (Windows) or `~/.wrouter/` (Linux) and is not migrated, so back it up first: only the latest data format is supported.
 
 **Is there a web console?**
 No. The desktop app is a native CPUI shell with no WebView. On headless Linux and Docker, manage the gateway through the HTTP API (see [08 无界面管理](docs/reference/08-无界面管理.md)).

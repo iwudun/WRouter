@@ -67,6 +67,8 @@ impl DesktopApp {
                 }
             }
             SettingsAction::StartProxyCheck { seq } => self.issue_proxy_check_step(seq),
+            SettingsAction::CheckUpdate { seq } => self.start_update_check(seq),
+            SettingsAction::OpenReleasePage { url } => self.open_external_url(&url),
         }
     }
 
@@ -340,9 +342,7 @@ impl DesktopApp {
                 self.save_dialog_opened = false;
             }
             CallLogDetailAction::OpenUrl { url } => {
-                if let Err(error) = crate::platform::opener::open_external(&url) {
-                    log::recoverable(&format!("打开外链失败: {error}"));
-                }
+                self.open_external_url(&url);
             }
         }
     }

@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::common::{base36, random_base36};
 use crate::config::normalize_provider_proxy;
-use crate::dto::config::{ProviderProxyOverride, ProxyPreset, ProxyUpstreamConfig};
+use crate::dto::config::{AppConfig, ProviderProxyOverride, ProxyPreset, ProxyUpstreamConfig};
 use crate::dto::providers::GatewayProviderConfig;
 
 /// 预设 server 可带的 scheme（放开 socks5/socks5h）。
@@ -357,6 +357,67 @@ pub fn probe_proxy_payload(proxy: Option<&ProviderProxyOverride>) -> Option<Prov
         });
     }
     None
+}
+
+/// 全局默认代理 URL（`proxy.upstream`: `mode = "preset"` 时按 `presetId` 取预设）；
+/// 其余模式、预设缺失或结构非法一律 `None`（直连）。口径镜像后端
+/// `wr_infra::proxy::resolve_proxy_decision` 的全局分支与 `ProxyPreset::to_proxy_url`。
+pub fn global_upstream_proxy_url(config: &AppConfig) -> Option<String> {
+    let upstream = config.proxy.upstream.as_ref()?;
+    if upstream.mode.trim() != "preset" {
+        return None;
+    }
+    let presets = config.proxy.presets.as_deref().unwrap_or(&[]);
+    let preset = find_proxy_preset(presets, Some(upstream.preset_id.trim()))?;
+    proxy_preset_url(preset)
+}
+
+/// 预设 → 代理 URL：`server` 可自带 scheme（白名单校验）与端口；未带端口时用
+/// `port` 补全，凭据只在 `server` 未自带 userinfo 时注入。
+fn proxy_preset_url(preset: &ProxyPreset) -> Option<String> {
+    let server = preset.server.trim();
+    if server.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = match server.split_once("://") {
+        Some((scheme, rest)) => (scheme.trim().to_ascii_lowercase(), rest),
+        None => ("http".to_owned(), server),
+    };
+    if !PROXY_PRESET_SCHEMES.contains(&scheme.as_str()) {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let (userinfo, host_port) = match authority.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, authority),
+    };
+    if host_port.is_empty() {
+        return None;
+    }
+    let authority = match userinfo {
+        Some(_) => authority.to_owned(),
+        None if !preset.username.is_empty() && !preset.password.is_empty() => {
+            format!("{}:{}@{host_port}", preset.username, preset.password)
+        }
+        None => host_port.to_owned(),
+    };
+    let host_literal = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority.as_str());
+    let has_port = host_literal
+        .rsplit_once(':')
+        .map(|(_, port)| port.parse::<u16>().is_ok())
+        .unwrap_or(false);
+    let authority = if has_port {
+        authority
+    } else {
+        if !(1..=65535).contains(&preset.port) {
+            return None;
+        }
+        format!("{authority}:{}", preset.port)
+    };
+    Some(format!("{scheme}://{authority}"))
 }
 
 #[cfg(test)]
@@ -759,5 +820,73 @@ mod tests {
             "https://www.gstatic.com/generate_204"
         );
         assert_eq!(PROXY_TEST_TARGETS.len(), 7);
+    }
+
+    fn config_with_proxy(upstream: Value, presets: Value) -> AppConfig {
+        serde_json::from_value(json!({
+            "proxy": { "upstream": upstream, "presets": presets },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn global_upstream_proxy_url_resolves_preset_only() {
+        let presets =
+            json!([{"id": "clash", "name": "Clash", "server": "127.0.0.1", "port": 7890}]);
+        let config = config_with_proxy(
+            json!({"mode": "preset", "presetId": "clash"}),
+            presets.clone(),
+        );
+        assert_eq!(
+            global_upstream_proxy_url(&config).as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        let config = config_with_proxy(json!({"mode": "none", "presetId": ""}), presets.clone());
+        assert_eq!(global_upstream_proxy_url(&config), None);
+        let config = config_with_proxy(json!({"mode": "preset", "presetId": "missing"}), presets);
+        assert_eq!(global_upstream_proxy_url(&config), None);
+        assert_eq!(global_upstream_proxy_url(&AppConfig::default()), None);
+    }
+
+    #[test]
+    fn global_upstream_proxy_url_matches_backend_preset_url_rules() {
+        let config = config_with_proxy(
+            json!({"mode": "preset", "presetId": "p"}),
+            json!([{"id": "p", "server": "socks5://127.0.0.1", "port": 1080}]),
+        );
+        assert_eq!(
+            global_upstream_proxy_url(&config).as_deref(),
+            Some("socks5://127.0.0.1:1080")
+        );
+
+        // server 自带端口与凭据优先；未自带时补注入 username:password。
+        let config = config_with_proxy(
+            json!({"mode": "preset", "presetId": "p"}),
+            json!([{"id": "p", "server": "u:pw@proxy.lan:8888", "port": 7890}]),
+        );
+        assert_eq!(
+            global_upstream_proxy_url(&config).as_deref(),
+            Some("http://u:pw@proxy.lan:8888")
+        );
+        let config = config_with_proxy(
+            json!({"mode": "preset", "presetId": "p"}),
+            json!([{"id": "p", "server": "proxy.lan", "port": 7890, "username": "u", "password": "pw"}]),
+        );
+        assert_eq!(
+            global_upstream_proxy_url(&config).as_deref(),
+            Some("http://u:pw@proxy.lan:7890")
+        );
+
+        // scheme 白名单与端口合法性。
+        let config = config_with_proxy(
+            json!({"mode": "preset", "presetId": "p"}),
+            json!([{"id": "p", "server": "ftp://proxy.lan", "port": 21}]),
+        );
+        assert_eq!(global_upstream_proxy_url(&config), None);
+        let config = config_with_proxy(
+            json!({"mode": "preset", "presetId": "p"}),
+            json!([{"id": "p", "server": "proxy.lan", "port": 0}]),
+        );
+        assert_eq!(global_upstream_proxy_url(&config), None);
     }
 }

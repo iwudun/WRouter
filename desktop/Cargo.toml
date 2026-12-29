@@ -48,8 +48,9 @@ serde_json = "1"
 chrono = "0.4"
 # Markdown 渲染（P9 响应正文内容预览；GFM 表格 / 删除线 / 任务列表）。
 pulldown-cmark = "0.13"
-# 只连本机回环的管理面，不带 TLS 栈；同步接口跑在独立线程（D3）。
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json"] }
+# 管理面只连本机回环；更新检查访问 GitHub HTTPS（rustls + webpki 根，socks 对应代理预设 scheme）。
+# 同步接口跑在独立线程（D3）。
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "socks"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
 # 同进程托管后端（与旧壳 backend.rs 同一套 run_serve_with_shutdown）。
 wr-server = { path = "../backend/crates/wr-server" }

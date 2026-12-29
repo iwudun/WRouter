@@ -24,6 +24,7 @@ pub mod proxy_check;
 pub mod proxy_dialog;
 pub mod routing_page;
 pub mod state;
+pub mod update;
 pub mod view;
 pub mod widgets;
 

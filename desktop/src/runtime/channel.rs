@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use cpui::Waker;
 use serde_json::Value;
+use wr_viewmodel::update_check::UpdateVerdict;
 
 use crate::backend::BackendEvent;
 use crate::client::error::ManagementError;
@@ -32,6 +33,11 @@ pub enum Update {
     },
     /// 周期静默刷新的结果：只有与上次不同的值才会回传（不唤醒无变化的空闲界面）。
     Refreshed { method: ApiMethod, value: Value },
+    /// 一次应用更新检查（查询 GitHub 最新 Release）的结果。
+    UpdateCheckDone {
+        seq: u64,
+        result: Result<UpdateVerdict, String>,
+    },
 }
 
 /// 消息发送端 + 可后装的唤醒器（可跨线程克隆）。

@@ -240,6 +240,7 @@ impl DesktopApp {
                 result,
                 elapsed_ms,
             } => self.apply_rpc_done(request_id, method, result, elapsed_ms, now),
+            Update::UpdateCheckDone { seq, result } => self.apply_update_check_done(seq, result),
         }
     }
 

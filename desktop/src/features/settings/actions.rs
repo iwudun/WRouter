@@ -22,4 +22,8 @@ pub enum SettingsAction {
     TestProxyPreset { seq: u64, preset: ProxyPreset },
     /// 发起批量检测（按队列逐个探测）。
     StartProxyCheck { seq: u64 },
+    /// 开始检查应用更新（查询 GitHub 最新 Release）。
+    CheckUpdate { seq: u64 },
+    /// 打开 Release 下载页（系统默认浏览器）。
+    OpenReleasePage { url: String },
 }

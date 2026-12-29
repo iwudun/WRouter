@@ -73,6 +73,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod timers;
+mod update;
 
 pub use dialogs::ExportDialogResult;
 pub use state::{
@@ -94,6 +95,9 @@ pub struct Runtime {
     pub log_dir: PathBuf,
     pub data_dir: PathBuf,
 }
+
+/// 外链打开器（生产走系统默认浏览器；夹具只记录不真开）。
+type ExternalOpener = Box<dyn Fn(&str) -> Result<(), String>>;
 
 /// 桌面应用（实现 CPUI [`App`]）。
 pub struct DesktopApp {
@@ -126,6 +130,12 @@ pub struct DesktopApp {
     last_autostart: Option<bool>,
     /// 自启对账调用轨迹（测试断言「写入配置后与注册表对账」）。
     pub autostart_calls: Vec<bool>,
+    /// 外链打开轨迹（测试断言「点击前往下载打开的是发布页」）。
+    pub opened_urls: Vec<String>,
+    /// 外链打开器（生产走系统默认浏览器；夹具只记录不真开）。
+    external_opener: ExternalOpener,
+    /// 是否允许更新检查发起真实网络请求（夹具关闭，由测试注入回包）。
+    online_update_check: bool,
     /// 上一帧路由（视图切换时触发对应域取数 / 脏域重取，S7）。
     last_route: Route,
     /// 窗口不可见/最小化的起始时刻与本次隐藏周期是否已回收。
@@ -182,6 +192,9 @@ impl DesktopApp {
             autostart_sync_enabled: true,
             last_autostart: None,
             autostart_calls: Vec::new(),
+            opened_urls: Vec::new(),
+            external_opener: Box::new(crate::platform::opener::open_external),
+            online_update_check: true,
             last_route: Route::Quickstart,
             unseen_since: None,
             unseen_reclaimed: false,
@@ -247,6 +260,9 @@ impl DesktopApp {
             autostart_sync_enabled: false,
             last_autostart: None,
             autostart_calls: Vec::new(),
+            opened_urls: Vec::new(),
+            external_opener: Box::new(|_| Ok(())),
+            online_update_check: false,
             last_route: Route::Quickstart,
             unseen_since: None,
             unseen_reclaimed: false,

@@ -171,7 +171,7 @@ npm run version:check                               # 版本号一致性
 凡是走 OpenAI、Anthropic 或 Gemini HTTP API、并且允许自定义 base URL 与密钥的客户端都可以：Claude Code、Codex、OpenCode 以及大多数 OpenAI 兼容工具。
 
 **怎么升级？**
-从 [Releases](https://github.com/iwudun/WRouter/releases) 下载新安装包重装即可，不接自动更新通道；Windows 安装包自 0.2.6 可原地升级。数据在 `%APPDATA%\WRouter\data`（Windows）或 `~/.wrouter/`（Linux），升级后保留且不做迁移 —— 但仍建议先备份，因为只支持最新数据格式。
+在设置 → 关于页点「检查更新」，发现新版本后前往 [Releases](https://github.com/iwudun/WRouter/releases) 下载新安装包重装即可；不自动下载、不自动安装。Windows 安装包自 0.2.6 可原地升级。数据在 `%APPDATA%\WRouter\data`（Windows）或 `~/.wrouter/`（Linux），升级后保留且不做迁移 —— 但仍建议先备份，因为只支持最新数据格式。
 
 **有网页控制台吗？**
 没有。桌面应用是无 WebView 的 CPUI 原生壳；无界面 Linux 与 Docker 通过 HTTP API 管理（见 [08 无界面管理](docs/reference/08-无界面管理.md)）。

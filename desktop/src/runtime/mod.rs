@@ -5,6 +5,7 @@ pub mod invalidation;
 pub mod slot;
 pub mod threads;
 pub mod timers;
+pub mod update;
 
 /// 当前 epoch 毫秒（系统时钟；`call_logs` 的虚拟时钟方法不走这里）。
 pub fn now_ms() -> i64 {

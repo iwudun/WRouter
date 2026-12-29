@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use wr_viewmodel::dto::config::ProxyPreset;
 use wr_viewmodel::dto::providers::{ProxyPresetTestResult, ProxyPresetTestTargetResult};
 
+use crate::features::settings::update::UpdateCheckState;
 use crate::ui::feedback::CopiedFeedback;
 use crate::ui::i18n::TextKey;
 
@@ -186,6 +187,8 @@ pub struct SettingsUiState {
     pub ip_blacklist_text: DraftText,
     /// 代理测试（单测 + 批量）统一序号源。
     pub next_test_seq: u64,
+    /// 关于子页的更新检查状态。
+    pub update_check: UpdateCheckState,
 }
 
 impl SettingsUiState {
