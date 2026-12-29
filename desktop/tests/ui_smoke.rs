@@ -92,16 +92,31 @@ fn settings_mode_overrides_sidebar_and_back_returns_to_quickstart() {
     assert!(!has_label(&h, "127.0.0.1:3460"), "设置模式隐藏网关状态行");
     for page in [
         "General",
-        "Cost display",
-        "About",
         "Gateway",
         "Network",
         "Routing & fallback",
         "Call Logs",
         "Data management",
+        "About",
     ] {
         assert!(has_link(&h, page), "设置模式应列出子页 {page}");
     }
+    assert!(
+        !has_link(&h, "Cost display"),
+        "费用展示已并入常规，不再单独出现在侧栏"
+    );
+    // 宽版侧栏：关于在列表最后（「关于」分组标题下），紧跟在数据管理之后而非钉在窗口底部。
+    assert!(has_label(&h, "About"), "存在「关于」分组标题");
+    let about_rect = h.get(Role::Link, "About").rect();
+    let data_rect = h.get(Role::Link, "Data management").rect();
+    let general_rect = h.get(Role::Link, "General").rect();
+    assert!(about_rect.y > data_rect.y, "关于排在最后");
+    assert!(
+        about_rect.y - (data_rect.y + data_rect.h) < 40.0,
+        "关于紧跟在分组列表末尾，不钉在窗口底部，gap={}",
+        about_rect.y - (data_rect.y + data_rect.h)
+    );
+    assert!(general_rect.y < data_rect.y);
     h.click(Role::Link, "Data management");
     assert_eq!(h.app.route(), &Route::Settings(SettingsPage::Data));
     assert!(

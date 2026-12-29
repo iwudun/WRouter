@@ -8,7 +8,6 @@ use crate::ui::i18n::TextKey;
 pub enum SettingsPage {
     #[default]
     General,
-    Cost,
     About,
     Gateway,
     Network,
@@ -23,25 +22,21 @@ pub struct SettingsGroupDef {
 }
 
 impl SettingsPage {
-    pub const ALL: [SettingsPage; 8] = [
+    pub const ALL: [SettingsPage; 7] = [
         SettingsPage::General,
-        SettingsPage::Cost,
-        SettingsPage::About,
         SettingsPage::Gateway,
         SettingsPage::Network,
         SettingsPage::RoutingFallback,
         SettingsPage::CallLogs,
         SettingsPage::Data,
+        SettingsPage::About,
     ];
 
-    pub const GROUPS: [SettingsGroupDef; 4] = [
+    /// 侧栏分组（五组）：「关于」作为最后一组排在列表末尾，不单独钉在窗口底部。
+    pub const GROUPS: [SettingsGroupDef; 5] = [
         SettingsGroupDef {
             label_key: TextKey::SettingsGroupApp,
-            pages: &[
-                SettingsPage::General,
-                SettingsPage::Cost,
-                SettingsPage::About,
-            ],
+            pages: &[SettingsPage::General],
         },
         SettingsGroupDef {
             label_key: TextKey::SettingsGroupConnection,
@@ -55,12 +50,15 @@ impl SettingsPage {
             label_key: TextKey::SettingsLogsData,
             pages: &[SettingsPage::CallLogs, SettingsPage::Data],
         },
+        SettingsGroupDef {
+            label_key: TextKey::SettingsAbout,
+            pages: &[SettingsPage::About],
+        },
     ];
 
     pub const fn title_key(self) -> TextKey {
         match self {
             SettingsPage::General => TextKey::SettingsGeneral,
-            SettingsPage::Cost => TextKey::CostDisplay,
             SettingsPage::About => TextKey::SettingsAbout,
             SettingsPage::Gateway => TextKey::SettingsGateway,
             SettingsPage::Network => TextKey::SettingsNetwork,
@@ -74,7 +72,6 @@ impl SettingsPage {
     pub const fn icon(self) -> &'static str {
         match self {
             SettingsPage::General => "Settings",
-            SettingsPage::Cost => "DollarSign",
             SettingsPage::About => "Info",
             SettingsPage::Gateway => "Server",
             SettingsPage::Network => "Network",
@@ -237,7 +234,31 @@ mod tests {
             .flat_map(|group| group.pages.iter().copied())
             .collect();
         assert_eq!(pages, SettingsPage::ALL.to_vec());
+        assert_eq!(pages.len(), 7, "七个子页各出现一次，不重复不遗漏");
         assert_eq!(SettingsPage::default(), SettingsPage::General);
+        assert_eq!(
+            SettingsPage::GROUPS[0].pages,
+            &[SettingsPage::General],
+            "应用组只保留常规（费用展示已并入常规）"
+        );
+        assert_eq!(
+            SettingsPage::GROUPS.last().unwrap().label_key,
+            TextKey::SettingsAbout,
+            "最后一组为「关于」分组"
+        );
+        assert_eq!(
+            SettingsPage::GROUPS.last().unwrap().pages,
+            &[SettingsPage::About]
+        );
+        assert_eq!(
+            SettingsPage::GROUPS[..4]
+                .iter()
+                .flat_map(|group| group.pages.iter())
+                .filter(|page| **page == SettingsPage::About)
+                .count(),
+            0,
+            "关于页不在前四个功能分组内"
+        );
     }
 
     #[test]

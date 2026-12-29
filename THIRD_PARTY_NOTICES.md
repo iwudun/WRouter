@@ -35,7 +35,7 @@
 - 来源：https://github.com/DEEIX-AI/cpui（crates.io `cpui 0.4.1`）
 - 版权：Copyright 2026 Chenyme (https://github.com/chenyme) and DEEIX AI (https://deeix.com)（完整声明见下方 NOTICE）
 - 许可：Apache-2.0（全文见第 5 节）
-- 位置与修改：`desktop/vendor/cpui/`（通过 `desktop/Cargo.toml` 的 `[patch.crates-io]` 替换 registry 依赖），保留原始 `LICENSE` 与 `NOTICE`；本地修改（滚动条宽度常量 4/6 逻辑像素、`Field::label_badge` 标签旁绿色徽标扩展）逐条记录在 `desktop/vendor/cpui/PATCHES.md`。
+- 位置与修改：`desktop/vendor/cpui/`（通过 `desktop/Cargo.toml` 的 `[patch.crates-io]` 替换 registry 依赖），保留原始 `LICENSE` 与 `NOTICE`；本地修改（滚动条宽度与沟槽规则、横向偏移键值兼容、`Field::label_badge`、`sidebar_label` 轻量化等）完整清单见 `desktop/vendor/cpui/PATCHES.md`（以该文件为准）。
 - 包内 NOTICE 全文（含其渲染层衍生自 Winc 的声明）：
 
 ```text

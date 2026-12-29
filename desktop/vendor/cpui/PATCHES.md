@@ -58,6 +58,13 @@
   - 使用统计外层竖向滚动内部固定宽列改为 `page_width - 10.0`，给右侧 10px 沟槽精确让位、不产生横向滚动。
   - JSON 树 `ui.list`（`log_body/view.rs`）显式调用 `.scrollbar_gutter()`。
 
+### `src/ui/sidebar.rs` — 分组章节标题轻量化（`sidebar_label`）
+
+- 将 `sidebar_label` 的文本样式由 `.text_sm().muted().font_bold()`（12px + `muted_foreground` + 粗体 700）改为：
+  - 字重统一改为 `.font_normal()`（400）：未选中导航项文字是 400 字重 + `muted_foreground`（`sidebar_theme`），原粗体 700 组标题反而比下属导航项更粗更深、层级倒置；
+  - 深色主题字色用 `muted_foreground.alpha(0.87)`（在 `chrome` / `background` 底色上对比度仍 ≥4.5:1），浅色主题保持 `muted_foreground`（浅色该 token 对比度本身约 3.6～3.8:1，不再压 alpha 以免小字看不清）。
+- **影响面**：`Ui::sidebar_label` 目前仅被主侧栏分组（开始/概览/接入/可观测）与设置侧栏五个分组标题调用，统一轻量化、保持一致。
+
 ### `src/ui/form.rs` — `Field::label_badge`
 
 - 为 `Field` 新增 `label_badge: Option<String>` 字段与 `label_badge(text)` builder 方法，并在
@@ -75,6 +82,7 @@
 2. 从 crates.io 下载对应版本 `.crate`，用全新解压副本替换本目录的 `Cargo.toml`、`src/`、
    `examples/`、`LICENSE`、`NOTICE`、`README.md`（重新计算上方 SHA-256）；
 3. 核对上游 `src/ui/scroll.rs` 是否已支持主题配置滚动条宽度/默认沟槽、`src/ui/container.rs` 是否已有竖向沟槽
-   与 overlay 开关、`src/ui/form.rs` 的 `Field` 是否已原生支持标签旁徽标：已支持的部分优先改用上游能力并移除
-   对应补丁；仍不支持的在新源码上重新套用上述对应补丁，并更新本说明；
+   与 overlay 开关、`src/ui/form.rs` 的 `Field` 是否已原生支持标签旁徽标、`src/ui/sidebar.rs` 的 `sidebar_label`
+   是否已改为常规字重：已支持的部分优先改用上游能力并移除对应补丁；仍不支持的在新源码上重新套用上述对应补丁，
+   并更新本说明（若上游分组标题样式已调整，需重新评估本补丁是否保留）；
 4. 运行 `cargo tree -i cpui` 确认全图只有一个 `cpui` 实例，再执行桌面壳完整门禁与 UI 测试。

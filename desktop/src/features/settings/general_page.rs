@@ -1,11 +1,13 @@
-//! 设置 · 常规子页：主题、语言、Token 单位与开机自启。
+//! 设置 · 常规子页：主题、语言、Token 单位、费用展示（币种与汇率）与开机自启。
 
 use crate::ui::components::select::UiSelectExt;
 use cpui::Ui;
+use wr_viewmodel::format::DisplayCurrency;
 
 use crate::features::config::ConfigKernel;
 use crate::features::prefs::{LanguagePreference, ThemePreference, UnitPreference};
 use crate::features::settings::actions::SettingsAction;
+use crate::features::settings::model::{format_number, parse_positive_number, update_cost};
 use crate::features::settings::options;
 use crate::features::settings::state::SettingsUiState;
 use crate::features::settings::widgets;
@@ -14,7 +16,7 @@ use crate::ui::i18n::{TextKey, t};
 
 pub fn view(
     ui: &mut Ui<'_>,
-    _state: &mut SettingsUiState,
+    state: &mut SettingsUiState,
     kernel: &mut ConfigKernel,
     ctx: &SettingsContext<'_>,
     outcome: &mut SettingsOutcome,
@@ -70,6 +72,8 @@ pub fn view(
             widgets::danger_box(ui, error);
         }
 
+        cost_section(ui, state, kernel, ctx);
+
         let editable = kernel.can_edit();
         let current = kernel
             .draft()
@@ -87,6 +91,66 @@ pub fn view(
         {
             kernel.edit_action(|config| config.launch_at_login = checked);
         }
+    });
+}
+
+/// 原「费用展示」子页内容（展示币种 + 人民币时的美元兑人民币汇率），合入常规页。
+fn cost_section(
+    ui: &mut Ui<'_>,
+    state: &mut SettingsUiState,
+    kernel: &mut ConfigKernel,
+    ctx: &SettingsContext<'_>,
+) {
+    let lang = ctx.lang;
+    let editable = kernel.can_edit();
+    let cost = kernel
+        .draft()
+        .map(|config| config.cost.clone())
+        .unwrap_or_default();
+    state.rate_text.sync(format_number(cost.usd_cny_rate));
+    let now = ui.elapsed();
+
+    preferences_section(ui, t(lang, TextKey::CostDisplay), |ui| {
+        ui.column().w_fill().min_w(0.0).gap(12.0).children(|ui| {
+            let options = options::currency_options(lang);
+            let mut selected = cost.display_currency.as_str();
+            let currency_label = t(lang, TextKey::DisplayCurrency).to_owned();
+            let changed = ui.field(currency_label.clone()).children(|ui| {
+                ui.select_adaptive(&mut selected, &options)
+                    .w_fill()
+                    .disabled(!editable)
+                    .aria_label(currency_label)
+                    .changed()
+            });
+            if changed && editable {
+                let currency = if selected == "USD" {
+                    DisplayCurrency::Usd
+                } else {
+                    DisplayCurrency::Cny
+                };
+                kernel.edit_action(|config| {
+                    update_cost(config, |cost| {
+                        cost.display_currency = currency;
+                    });
+                });
+            }
+            if cost.display_currency == DisplayCurrency::Cny
+                && let Some(value) = widgets::numeric_field(
+                    ui,
+                    lang,
+                    t(lang, TextKey::USDToCNYRate),
+                    &mut state.rate_text,
+                    !editable,
+                    parse_positive_number,
+                )
+            {
+                kernel.edit_input(now, |config| {
+                    update_cost(config, |cost| {
+                        cost.usd_cny_rate = value;
+                    });
+                });
+            }
+        });
     });
 }
 

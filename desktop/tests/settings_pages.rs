@@ -1,4 +1,4 @@
-//! 设置八页信息架构与管理面板用例。
+//! 设置七页信息架构与管理面板用例。
 
 mod support;
 
@@ -117,9 +117,9 @@ fn about_page_only_carries_app_info_and_font_attribution() {
 }
 
 #[test]
-fn general_page_carries_preferences_and_launch_at_login() {
+fn general_page_carries_preferences_cost_display_and_launch_at_login() {
     let h = open(SettingsPage::General);
-    for text in ["主题", "语言", "Token 单位"] {
+    for text in ["主题", "语言", "Token 单位", "费用展示"] {
         assert!(
             exact_label(&h, text),
             "缺 {text}，labels={:?}",
@@ -133,17 +133,86 @@ fn general_page_carries_preferences_and_launch_at_login() {
     assert!(h.find(Role::ComboBox, "主题").is_some());
     assert!(h.find(Role::ComboBox, "语言").is_some());
     assert!(h.find(Role::ComboBox, "Token 单位").is_some());
-    assert!(!exact_label(&h, "费用展示"));
-    assert!(h.find(Role::ComboBox, "展示币种").is_none());
+    assert!(h.find(Role::ComboBox, "展示币种").is_some());
+    assert!(h.find(Role::TextInput, "美元兑人民币汇率").is_some());
+
+    // 费用展示作为常规页内的一节排在 Token 单位之后、开机自启之前。
+    let units_y = h.get(Role::ComboBox, "Token 单位").rect().y;
+    let currency_y = h.get(Role::ComboBox, "展示币种").rect().y;
+    let launch_y = h.get(Role::Switch, "开机自启").rect().y;
+    assert!(units_y < currency_y && currency_y < launch_y);
+
+    // 侧栏「应用」组只剩常规：不存在「费用展示」导航链接；「关于」在列表末尾。
+    assert!(h.find(Role::Link, "费用展示").is_none());
+    assert!(h.find(Role::Link, "常规").is_some());
+    let about_y = h.get(Role::Link, "关于").rect().y;
+    let data_y = h.get(Role::Link, "数据管理").rect().y;
+    assert!(about_y > data_y && about_y - data_y < 100.0);
+
+    // 其它设置子页不携带费用展示控件。
+    for other in [
+        SettingsPage::Gateway,
+        SettingsPage::Network,
+        SettingsPage::RoutingFallback,
+        SettingsPage::CallLogs,
+        SettingsPage::Data,
+        SettingsPage::About,
+    ] {
+        let h = open(other);
+        assert!(
+            h.find(Role::ComboBox, "展示币种").is_none(),
+            "{other:?} 不应含展示币种"
+        );
+    }
 }
 
 #[test]
-fn cost_page_carries_currency_and_exchange_rate() {
-    let h = open(SettingsPage::Cost);
-    assert!(exact_label(&h, "费用展示"));
-    assert!(h.find(Role::ComboBox, "展示币种").is_some());
+fn general_page_switches_currency_and_hides_rate_for_usd() {
+    let mut state = ready_state(Lang::Zh);
+    let mut config = support::sample_config();
+    config.cost.display_currency = DisplayCurrency::Cny;
+    state.config = ConfigKernel::ready(normalize_config(config));
+    let mut h = open_with_state(state, SettingsPage::General);
     assert!(h.find(Role::TextInput, "美元兑人民币汇率").is_some());
-    assert!(!exact_label(&h, "主题"));
+    h.click(Role::ComboBox, "展示币种");
+    h.frame();
+    h.click(Role::ListBoxOption, "美元");
+    h.frame();
+    h.frame();
+    let draft = h.app.state.config.draft().unwrap();
+    assert_eq!(draft.cost.display_currency, DisplayCurrency::Usd);
+    assert!(
+        h.find(Role::TextInput, "美元兑人民币汇率").is_none(),
+        "切到 USD 后汇率输入隐藏"
+    );
+}
+
+#[test]
+fn about_sits_last_in_compact_settings_nav_and_navigation_works() {
+    let state = ready_state(Lang::Zh);
+    let rpc = shared_rpc(&state);
+    let client = client_for(&rpc);
+    let mut h = support::harness_sized(
+        DesktopApp::for_harness_with_client(state, client),
+        640.0,
+        800.0,
+        false,
+    );
+    h.app.ui_state.open_settings(SettingsPage::General);
+    h.frame();
+    h.frame();
+
+    assert!(h.find(Role::Link, "费用展示").is_none());
+    let about_x = h.get(Role::Button, "关于").rect().x;
+    let data_x = h.get(Role::Button, "数据管理").rect().x;
+    let general_x = h.get(Role::Button, "常规").rect().x;
+    assert!(general_x < data_x);
+    assert!(about_x > data_x, "紧凑横排中「关于」排在最后一个分组之后");
+
+    h.click(Role::Button, "关于");
+    h.frame();
+    assert_eq!(h.app.route(), &Route::Settings(SettingsPage::About));
+    assert!(any_label_contains(&h, "界面字体"));
 }
 
 #[test]
@@ -166,9 +235,11 @@ fn usd_display_hides_exchange_rate() {
     config.cost.display_currency = DisplayCurrency::Usd;
     config.cost.usd_cny_rate = 7.2;
     state.config = ConfigKernel::ready(normalize_config(config));
-    let h = open_with_state(state, SettingsPage::Cost);
+    let h = open_with_state(state, SettingsPage::General);
     assert!(exact_label(&h, "费用展示"));
+    assert!(h.find(Role::ComboBox, "展示币种").is_some());
     assert!(!exact_label(&h, "美元兑人民币汇率"));
+    assert!(h.find(Role::TextInput, "美元兑人民币汇率").is_none());
 }
 
 #[test]

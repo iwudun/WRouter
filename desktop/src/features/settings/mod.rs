@@ -1,6 +1,7 @@
-//! 设置域（方案 §8）：框架、八个子页与领域状态。
+//! 设置域（方案 §8）：框架、七个子页与领域状态。
 //!
-//! - `general_page` / `cost_page` / `about_page`：应用组；
+//! - `general_page`：应用组（含费用展示的币种与汇率）；
+//! - `about_page`：关于（单独的「关于」分组，排在设置列表最后一组）；
 //! - `gateway_page` / `network_page`：连接与网络组；
 //! - `routing_page`：请求处理组；
 //! - `logs_page` / `data_page`：日志与数据组；
@@ -11,7 +12,6 @@
 
 pub mod about_page;
 pub mod actions;
-pub mod cost_page;
 pub mod data_page;
 pub mod gateway_page;
 pub mod general_page;

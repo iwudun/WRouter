@@ -93,7 +93,21 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn sidebar_label(&mut self, text: impl Display) {
         self.open(Style::row().w_fill().px(8).pt(8).pb(4), Content::Box);
-        self.widget_text(text).text_sm().muted().font_bold().truncate();
+        // WRouter patch (see PATCHES.md): quiet section headers — regular weight (400) instead
+        // of bold (700) so group labels never read heavier than 400-weight nav items beneath
+        // them. Dark theme also softens muted_foreground with alpha 0.87 (>4.5:1 on sidebar
+        // chrome/background); light theme keeps muted_foreground to preserve legibility.
+        let muted = self.ctx.theme.muted_foreground;
+        let color = if self.ctx.theme.is_dark() {
+            muted.alpha(0.87)
+        } else {
+            muted
+        };
+        self.widget_text(text)
+            .text_sm()
+            .text_color(color)
+            .font_normal()
+            .truncate();
         self.ctx.tree.close();
     }
 }
