@@ -91,9 +91,11 @@ pub fn view(
                 .min_w(page_width)
                 .scrollbar(Scrollbar::Hover)
                 .children_with_response(|ui| {
+                    // 外层竖向滚动默认预留 10px 右侧沟槽（GUTTER），内部固定宽列同步减去 10px，
+                    // 保证内容完整让开滑块且不产生横向溢出滚动。
                     ui.column()
-                        .w(page_width)
-                        .min_w(page_width)
+                        .w(page_width - 10.0)
+                        .min_w(page_width - 10.0)
                         .gap(16.0)
                         .pb(8.0)
                         .children(|ui| {

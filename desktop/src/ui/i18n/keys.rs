@@ -1450,7 +1450,7 @@ pub enum TextKey {
     SmartConfig,
     /// "Match built-in model info by model name"
     SmartConfigHint,
-    /// "Smart configuration matched for this model"
+    /// "Model info smart-matched"
     SmartConfigMatched,
     /// "Speed test"
     SpeedTest,

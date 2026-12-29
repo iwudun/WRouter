@@ -70,53 +70,60 @@ pub fn wide(ui: &mut Ui<'_>, props: &SidebarProps<'_>, state: &mut UiState) -> O
                 .children(|ui| brand_row(ui, lang));
         }
 
-        ui.scroll().fill().px(8.0).pt(4.0).gap(1.0).children(|ui| {
-            if settings_mode {
-                for group in &SettingsPage::GROUPS {
-                    ui.sidebar_label(t(lang, group.label_key));
-                    for page in group.pages {
-                        let page_clicked = ui.with_theme(
-                            sidebar_theme(&theme, active == SidebarEntry::Settings(*page)),
-                            |ui| {
-                                ui.sidebar_item(
-                                    &mut active,
-                                    SidebarEntry::Settings(*page),
-                                    t(lang, page.title_key()),
-                                )
-                                .icon(icons::icon_source(page.icon(), theme.muted_foreground))
-                                .response()
-                                .clicked()
-                            },
-                        );
-                        if page_clicked {
-                            clicked = Some(SidebarEntry::Settings(*page));
+        // 侧栏自带左右 8px 内边距，滑块落在右边距内不遮导航项；显式保持 overlay 以维持左右 8px 对称。
+        ui.scroll()
+            .fill()
+            .px(8.0)
+            .scrollbar_overlay()
+            .pt(4.0)
+            .gap(1.0)
+            .children(|ui| {
+                if settings_mode {
+                    for group in &SettingsPage::GROUPS {
+                        ui.sidebar_label(t(lang, group.label_key));
+                        for page in group.pages {
+                            let page_clicked = ui.with_theme(
+                                sidebar_theme(&theme, active == SidebarEntry::Settings(*page)),
+                                |ui| {
+                                    ui.sidebar_item(
+                                        &mut active,
+                                        SidebarEntry::Settings(*page),
+                                        t(lang, page.title_key()),
+                                    )
+                                    .icon(icons::icon_source(page.icon(), theme.muted_foreground))
+                                    .response()
+                                    .clicked()
+                                },
+                            );
+                            if page_clicked {
+                                clicked = Some(SidebarEntry::Settings(*page));
+                            }
+                        }
+                    }
+                } else {
+                    for group in &NavId::GROUPS {
+                        ui.sidebar_label(t(lang, group.label_key));
+                        for item in group.items {
+                            let item_clicked = ui.with_theme(
+                                sidebar_theme(&theme, active == SidebarEntry::Home(*item)),
+                                |ui| {
+                                    ui.sidebar_item(
+                                        &mut active,
+                                        SidebarEntry::Home(*item),
+                                        t(lang, item.title_key()),
+                                    )
+                                    .icon(icons::icon_source(item.icon(), theme.muted_foreground))
+                                    .response()
+                                    .clicked()
+                                },
+                            );
+                            if item_clicked {
+                                clicked = Some(SidebarEntry::Home(*item));
+                            }
                         }
                     }
                 }
-            } else {
-                for group in &NavId::GROUPS {
-                    ui.sidebar_label(t(lang, group.label_key));
-                    for item in group.items {
-                        let item_clicked = ui.with_theme(
-                            sidebar_theme(&theme, active == SidebarEntry::Home(*item)),
-                            |ui| {
-                                ui.sidebar_item(
-                                    &mut active,
-                                    SidebarEntry::Home(*item),
-                                    t(lang, item.title_key()),
-                                )
-                                .icon(icons::icon_source(item.icon(), theme.muted_foreground))
-                                .response()
-                                .clicked()
-                            },
-                        );
-                        if item_clicked {
-                            clicked = Some(SidebarEntry::Home(*item));
-                        }
-                    }
-                }
-            }
-        });
+            });
 
         if !settings_mode {
             ui.separator();

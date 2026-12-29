@@ -157,10 +157,7 @@ fn add_model_unmatched_submits_without_invented_metadata() {
             .node
             .is_disabled()
     );
-    assert!(
-        h.find(Role::Label, "Smart configuration matched for this model")
-            .is_none()
-    );
+    assert!(h.find(Role::Label, "Model info smart-matched").is_none());
     // 未填名称时不可提交。
     assert!(h.get(Role::Button, "Add").node.is_disabled());
     fill_input(h, "Model name", "m2");
@@ -894,10 +891,7 @@ fn add_model_smart_config_auto_manual_button_and_tooltip() {
         h.get(Role::TextInput, "Max output tokens").node.value(),
         Some("128000")
     );
-    assert!(
-        h.find(Role::Label, "Smart configuration matched for this model")
-            .is_some()
-    );
+    assert!(h.find(Role::Label, "Model info smart-matched").is_some());
     assert!(
         !h.get(Role::Button, "Smart configuration")
             .node
@@ -927,10 +921,7 @@ fn add_model_smart_config_auto_manual_button_and_tooltip() {
         h.get(Role::TextInput, "Max output tokens").node.value(),
         Some("")
     );
-    assert!(
-        h.find(Role::Label, "Smart configuration matched for this model")
-            .is_none()
-    );
+    assert!(h.find(Role::Label, "Model info smart-matched").is_none());
     assert!(
         h.get(Role::Button, "Smart configuration")
             .node
@@ -995,10 +986,7 @@ fn edit_model_smart_config_requires_click_and_cancel_keeps_saved() {
             .node
             .is_disabled()
     );
-    assert!(
-        h.find(Role::Label, "Smart configuration matched for this model")
-            .is_none()
-    );
+    assert!(h.find(Role::Label, "Model info smart-matched").is_none());
 
     // 编辑中改名不自动回填，按钮状态按新名称实时计算。
     fill_input(h, "Model name", "gpt-5.4-mini");
@@ -1019,10 +1007,7 @@ fn edit_model_smart_config_requires_click_and_cancel_keeps_saved() {
         h.get(Role::TextInput, "Context window").node.value(),
         Some("400000")
     );
-    assert!(
-        h.find(Role::Label, "Smart configuration matched for this model")
-            .is_some()
-    );
+    assert!(h.find(Role::Label, "Model info smart-matched").is_some());
     click_named(h, Role::Button, "Cancel");
     h.frame();
     assert!(h.find(Role::Dialog, "Edit model").is_none());
@@ -1064,10 +1049,10 @@ fn add_model_smart_config_labels_localized_in_zh() {
     assert!(h.find(Role::Button, "智能配置").is_some());
     assert!(h.get(Role::Button, "智能配置").node.is_disabled());
     fill_input(h, "模型名称", "gpt-6.3-astra");
-    assert!(has_text(h, "已匹配到智能配置"));
+    assert!(has_text(h, "已智能匹配到模型信息"));
     assert!(!h.get(Role::Button, "智能配置").node.is_disabled());
     fill_input(h, "模型名称", "my-unknown-xyz");
-    assert!(!has_text(h, "已匹配到智能配置"));
+    assert!(!has_text(h, "已智能匹配到模型信息"));
     assert!(h.get(Role::Button, "智能配置").node.is_disabled());
 }
 
@@ -1180,5 +1165,281 @@ fn models_fetch_marks_catalog_rows_and_bulk_adds_metadata() {
     assert!(
         h.find(Role::Image, "Input: Text, Image, Video; Output: Text")
             .is_some()
+    );
+}
+#[test]
+fn model_form_section_tabs_sit_next_to_titles() {
+    // 中文：协议绑定 / 定价分段控件紧跟标题左侧排布，不再右对齐到弹窗最右。
+    let mut o = open(make_provider(json!({})), Lang::Zh);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "编辑模型 Alpha/m1");
+    h.frame();
+    h.advance(std::time::Duration::from_millis(200));
+    h.frame();
+
+    let dialog = h.get(Role::Dialog, "编辑模型").rect();
+    let binding_label = h.get(Role::Label, "协议绑定").rect();
+    let chat = h.get(Role::RadioButton, "聊天").rect();
+    let decision = h.get(Role::RadioButton, "决策").rect();
+    assert!(
+        chat.x >= binding_label.x + binding_label.w,
+        "聊天 Tab 应在标题右侧"
+    );
+    assert!(
+        chat.x - (binding_label.x + binding_label.w) < 60.0,
+        "聊天 Tab 应挨着标题/提示图标，gap={}",
+        chat.x - (binding_label.x + binding_label.w)
+    );
+    assert!(
+        (chat.y + chat.h / 2.0 - (binding_label.y + binding_label.h / 2.0)).abs() < 6.0,
+        "聊天 Tab 应与协议绑定标题同行"
+    );
+    assert!(
+        dialog.x + dialog.w - (decision.x + decision.w) > 200.0,
+        "决策 Tab 不应再贴弹窗右边缘，right_gap={}",
+        dialog.x + dialog.w - (decision.x + decision.w)
+    );
+
+    let pricing_label = h.get(Role::Label, "定价").rect();
+    let cny = h.get(Role::RadioButton, "人民币").rect();
+    let usd = h.get(Role::RadioButton, "美元").rect();
+    let cny_gap = cny.x - (pricing_label.x + pricing_label.w);
+    assert!(
+        (4.0..=20.0).contains(&cny_gap),
+        "币种 Tab 与定价标题间距应约 8px，实测 {cny_gap}"
+    );
+    assert!(
+        (cny.y + cny.h / 2.0 - (pricing_label.y + pricing_label.h / 2.0)).abs() < 6.0,
+        "币种 Tab 应与定价标题同行"
+    );
+    assert!(
+        dialog.x + dialog.w - (usd.x + usd.w) > 200.0,
+        "美元 Tab 不应再贴弹窗右边缘，right_gap={}",
+        dialog.x + dialog.w - (usd.x + usd.w)
+    );
+
+    // 英文同样左移。
+    let mut o = open(make_provider(json!({})), Lang::En);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "Edit model Alpha/m1");
+    h.frame();
+    let dialog = h.get(Role::Dialog, "Edit model").rect();
+    let binding_label = h.get(Role::Label, "Protocol binding").rect();
+    let chat = h.get(Role::RadioButton, "Chat").rect();
+    assert!(chat.x > binding_label.x && chat.x - (binding_label.x + binding_label.w) < 60.0);
+    let usd = h.get(Role::RadioButton, "USD").rect();
+    assert!(dialog.x + dialog.w - (usd.x + usd.w) > 200.0);
+}
+
+/// 在弹窗右侧窄条中定位滚动条滑块（纯竖向连续同色的细长色块，排除输入框内部与边框），
+/// 返回滑块中心 x、采样行 y、该行的水平像素宽度。
+fn find_scrollbar_thumb(
+    snap: &cpui::Snapshot,
+    x_start: usize,
+    x_end: usize,
+    y0: usize,
+    y1: usize,
+) -> Option<(f32, usize, f32)> {
+    let w = snap.width as usize;
+    let px = |x: usize, y: usize| snap.pixels[y * w + x];
+    // 背景色 = 采样条带内出现次数最多的颜色。
+    let mut counts = std::collections::HashMap::new();
+    for y in y0..y1 {
+        for x in x_start..x_end {
+            *counts.entry(px(x, y)).or_insert(0usize) += 1;
+        }
+    }
+    let bg = counts.into_iter().max_by_key(|(_, n)| *n).map(|(c, _)| c)?;
+
+    let mut best: Option<(usize, usize, f32)> = None; // (x, run_mid_y, width)
+    for x in x_start..x_end {
+        let mut run_start = y0;
+        while run_start < y1 {
+            let color = px(x, run_start);
+            if color == bg {
+                run_start += 1;
+                continue;
+            }
+            let mut run_end = run_start + 1;
+            while run_end < y1 && px(x, run_end) == color {
+                run_end += 1;
+            }
+            let len = run_end - run_start;
+            if len >= 40 {
+                let y_mid = run_start + len / 2;
+                // 滑块在垂直中段的水平截面是纯色实心；输入框内部同色宽度会达数百像素，排除。
+                let mut left = x;
+                while left > x_start && px(left - 1, y_mid) == color {
+                    left -= 1;
+                }
+                let mut right = x + 1;
+                while right < x_end && px(right, y_mid) == color {
+                    right += 1;
+                }
+                let width = (right - left) as f32;
+                if width <= 16.0 {
+                    best = Some((left + (right - left) / 2, y_mid, width));
+                }
+            }
+            run_start = run_end;
+        }
+    }
+    best.map(|(x, y, width)| (x as f32, y, width))
+}
+
+#[test]
+fn dialog_scrollbar_thumb_is_thin_at_rest_and_on_edge() {
+    let mut o = open(make_provider(json!({})), Lang::Zh);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "编辑模型 Alpha/m1");
+    h.frame();
+    h.advance(std::time::Duration::from_millis(300));
+    h.frame();
+
+    let dialog = h.get(Role::Dialog, "编辑模型").rect();
+    // 先把鼠标移到弹窗内靠左位置，确保滚动条已淡入且处于非边缘悬停的常态宽度。
+    h.move_to((dialog.x + dialog.w * 0.45, dialog.y + 90.0));
+    h.advance(std::time::Duration::from_millis(400));
+    h.frame();
+
+    let measure = |h: &Harness<DesktopApp>| {
+        let snap = h.snapshot();
+        let right = dialog.x as usize + dialog.w as usize;
+        let y0 = (dialog.y + 100.0) as usize;
+        let y1 = (dialog.y + 420.0) as usize;
+        find_scrollbar_thumb(snap, right - 42, right - 3, y0, y1)
+            .expect("弹窗右侧应存在可测量的滚动条滑块")
+    };
+
+    let (x_center, y_mid, rest_w) = measure(h);
+    assert!(
+        (2.5..=5.2).contains(&rest_w),
+        "滚动条常态宽度应约 4 逻辑像素（修复前为 6），实测 {rest_w}"
+    );
+
+    // 鼠标移入滑块所在右侧边缘：宽度平滑加宽到 6（修复前为 10）。
+    h.move_to((x_center, y_mid as f32));
+    h.advance(std::time::Duration::from_millis(400));
+    h.frame();
+    let (_, _, edge_w) = measure(h);
+    assert!(
+        (5.0..=7.2).contains(&edge_w),
+        "滚动条悬停边缘宽度应约 6 逻辑像素（修复前为 10），实测 {edge_w}"
+    );
+    assert!(
+        edge_w >= rest_w + 1.0,
+        "边缘悬停应比常态略宽：{rest_w} -> {edge_w}"
+    );
+}
+#[test]
+fn model_form_smart_button_top_right_and_badge_beside_label_green() {
+    // 供应商已有 gpt-5.4：可同时验证「命中徽标 + 重名错误」共存时 Field 原生错误仍生效。
+    let mut o = open(
+        make_provider(json!({"models": ["m1", "gpt-5.4"]})),
+        Lang::Zh,
+    );
+    let h = &mut o.h;
+    click_named(h, Role::Button, "添加模型");
+    h.frame();
+    h.advance(std::time::Duration::from_millis(200));
+    h.frame();
+
+    let dialog = h.get(Role::Dialog, "添加模型").rect();
+    let smart_btn = h.get(Role::Button, "智能配置").rect();
+    let close_btn = h.get(Role::Button, "关闭弹窗").rect();
+
+    // 右上角区域：弹窗右半部、顶部标题行高度，紧挨关闭叉号左侧且垂直对齐。
+    assert!(
+        smart_btn.x > dialog.x + dialog.w * 0.5,
+        "智能配置应在右半区"
+    );
+    assert!(smart_btn.y < dialog.y + 60.0, "智能配置应在顶部标题区");
+    let gap_to_close = close_btn.x - (smart_btn.x + smart_btn.w);
+    assert!(
+        (4.0..=24.0).contains(&gap_to_close),
+        "智能配置应在关闭叉号左侧且紧邻，水平间距实测 {gap_to_close}"
+    );
+    assert!(
+        (smart_btn.y + smart_btn.h / 2.0 - (close_btn.y + close_btn.h / 2.0)).abs() < 2.0,
+        "智能配置应与右上角关闭按钮同高对齐"
+    );
+    assert!(h.get(Role::Button, "智能配置").node.is_disabled());
+    assert!(h.find(Role::Label, "已智能匹配到模型信息").is_none());
+
+    // 禁用态 tooltip 向左弹出且不覆盖按钮/叉号。
+    h.hover(Role::Button, "智能配置");
+    h.advance(std::time::Duration::from_millis(400));
+    h.frame();
+    let tooltip_labels: Vec<_> = h
+        .all(Role::Label)
+        .into_iter()
+        .filter(|el| el.name() == Some("根据模型名称匹配内置模型信息"))
+        .collect();
+    assert_eq!(tooltip_labels.len(), 1, "禁用态悬停只弹一层提示");
+    let tr = tooltip_labels[0].rect();
+    assert!(
+        tr.x + tr.w <= smart_btn.x + 2.0,
+        "tooltip 应在按钮左侧展开：tooltip.right={} btn.x={}",
+        tr.x + tr.w,
+        smart_btn.x
+    );
+
+    // 输入命中且非重名模型：徽标用新文案放在「模型名称」标签旁（标签行，输入框上方）。
+    fill_input(h, "模型名称", "gpt-5.4-mini");
+    let input_rect = h.get(Role::TextInput, "模型名称").rect();
+    let badge_rect = h.get(Role::Label, "已智能匹配到模型信息").rect();
+    // Field 标签文字非独立 Access 节点；「模型名称」约 52px 宽 + 8px 间距，
+    // 徽标左缘应在输入框左缘右侧约 50~80px 处（紧贴标签文字而非远侧）。
+    let offset_from_label_left = badge_rect.x - input_rect.x;
+    assert!(
+        (40.0..=85.0).contains(&offset_from_label_left),
+        "徽标应紧邻「模型名称」标签文字右侧，距左缘 {offset_from_label_left}"
+    );
+    assert!(
+        badge_rect.y + badge_rect.h <= input_rect.y + 1.0,
+        "徽标应在标签行（输入框上方），badge.bottom={} input.top={}",
+        badge_rect.y + badge_rect.h,
+        input_rect.y
+    );
+    assert!(!has_text(h, "已匹配到智能配置"), "旧徽标文案不再出现");
+
+    // 徽标渲染为绿色（success 色调：G 通道明显高于 R；中性灰徽标 G≈R 会失败）。
+    let snap = h.snapshot();
+    let sw = snap.width as usize;
+    let x0 = (badge_rect.x + 2.0).max(0.0) as usize;
+    let x1 = (badge_rect.x + badge_rect.w - 2.0) as usize;
+    let y0 = (badge_rect.y + 2.0).max(0.0) as usize;
+    let y1 = (badge_rect.y + badge_rect.h - 2.0) as usize;
+    let (mut sum_r, mut sum_g, mut n) = (0u64, 0u64, 0u64);
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let p = snap.pixels[y * sw + x];
+            sum_r += ((p >> 16) & 0xff) as u64;
+            sum_g += ((p >> 8) & 0xff) as u64;
+            n += 1;
+        }
+    }
+    let avg_g_minus_r = (sum_g as f64 - sum_r as f64) / n.max(1) as f64;
+    assert!(
+        avg_g_minus_r >= 6.0,
+        "匹配徽标应为绿色调（G-R >= 6），实测平均 G-R = {avg_g_minus_r}"
+    );
+
+    // 与重名错误同时存在：错误红字与徽标都显示，确认按钮禁用（原生 Field 错误行为保留）。
+    fill_input(h, "模型名称", "gpt-5.4");
+    assert!(has_text(h, "模型名称已存在。"));
+    assert!(h.get(Role::Label, "已智能匹配到模型信息").rect().w > 0.0);
+    assert!(h.get(Role::Button, "添加").node.is_disabled());
+
+    // 点击右上角「智能配置」后模型名（非手改项）不变，上下文按目录写入。
+    click_named(h, Role::Button, "智能配置");
+    h.frame();
+    assert_eq!(
+        h.get(Role::TextInput, "模型名称").node.value(),
+        Some("gpt-5.4")
+    );
+    assert_eq!(
+        h.get(Role::TextInput, "上下文窗口").node.value(),
+        Some("1050000")
     );
 }

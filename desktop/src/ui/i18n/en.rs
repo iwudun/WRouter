@@ -731,7 +731,7 @@ pub const fn text(key: TextKey) -> &'static str {
         TextKey::ShowRoutingKey => "Show routing key",
         TextKey::SmartConfig => "Smart configuration",
         TextKey::SmartConfigHint => "Match built-in model info by model name",
-        TextKey::SmartConfigMatched => "Smart configuration matched for this model",
+        TextKey::SmartConfigMatched => "Model info smart-matched",
         TextKey::SpeedTest => "Speed test",
         TextKey::SpeedTestSendsALightweightRequestAndDoesNotConsumeBalance => "Speed test sends a lightweight request and does not consume balance.",
         TextKey::StartCheck => "Start check",

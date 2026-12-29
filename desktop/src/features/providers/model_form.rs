@@ -35,35 +35,26 @@ fn model_form_basics(
     let name_error = validation
         .duplicate_name
         .then(|| t(lang, TextKey::ModelNameAlreadyExists).to_owned());
-    ui.field(name_label.clone())
-        .when_some(name_error, |field, error| field.error(error))
-        .children(|ui| {
-            ui.row()
+    let mut name_field = ui
+        .field(name_label.clone())
+        .when_some(name_error, |field, error| field.error(error));
+    if form.smart_matched {
+        name_field = name_field.label_badge(t(lang, TextKey::SmartConfigMatched));
+    }
+    name_field.children(|ui| {
+        let response = {
+            let widget = ui
+                .text_input(&mut form.name)
                 .w_fill()
-                .items_center()
-                .gap(8.0)
-                .pr(8.0)
-                .children(|ui| {
-                    ui.container(Style::row().w_fill().min_w(0.0))
-                        .children(|ui| {
-                            let response = {
-                                let widget = ui
-                                    .text_input(&mut form.name)
-                                    .w_fill()
-                                    .disabled(!editable)
-                                    .aria_label(name_label.clone())
-                                    .placeholder(name_label);
-                                widget.response()
-                            };
-                            if response.changed() {
-                                form.sync_name_match();
-                            }
-                        });
-                    if form.smart_matched {
-                        ui.badge(t(lang, TextKey::SmartConfigMatched));
-                    }
-                });
-        });
+                .disabled(!editable)
+                .aria_label(name_label.clone())
+                .placeholder(name_label);
+            widget.response()
+        };
+        if response.changed() {
+            form.sync_name_match();
+        }
+    });
 
     // 协议绑定（单端点供应商也显示）。
     if !form.chat_wires.is_empty() || !form.decision_wires.is_empty() {
@@ -227,61 +218,58 @@ fn model_form_types(
 
 fn model_form_footer(
     ui: &mut Ui<'_>,
-    form: &ModelFormState,
     validation: &ModelFormValidation,
     editable: bool,
     is_edit: bool,
     lang: Lang,
-) -> (bool, bool, bool) {
+) -> (bool, bool) {
     let mut close = false;
     let mut confirm = false;
-    let mut smart_config = false;
+    ui.row().w_fill().justify_end().gap(8.0).children(|ui| {
+        if ui.button(t(lang, TextKey::Cancel)).outline().clicked() {
+            close = true;
+        }
+        let confirm_label = if is_edit {
+            t(lang, TextKey::Save)
+        } else {
+            t(lang, TextKey::Add)
+        };
+        if ui
+            .button(confirm_label)
+            .primary()
+            .disabled(!validation.can_confirm || !editable)
+            .clicked()
+        {
+            confirm = true;
+        }
+    });
+    (close, confirm)
+}
+
+/// 右上角「智能配置」按钮（绝对定位在关闭叉号左侧、与标题行同高）；点击只覆盖草稿。
+fn smart_config_header_button(
+    ui: &mut Ui<'_>,
+    form: &ModelFormState,
+    editable: bool,
+    lang: Lang,
+) -> bool {
     let smart_enabled = form.can_apply_smart_config() && editable;
-    ui.row()
-        .w_fill()
-        .items_center()
-        .justify_between()
-        .gap(8.0)
-        .children(|ui| {
-            // 禁用按钮的 response.hovered 恒为 false 且被标为 passive 不进 hits，
-            // 直接用按钮 .tooltip() 鼠标悬停不弹；改由非禁用外层容器锚定，并用 focus_trigger
-            // 兼顾键盘聚焦（只挂这一处浮窗，避免双层 tooltip）。
-            let (button_response, anchor) = ui
-                .container(Style::row().items_center())
-                .children_with_response(|ui| {
-                    ui.button(t(lang, TextKey::SmartConfig))
-                        .outline()
-                        .small()
-                        .disabled(!smart_enabled)
-                        .focusable_when_disabled(true)
-                        .response()
-                });
-            if button_response.clicked() {
-                smart_config = true;
-            }
-            ui.tooltip_with(&anchor, t(lang, TextKey::SmartConfigHint))
-                .side(Side::Top)
-                .focus_trigger(&button_response);
-            ui.row().items_center().gap(8.0).children(|ui| {
-                if ui.button(t(lang, TextKey::Cancel)).outline().clicked() {
-                    close = true;
-                }
-                let confirm_label = if is_edit {
-                    t(lang, TextKey::Save)
-                } else {
-                    t(lang, TextKey::Add)
-                };
-                if ui
-                    .button(confirm_label)
-                    .primary()
-                    .disabled(!validation.can_confirm || !editable)
-                    .clicked()
-                {
-                    confirm = true;
-                }
-            });
+    // 禁用按钮的 response.hovered 恒为 false 且被标为 passive 不进 hits，
+    // 用非禁用外层容器锚定 tooltip，focus_trigger 兼顾键盘聚焦，只弹一层浮窗（L-053）。
+    let (button_response, anchor) = ui
+        .container(Style::row().items_center().absolute().top(16.0).right(48.0))
+        .children_with_response(|ui| {
+            ui.button(t(lang, TextKey::SmartConfig))
+                .outline()
+                .small()
+                .disabled(!smart_enabled)
+                .focusable_when_disabled(true)
+                .response()
         });
-    (close, confirm, smart_config)
+    ui.tooltip_with(&anchor, t(lang, TextKey::SmartConfigHint))
+        .side(Side::Left)
+        .focus_trigger(&button_response);
+    button_response.clicked()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -326,6 +314,9 @@ pub fn view(
         )
         .children(|ui| {
             close |= close_dialog_button(ui, lang);
+            if let Some(form) = state.model_form.as_ref() {
+                smart_config |= smart_config_header_button(ui, form, editable, lang);
+            }
             let Some(form) = state.model_form.as_mut() else {
                 return;
             };
@@ -338,11 +329,10 @@ pub fn view(
                 });
             });
 
-            let (footer_close, footer_confirm, footer_smart) =
-                model_form_footer(ui, form, &validation, editable, is_edit, lang);
+            let (footer_close, footer_confirm) =
+                model_form_footer(ui, &validation, editable, is_edit, lang);
             close |= footer_close;
             confirm |= footer_confirm;
-            smart_config |= footer_smart;
         });
     if ui.dialog_dismissed(MODEL_FORM_DIALOG_KEY) {
         close = true;
@@ -373,46 +363,38 @@ fn section_header(ui: &mut Ui<'_>, title: &str, hint: Option<&str>, _lang: Lang)
 
 fn binding_section(ui: &mut Ui<'_>, form: &mut ModelFormState, editable: bool, lang: Lang) {
     ui.column().w_fill().min_w(0.0).gap(6.0).children(|ui| {
-        ui.row()
-            .w_fill()
-            .items_center()
-            .justify_between()
-            .gap(8.0)
-            .children(|ui| {
-                ui.row().items_center().gap(4.0).children(|ui| {
-                    ui.text(t(lang, TextKey::ProtocolBinding).to_owned())
-                        .text_size(12.0)
-                        .font_medium();
-                    let hint = if form.binding_tab == BindingTab::Chat {
-                        t(
-                            lang,
-                            TextKey::AutoMatchTheClientProtocolASelectedProtocolTakesPriorityAndUsesI,
-                        )
-                    } else {
-                        t(
-                            lang,
-                            TextKey::AutoPreferTheDecisionEndpointMatchingTheClientShapeThenTryTheSib,
-                        )
-                    };
-                    field_label_hint(ui, hint);
-                });
-                let mut tab = form.binding_tab;
-                let tab_aria = t(lang, TextKey::ProtocolBinding).to_owned();
-                if ui.with_theme(
-                    crate::ui::theme::segmented_theme(&ui.theme()),
-                    |ui| {
-                        ui.segmented(&mut tab)
-                            .small()
-                            .aria_label(tab_aria)
-                            .children(|group| {
-                                group.item(BindingTab::Chat, t(lang, TextKey::Chat));
-                                group.item(BindingTab::Decision, t(lang, TextKey::Decision));
-                            })
-                    },
-                ) {
-                    form.binding_tab = tab;
-                }
+        ui.row().w_fill().items_center().gap(8.0).children(|ui| {
+            ui.row().items_center().gap(4.0).children(|ui| {
+                ui.text(t(lang, TextKey::ProtocolBinding).to_owned())
+                    .text_size(12.0)
+                    .font_medium();
+                let hint = if form.binding_tab == BindingTab::Chat {
+                    t(
+                        lang,
+                        TextKey::AutoMatchTheClientProtocolASelectedProtocolTakesPriorityAndUsesI,
+                    )
+                } else {
+                    t(
+                        lang,
+                        TextKey::AutoPreferTheDecisionEndpointMatchingTheClientShapeThenTryTheSib,
+                    )
+                };
+                field_label_hint(ui, hint);
             });
+            let mut tab = form.binding_tab;
+            let tab_aria = t(lang, TextKey::ProtocolBinding).to_owned();
+            if ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+                ui.segmented(&mut tab)
+                    .small()
+                    .aria_label(tab_aria)
+                    .children(|group| {
+                        group.item(BindingTab::Chat, t(lang, TextKey::Chat));
+                        group.item(BindingTab::Decision, t(lang, TextKey::Decision));
+                    })
+            }) {
+                form.binding_tab = tab;
+            }
+        });
         match form.binding_tab {
             BindingTab::Chat => {
                 let mut value = form
@@ -497,29 +479,24 @@ fn price_pair_row(
 }
 
 fn pricing_header(ui: &mut Ui<'_>, form: &mut ModelFormState, lang: Lang, rate: f64) {
-    ui.row()
-        .w_fill()
-        .items_center()
-        .justify_between()
-        .gap(8.0)
-        .children(|ui| {
-            ui.text(t(lang, TextKey::Pricing).to_owned())
-                .text_size(12.0)
-                .font_medium();
-            let mut currency = form.price_currency;
-            let aria = t(lang, TextKey::Pricing).to_owned();
-            if ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
-                ui.segmented(&mut currency)
-                    .small()
-                    .aria_label(aria)
-                    .children(|group| {
-                        group.item(PriceCurrency::Cny, t(lang, TextKey::CNY));
-                        group.item(PriceCurrency::Usd, t(lang, TextKey::USD));
-                    })
-            }) {
-                form.switch_currency(currency, rate);
-            }
-        });
+    ui.row().w_fill().items_center().gap(8.0).children(|ui| {
+        ui.text(t(lang, TextKey::Pricing).to_owned())
+            .text_size(12.0)
+            .font_medium();
+        let mut currency = form.price_currency;
+        let aria = t(lang, TextKey::Pricing).to_owned();
+        if ui.with_theme(crate::ui::theme::segmented_theme(&ui.theme()), |ui| {
+            ui.segmented(&mut currency)
+                .small()
+                .aria_label(aria)
+                .children(|group| {
+                    group.item(PriceCurrency::Cny, t(lang, TextKey::CNY));
+                    group.item(PriceCurrency::Usd, t(lang, TextKey::USD));
+                })
+        }) {
+            form.switch_currency(currency, rate);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]

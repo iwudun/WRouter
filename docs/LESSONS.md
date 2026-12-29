@@ -67,6 +67,7 @@
 | [L-051](#l-051) | CPUI `LoaderCircle` 是静态字形；busy 态必须用 `.loading(true)` / `ui.spinner()` | 1 | — |
 | [L-052](#l-052) | 卡片/弹窗内嵌套框统一 `surface::inset_box`，别写只有边框的盒子 | 1 | — |
 | [L-053](#l-053) | CPUI 禁用按钮鼠标悬停 tooltip 不弹：非禁用容器锚点 + `focus_trigger` | 1 | — |
+| [L-054](#l-054) | CPUI 覆盖式滚动条默认压右侧内容；`set_scroll_offset_x` 对纯横向 `flex_row` 键值不匹配 | 1 | — |
 
 ---
 
@@ -568,3 +569,13 @@
 - **why**：2026-12-29 实现模型「智能配置」按钮（未命中禁用 + tooltip 说明匹配依据）时，按 CPUI 文档示例写 `.disabled(true).focusable_when_disabled(true).tooltip(...)` 导致 cpui-test 悬停断言失败；读源码确认 `respond_with_focus` 的 `live` 与 `passive` 后改容器锚点方案通过。目检还发现两处视觉问题：模型名旁徽标右缘紧贴弹窗滚动条（行尾补 `.pr(8.0)` 让开），底部按钮默认向下 tooltip 压到弹窗边框（改 `Side::Top`）。
 - **证据**：seen 1（2026-12-29，`desktop/src/features/providers/model_form.rs` 的 `model_form_footer` 与 `model_form_basics`；回归测试 `desktop/tests/provider_models.rs::add_model_smart_config_auto_manual_button_and_tooltip` 断言禁用态悬停后提示标签数量恰为 1；CPUI 0.4.1 源码 `src/ui.rs` `respond_with_focus`、`src/ui/button.rs` `focus_only`、`src/context.rs` `hits` 跳过 `passive`；实运行离屏渲染截图复核）。
 - **应用**：所有「禁用态也要展示不可用原因」的按钮 tooltip；弹窗底部边缘按钮的 tooltip 方向选择；写 tooltip 测试时用悬停标签数量断言防双浮窗。
+### L-054
+
+**CPUI 滚动条是覆盖式绘制（默认 `gutter=false` 会压右侧内容）；`set_scroll_offset_x` 对纯横向 `flex_row` 打不中滚动状态**
+
+- **规则**：
+  1. CPUI 的 `ui.scroll()` 滑块用 `Pin::Right` 画在内容上方且默认 `gutter=false` 不占宽度，`.w_fill()` 输入框/下拉框与右对齐数字会一直排到滚动容器最右缘而被滑块压住（模型弹窗滑块穿入输入框聚焦环、排行榜数值末位与滑块像素重叠）。WRouter 已在 `desktop/vendor/cpui` 让未显式指定沟槽的**纯竖向** `ui.scroll()` 默认预留右侧 `GUTTER`（`make_room` 用 `padding.right.max(GUTTER)` 下限预留而非累加），横向 `flex_row` 与双轴 `both_axes` 默认不加。**不要把 `ScrollSetup::default().gutter` 全局改成 `true`**：`ui.table` 默认高度公式（`table.rs` 的 `across_bar`）与 `ui.list` 直接消费 `make_room` 结果，会把沟槽算进默认行高/表格总高并挤压横向滚动区。自带内边距且需左右严格对称的容器（如侧栏 `.px(8)` 导航）显式用 `.scrollbar_overlay()` 豁免；`ui.list` 需要让位时显式 `.scrollbar_gutter()`；内部是固定宽 `w(W)` 子列的滚动区（如使用统计外层页）子列宽需同步减去沟槽宽，否则固定子列不收缩仍伸到滑块下并可能撑出横向滚动。
+  2. CPUI 0.4.1 上游键值缺陷：纯横向 `flex_row`（非 `both_axes`）在 `scroll_area` 里以原始 `id` 注册进 `ctx.scrollers` 并把 `ScrollState` 存入 `ctx.scroll[id]`，而 `scroll_offset_x` / `set_scroll_offset_x` 固定读写 `across(id)`（只有 `both_axes` 才存在该键），导致对纯横向容器调用 `set_scroll_offset_x` 完全无效（`wide_table` 表头因此不随表体横向滚动）。vendor `scroll.rs` 已按 `ctx.scroll.get(&area.id).is_some_and(|s| s.horizontal)` 分支兼容；不要绕过 vendor 自写偏移同步。
+- **why**：细滚动条把宽度从 6/10 改为 4/6 后，原本被粗滑块盖住的不显眼重叠变成了细线穿入输入框圆角光环与数字笔画的明显错位；排查时发现单独修弹窗不够，排行榜卡片（`widgets/ranking.rs`）同样压数字末位，且 `wide_table` 还叠加了上游横向偏移键值 bug。
+- **证据**：seen 1（2026-12-29：用户截图实测模型弹窗名称输入框聚焦环与滑块在 x=583..589 处相交并被圆角环切出凹口；排行榜 `7,453` 白色笔画像素与滑块同落在 x=845..849；`scroll.rs` `make_room`/`scrollbar`/`set_scroll_offset_x` 与 `container.rs` `make_room` 源码核对；修复后回归测试 `desktop/tests/scrollbar_gutter.rs` 4 项覆盖排行榜数值让位、默认沟槽与 overlay 豁免、横向滚动高度居中不被挤压、宽表横滚表头对齐，全量测试通过）。
+- **应用**：新增竖向滚动容器默认自带右侧沟槽，无需逐个手写 `.scrollbar_gutter()`；只有自带对称内边距或特殊固定宽同步场景才考虑 `.scrollbar_overlay()` 并注明理由；升级 `desktop/vendor/cpui` 时按 `PATCHES.md` 重贴全部滚动与 Field 补丁。

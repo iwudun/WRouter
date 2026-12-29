@@ -182,6 +182,7 @@ fn render_content(
             let overrides = &panel.string_overrides;
             ui.list(rows.len())
                 .row_height(20.0)
+                .scrollbar_gutter()
                 .fill()
                 .show(|ui, index| {
                     if let Some(row) = rows.get(index) {

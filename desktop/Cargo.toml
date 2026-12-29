@@ -9,6 +9,8 @@
 [workspace]
 resolver = "3"
 members = []
+# 本地 vendor 的 CPUI 补丁包不属于工作区成员，不纳入 fmt/clippy/test 的包级执行。
+exclude = ["vendor/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -86,3 +88,10 @@ embed-resource = "3"
 
 [dev-dependencies]
 cpui-test = "=0.4.1"
+
+# 本地 CPUI 0.4.1 补丁包（全局滚动条瘦身常态 4 / 悬停边缘 6 逻辑像素、Field 标签旁徽标 label_badge）：
+# 通过 [patch.crates-io] 内嵌一份 cpui 0.4.1 源码副本，
+# 所有 ui.scroll / ui.list / ui.table / 弹窗 / 下拉面板共用同一 cpui 实例与细滚动条。
+# 差异清单与升级步骤见 vendor/cpui/PATCHES.md。
+[patch.crates-io]
+cpui = { path = "vendor/cpui" }

@@ -731,7 +731,7 @@ pub const fn text(key: TextKey) -> &'static str {
         TextKey::ShowRoutingKey => "显示密钥",
         TextKey::SmartConfig => "智能配置",
         TextKey::SmartConfigHint => "根据模型名称匹配内置模型信息",
-        TextKey::SmartConfigMatched => "已匹配到智能配置",
+        TextKey::SmartConfigMatched => "已智能匹配到模型信息",
         TextKey::SpeedTest => "测速",
         TextKey::SpeedTestSendsALightweightRequestAndDoesNotConsumeBalance => "测速只发轻量请求，不消耗余额",
         TextKey::StartCheck => "开始检测",
