@@ -105,7 +105,7 @@ fn add_model_writes_defaults_and_bindings() {
 }
 
 #[test]
-fn add_models_batch_keeps_metadata_unknown() {
+fn add_models_batch_keeps_unmatched_metadata_unknown() {
     let mut config = config_with(json!([{"id": "p1", "models": []}]));
     let names = vec![
         " m1 ".to_owned(),
@@ -124,6 +124,80 @@ fn add_models_batch_keeps_metadata_unknown() {
     // 全部已存在 → 无操作。
     assert!(!add_models(&mut config, "p1", &["m1".to_owned()]));
     assert!(!add_models(&mut config, "p1", &["  ".to_owned()]));
+}
+
+#[test]
+fn add_models_batch_fills_catalog_sparse_and_preserves_existing() {
+    let mut config = config_with(json!([{
+        "id": "p1",
+        "models": ["gpt-5.4", "m0"],
+        "modelContextWindow": {"gpt-5.4": 50000},
+        "modelInputTypes": {"m0": ["text", "image"]}
+    }]));
+    let names = vec![
+        " gpt-5.4-mini ".to_owned(),
+        "openai/gpt-6.3-astra-2026-12-11".to_owned(),
+        "GLM-4.6".to_owned(),
+        "my-custom-model".to_owned(),
+        "gpt-5.4-mini".to_owned(),
+        "gpt-5.4".to_owned(),
+    ];
+    assert!(add_models(&mut config, "p1", &names));
+    let p = provider(&config);
+    assert_eq!(
+        p.models,
+        Some(vec![
+            "gpt-5.4".to_owned(),
+            "m0".to_owned(),
+            "gpt-5.4-mini".to_owned(),
+            "openai/gpt-6.3-astra-2026-12-11".to_owned(),
+            "GLM-4.6".to_owned(),
+            "my-custom-model".to_owned(),
+        ])
+    );
+    // 已存在的 gpt-5.4 不覆盖也不补默认；新模型命中写目录上下文，未命中不写。
+    assert_eq!(
+        p.model_context_window,
+        Some(json!({
+            "gpt-5.4": 50000,
+            "gpt-5.4-mini": 400000,
+            "openai/gpt-6.3-astra-2026-12-11": 1050000,
+            "GLM-4.6": 200000
+        }))
+    );
+    assert_eq!(
+        p.model_max_output_tokens,
+        Some(json!({
+            "gpt-5.4-mini": 128000,
+            "openai/gpt-6.3-astra-2026-12-11": 128000,
+            "GLM-4.6": 131072
+        }))
+    );
+    // 仅 text 输入摘键；保存的模型名不改写（带前缀输入仍用原输入作键）。
+    assert_eq!(
+        p.model_input_types,
+        Some(json!({
+            "m0": ["text", "image"],
+            "gpt-5.4-mini": ["text", "image"],
+            "openai/gpt-6.3-astra-2026-12-11": ["text", "image"]
+        }))
+    );
+    // 输出仅 text 摘键；未命中模型无 metadata 键；不写价格与协议绑定。
+    assert_eq!(
+        p.model_metadata,
+        Some(json!({
+            "gpt-5.4-mini": {"capabilities": ["toolCall", "reasoning", "structuredOutput", "streaming"]},
+            "openai/gpt-6.3-astra-2026-12-11": {"capabilities": ["toolCall", "reasoning", "structuredOutput", "streaming"]},
+            "GLM-4.6": {"capabilities": ["toolCall", "reasoning", "streaming"]}
+        }))
+    );
+    assert_eq!(p.model_prices, None);
+    assert_eq!(p.model_wires, None);
+
+    // 再次提交同一批已全部存在 → 无操作且配置不变。
+    let snapshot = serde_json::to_value(&config).unwrap();
+    assert!(!add_models(&mut config, "p1", &names));
+    assert_eq!(serde_json::to_value(&config).unwrap(), snapshot);
 }
 
 #[test]

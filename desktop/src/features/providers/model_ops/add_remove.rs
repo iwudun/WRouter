@@ -1,6 +1,6 @@
 use super::metadata::{
-    apply_chat_binding, apply_context_window, apply_decision_binding, apply_input_types,
-    apply_max_output_tokens, apply_metadata, apply_price,
+    apply_catalog_model, apply_chat_binding, apply_context_window, apply_decision_binding,
+    apply_input_types, apply_max_output_tokens, apply_metadata, apply_price,
 };
 use super::*;
 
@@ -116,8 +116,9 @@ pub fn add_model(config: &mut AppConfig, provider_key_value: &str, fields: &Mode
     true
 }
 
-/// 批量添加模型（「获取模型」多选）：只入模型名，不写任何虚构元数据（L8）。
-/// 已存在的跳过；全部已存在或无有效名称时返回 `false`（无操作不落库）。
+/// 批量添加模型（「获取模型」多选）：命中内置模型目录的写入目录元数据，未命中只写模型名
+///（延续 L8：无目录依据不写虚构值）。已存在的跳过且不自动回填其元数据；
+/// 全部已存在或无有效名称时返回 `false`（无操作不落库）。
 pub fn add_models(config: &mut AppConfig, provider_key_value: &str, names: &[String]) -> bool {
     let Some(provider) = provider_mut(config, provider_key_value) else {
         return false;
@@ -138,8 +139,14 @@ pub fn add_models(config: &mut AppConfig, provider_key_value: &str, names: &[Str
         return false;
     }
     let mut models = existing;
-    models.extend(fresh);
+    models.extend(fresh.iter().cloned());
     provider.models = Some(models);
+    // 先并入 models 列表再按模型写元数据：各 apply_* 内部按当前 models 归一落键。
+    for name in &fresh {
+        if let Some(entry) = model_catalog::resolve_model_catalog(name) {
+            apply_catalog_model(provider, name, entry);
+        }
+    }
     true
 }
 

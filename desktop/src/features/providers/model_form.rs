@@ -5,7 +5,7 @@
 //! `saveConfig` 回包再关弹窗，失败保留现场（S5）。
 
 use crate::ui::components::select::UiSelectExt;
-use cpui::{Style, Ui};
+use cpui::{Side, Style, Ui};
 use wr_viewmodel::dto::config::AppConfig;
 use wr_viewmodel::dto::providers::{GatewayProviderConfig, ProviderEndpointProtocol as Wire};
 
@@ -38,12 +38,31 @@ fn model_form_basics(
     ui.field(name_label.clone())
         .when_some(name_error, |field, error| field.error(error))
         .children(|ui| {
-            ui.text_input(&mut form.name)
+            ui.row()
                 .w_fill()
-                .disabled(!editable)
-                .aria_label(name_label.clone())
-                .placeholder(name_label)
-                .response();
+                .items_center()
+                .gap(8.0)
+                .pr(8.0)
+                .children(|ui| {
+                    ui.container(Style::row().w_fill().min_w(0.0))
+                        .children(|ui| {
+                            let response = {
+                                let widget = ui
+                                    .text_input(&mut form.name)
+                                    .w_fill()
+                                    .disabled(!editable)
+                                    .aria_label(name_label.clone())
+                                    .placeholder(name_label);
+                                widget.response()
+                            };
+                            if response.changed() {
+                                form.sync_name_match();
+                            }
+                        });
+                    if form.smart_matched {
+                        ui.badge(t(lang, TextKey::SmartConfigMatched));
+                    }
+                });
         });
 
     // 协议绑定（单端点供应商也显示）。
@@ -54,21 +73,33 @@ fn model_form_basics(
     // 上下文窗口 / 最大输出。
     let context_label = t(lang, TextKey::ContextWindow).to_owned();
     ui.field(context_label.clone()).children(|ui| {
-        ui.text_input(&mut form.context_window)
-            .w_fill()
-            .disabled(!editable)
-            .aria_label(context_label)
-            .placeholder("1000000")
-            .response();
+        let response = {
+            let widget = ui
+                .text_input(&mut form.context_window)
+                .w_fill()
+                .disabled(!editable)
+                .aria_label(context_label)
+                .placeholder("1000000");
+            widget.response()
+        };
+        if response.changed() {
+            form.smart_edits.context_window = true;
+        }
     });
     let max_label = t(lang, TextKey::MaxOutputTokens).to_owned();
     ui.field(max_label.clone()).children(|ui| {
-        ui.text_input(&mut form.max_output_tokens)
-            .w_fill()
-            .disabled(!editable)
-            .aria_label(max_label)
-            .placeholder("128000")
-            .response();
+        let response = {
+            let widget = ui
+                .text_input(&mut form.max_output_tokens)
+                .w_fill()
+                .disabled(!editable)
+                .aria_label(max_label)
+                .placeholder("128000");
+            widget.response()
+        };
+        if response.changed() {
+            form.smart_edits.max_output_tokens = true;
+        }
     });
 }
 
@@ -196,32 +227,61 @@ fn model_form_types(
 
 fn model_form_footer(
     ui: &mut Ui<'_>,
+    form: &ModelFormState,
     validation: &ModelFormValidation,
     editable: bool,
     is_edit: bool,
     lang: Lang,
-) -> (bool, bool) {
+) -> (bool, bool, bool) {
     let mut close = false;
     let mut confirm = false;
-    ui.row().w_fill().justify_end().gap(8.0).children(|ui| {
-        if ui.button(t(lang, TextKey::Cancel)).outline().clicked() {
-            close = true;
-        }
-        let confirm_label = if is_edit {
-            t(lang, TextKey::Save)
-        } else {
-            t(lang, TextKey::Add)
-        };
-        if ui
-            .button(confirm_label)
-            .primary()
-            .disabled(!validation.can_confirm || !editable)
-            .clicked()
-        {
-            confirm = true;
-        }
-    });
-    (close, confirm)
+    let mut smart_config = false;
+    let smart_enabled = form.can_apply_smart_config() && editable;
+    ui.row()
+        .w_fill()
+        .items_center()
+        .justify_between()
+        .gap(8.0)
+        .children(|ui| {
+            // 禁用按钮的 response.hovered 恒为 false 且被标为 passive 不进 hits，
+            // 直接用按钮 .tooltip() 鼠标悬停不弹；改由非禁用外层容器锚定，并用 focus_trigger
+            // 兼顾键盘聚焦（只挂这一处浮窗，避免双层 tooltip）。
+            let (button_response, anchor) = ui
+                .container(Style::row().items_center())
+                .children_with_response(|ui| {
+                    ui.button(t(lang, TextKey::SmartConfig))
+                        .outline()
+                        .small()
+                        .disabled(!smart_enabled)
+                        .focusable_when_disabled(true)
+                        .response()
+                });
+            if button_response.clicked() {
+                smart_config = true;
+            }
+            ui.tooltip_with(&anchor, t(lang, TextKey::SmartConfigHint))
+                .side(Side::Top)
+                .focus_trigger(&button_response);
+            ui.row().items_center().gap(8.0).children(|ui| {
+                if ui.button(t(lang, TextKey::Cancel)).outline().clicked() {
+                    close = true;
+                }
+                let confirm_label = if is_edit {
+                    t(lang, TextKey::Save)
+                } else {
+                    t(lang, TextKey::Add)
+                };
+                if ui
+                    .button(confirm_label)
+                    .primary()
+                    .disabled(!validation.can_confirm || !editable)
+                    .clicked()
+                {
+                    confirm = true;
+                }
+            });
+        });
+    (close, confirm, smart_config)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -247,6 +307,7 @@ pub fn view(
     let is_edit = state.model_form.as_ref().is_some_and(|form| form.is_edit());
     let mut close = false;
     let mut confirm = false;
+    let mut smart_config = false;
     let rate = config.cost.usd_cny_rate;
 
     ui.open_dialog(MODEL_FORM_DIALOG_KEY);
@@ -277,10 +338,11 @@ pub fn view(
                 });
             });
 
-            let (footer_close, footer_confirm) =
-                model_form_footer(ui, &validation, editable, is_edit, lang);
+            let (footer_close, footer_confirm, footer_smart) =
+                model_form_footer(ui, form, &validation, editable, is_edit, lang);
             close |= footer_close;
             confirm |= footer_confirm;
+            smart_config |= footer_smart;
         });
     if ui.dialog_dismissed(MODEL_FORM_DIALOG_KEY) {
         close = true;
@@ -288,10 +350,15 @@ pub fn view(
     if close {
         state.close_model_form();
         ui.close_dialog(MODEL_FORM_DIALOG_KEY);
-    } else if confirm && let Some(key) = state.confirm_model_form(kernel, lang) {
-        ui.toast(t(lang, key))
-            .danger()
-            .duration(feedback::TOAST_DURATION);
+    } else {
+        if smart_config && let Some(form) = state.model_form.as_mut() {
+            form.apply_smart_config();
+        }
+        if confirm && let Some(key) = state.confirm_model_form(kernel, lang) {
+            ui.toast(t(lang, key))
+                .danger()
+                .duration(feedback::TOAST_DURATION);
+        }
     }
 }
 

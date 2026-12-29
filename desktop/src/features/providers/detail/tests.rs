@@ -78,8 +78,8 @@ fn model_form_validation_currency_and_tier_rules() {
     let mut detail = ProviderDetailState::new();
     detail.open_add_model("p1", &provider);
     let form = detail.model_form.as_mut().expect("表单已打开");
-    assert_eq!(form.context_window, "1000000");
-    assert_eq!(form.max_output_tokens, "128000");
+    assert_eq!(form.context_window, "");
+    assert_eq!(form.max_output_tokens, "");
     assert_eq!(form.input_types, vec!["text".to_owned()]);
     assert!(!form.touch_chat_binding || !form.chat_wires.is_empty() || form.chat_wires.is_empty());
 
@@ -504,6 +504,187 @@ fn models_fetch_flow_drops_stale_and_writes_names_only() {
     let revision = kernel.revision();
     assert!(!detail.confirm_models_fetch(&mut kernel, "p1", Lang::En));
     assert_eq!(kernel.revision(), revision);
+}
+
+#[test]
+fn model_form_smart_config_add_manual_and_explicit_rules() {
+    let kernel = make_kernel(json!([chat_provider("p1")]));
+    let provider = provider_of(&kernel, "p1");
+    let mut detail = ProviderDetailState::new();
+    detail.open_add_model("p1", &provider);
+    {
+        let form = detail.model_form.as_ref().unwrap();
+        assert_eq!(form.context_window, "");
+        assert_eq!(form.max_output_tokens, "");
+        assert_eq!(form.input_types, vec!["text"]);
+        assert_eq!(form.output_types, vec!["text"]);
+        assert!(form.capabilities.is_empty());
+        assert!(!form.smart_matched);
+        assert!(!form.can_apply_smart_config());
+        assert_eq!(form.smart_edits, SmartFieldEdits::default());
+    }
+    {
+        let form = detail.model_form.as_mut().unwrap();
+        // 价格与协议绑定不参与智能配置。
+        form.price_input = "1.5".to_owned();
+        form.price_output = "3".to_owned();
+        form.api_format = Some(Wire::OpenAiChatCompletions);
+        form.set_name("  gpt-5.4  ");
+        assert_eq!(form.context_window, "1050000");
+        assert_eq!(form.max_output_tokens, "128000");
+        assert_eq!(form.input_types, vec!["text", "image"]);
+        assert_eq!(form.output_types, vec!["text"]);
+        assert_eq!(form.capabilities.len(), 4);
+        assert!(form.smart_matched);
+
+        // 手改上下文、输入类型、能力；输出类型保持未手改。
+        form.context_window = "777777".to_owned();
+        form.smart_edits.context_window = true;
+        form.toggle_input_type("video", true);
+        form.toggle_capability("toolCall", false);
+
+        // 改名为另一目录模型：手改保留、未手改（max）更新到新目录值。
+        form.set_name("claude-sonnet-4.5");
+        assert_eq!(form.context_window, "777777");
+        assert_eq!(form.max_output_tokens, "64000");
+        assert_eq!(form.input_types, vec!["text", "image", "video"]);
+        assert!(!form.capabilities.contains(&"toolCall".to_owned()));
+        assert!(form.smart_matched);
+
+        // 改名为未收录：未手改复位（max 清空），手改字段保留，徽标消失。
+        form.set_name("my-unlisted");
+        assert_eq!(form.context_window, "777777");
+        assert_eq!(form.max_output_tokens, "");
+        assert_eq!(form.input_types, vec!["text", "image", "video"]);
+        assert!(!form.smart_matched);
+        assert!(!form.can_apply_smart_config());
+        assert!(!form.apply_smart_config());
+        assert_eq!(form.max_output_tokens, "");
+
+        // 显式按钮：覆盖全部五组并清空手改标记；价格与绑定不受影响。
+        form.set_name("gpt-5.4-mini");
+        assert_eq!(form.context_window, "777777");
+        assert!(form.apply_smart_config());
+        assert_eq!(form.context_window, "400000");
+        assert_eq!(form.max_output_tokens, "128000");
+        assert_eq!(form.input_types, vec!["text", "image"]);
+        assert!(form.capabilities.contains(&"toolCall".to_owned()));
+        assert_eq!(form.smart_edits, SmartFieldEdits::default());
+        assert!(form.smart_matched);
+
+        // 手改标记已清空 → 再次改名后上下文恢复自动更新。
+        form.set_name("gpt-5.4");
+        assert_eq!(form.context_window, "1050000");
+        assert_eq!(form.price_input, "1.5");
+        assert_eq!(form.price_output, "3");
+        assert_eq!(form.api_format, Some(Wire::OpenAiChatCompletions));
+    }
+
+    // 取消 / 关闭丢弃草稿与全部标记。
+    detail.close_model_form();
+    assert!(detail.model_form.is_none());
+    detail.open_add_model("p1", &provider);
+    let reopened = detail.model_form.as_ref().unwrap();
+    assert_eq!(reopened.context_window, "");
+    assert!(!reopened.smart_matched);
+    assert_eq!(reopened.smart_edits, SmartFieldEdits::default());
+    assert!(reopened.price_input.is_empty());
+}
+
+#[test]
+fn model_form_edit_smart_config_only_applies_on_explicit_click() {
+    let mut provider_json = chat_provider("p1");
+    provider_json["models"] = json!(["gpt-5.4"]);
+    provider_json["modelContextWindow"] = json!({"gpt-5.4": 200000});
+    let kernel = make_kernel(json!([provider_json]));
+    let provider = provider_of(&kernel, "p1");
+    let mut detail = ProviderDetailState::new();
+    detail.open_edit_model("p1", &provider, "gpt-5.4");
+    {
+        let form = detail.model_form.as_mut().unwrap();
+        assert_eq!(form.context_window, "200000", "编辑打开不按目录覆盖");
+        assert!(!form.smart_matched, "编辑打开不显示匹配徽标");
+        assert!(form.can_apply_smart_config());
+
+        // 改名不自动触发回填，但按钮可用性随新名称实时变化。
+        form.set_name("gpt-5.4-mini");
+        assert_eq!(form.context_window, "200000");
+        assert_eq!(form.max_output_tokens, "");
+        assert!(!form.smart_matched);
+        assert!(form.can_apply_smart_config());
+
+        form.set_name("not-in-catalog");
+        assert!(!form.can_apply_smart_config());
+        assert!(!form.apply_smart_config());
+        assert_eq!(form.context_window, "200000");
+
+        form.set_name("gpt-5.4-mini");
+        assert!(form.apply_smart_config());
+        assert_eq!(form.context_window, "400000");
+        assert_eq!(form.max_output_tokens, "128000");
+        assert!(form.smart_matched);
+    }
+}
+
+#[test]
+fn models_fetch_matched_writes_catalog_and_preserves_existing() {
+    let mut provider_json = chat_provider("p1");
+    provider_json["models"] = json!(["m1", "gpt-5.4"]);
+    provider_json["modelContextWindow"] = json!({"gpt-5.4": 50000});
+    let mut kernel = make_kernel(json!([provider_json]));
+    let provider = provider_of(&kernel, "p1");
+    let mut detail = ProviderDetailState::new();
+    let action = detail.open_models_fetch("p1", &provider).unwrap();
+    let seq = match action {
+        ProvidersAction::FetchProviderModels { seq, .. } => seq,
+        other => panic!("期望获取模型动作，得到 {other:?}"),
+    };
+    let loaded: GatewayProviderModelsFetchResult = serde_json::from_value(json!({
+        "ok": true,
+        "models": ["m1", "gpt-5.4", "gpt-6.3-astra", "custom-x"]
+    }))
+    .unwrap();
+    detail.apply_models_fetch_result("p1", seq, Ok(loaded));
+    let existing: Vec<String> = provider.models_slice().to_vec();
+    detail.select_all_fetch_models(&existing);
+    assert_eq!(
+        detail.models_fetch.as_ref().unwrap().selected,
+        vec!["gpt-6.3-astra".to_owned(), "custom-x".to_owned()]
+    );
+    // 即便已存在项混入选择集，也不覆盖其已有值。
+    detail.toggle_fetch_model("gpt-5.4");
+    assert!(detail.confirm_models_fetch(&mut kernel, "p1", Lang::En));
+    let next = provider_of(&kernel, "p1");
+    assert_eq!(
+        next.models,
+        Some(vec![
+            "m1".to_owned(),
+            "gpt-5.4".to_owned(),
+            "gpt-6.3-astra".to_owned(),
+            "custom-x".to_owned(),
+        ])
+    );
+    assert_eq!(
+        next.model_context_window,
+        Some(json!({"gpt-5.4": 50000, "gpt-6.3-astra": 1050000}))
+    );
+    assert_eq!(
+        next.model_max_output_tokens,
+        Some(json!({"gpt-6.3-astra": 128000}))
+    );
+    assert_eq!(
+        next.model_metadata,
+        Some(
+            json!({"gpt-6.3-astra": {"capabilities": ["toolCall", "reasoning", "structuredOutput", "streaming"]}})
+        )
+    );
+    assert_eq!(
+        next.model_input_types,
+        Some(json!({"gpt-6.3-astra": ["text", "image"]}))
+    );
+    // 探测草稿与实际落库一致。
+    let request = take_save(&mut kernel);
+    assert_eq!(request.config.providers[0], next);
 }
 
 // ---------------------------------------------------------------------------

@@ -137,31 +137,53 @@ fn checkboxes_named(h: &Harness<DesktopApp>, name: &str) -> Vec<cpui_test::Eleme
 // ---------------------------------------------------------------------------
 
 #[test]
-fn add_model_submits_default_metadata() {
+fn add_model_unmatched_submits_without_invented_metadata() {
     let mut o = open(make_provider(json!({})), Lang::En);
     let h = &mut o.h;
     click_named(h, Role::Button, "Add model");
     h.frame();
     assert!(h.find(Role::Dialog, "Add model").is_some());
+    // 新增默认上下文 / 最大输出留空（D6），智能配置按钮无匹配时禁用。
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("")
+    );
+    assert_eq!(
+        h.get(Role::TextInput, "Max output tokens").node.value(),
+        Some("")
+    );
+    assert!(
+        h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
+    assert!(
+        h.find(Role::Label, "Smart configuration matched for this model")
+            .is_none()
+    );
     // 未填名称时不可提交。
     assert!(h.get(Role::Button, "Add").node.is_disabled());
     fill_input(h, "Model name", "m2");
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("")
+    );
+    assert!(
+        h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
     assert!(!h.get(Role::Button, "Add").node.is_disabled());
     click_named(h, Role::Button, "Add");
     h.frame();
     h.frame();
     let provider = saved_provider(h);
     assert!(provider.models_slice().contains(&"m2".to_owned()));
-    assert_eq!(provider.model_context_window, Some(json!({"m2": 1000000})));
-    assert_eq!(
-        provider.model_max_output_tokens,
-        Some(json!({"m2": 128000}))
-    );
-    // 默认输入类型（仅文本）与默认输出类型 / 空能力都归一为摘键。
+    assert_eq!(provider.model_context_window, None);
+    assert_eq!(provider.model_max_output_tokens, None);
     assert_eq!(provider.model_input_types, None);
     assert_eq!(provider.model_metadata, None);
     assert_eq!(provider.model_prices, None);
-    // 成功后弹窗关闭。
     assert!(h.find(Role::Dialog, "Add model").is_none());
 }
 
@@ -833,4 +855,330 @@ fn models_fetch_save_failure_keeps_dialog_open() {
     // S5：保存失败保留现场（弹窗不关），配置未落库。
     assert!(h.find(Role::Dialog, "Fetch models").is_some());
     assert_eq!(saved_provider(&h).models, Some(vec!["m1".to_owned()]));
+}
+
+#[test]
+fn add_model_smart_config_auto_manual_button_and_tooltip() {
+    let mut o = open(make_provider(json!({})), Lang::En);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "Add model");
+    h.frame();
+
+    // 未匹配时按钮禁用；悬停禁用按钮显示说明 tooltip。
+    assert!(
+        h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
+    h.hover(Role::Button, "Smart configuration");
+    h.advance(std::time::Duration::from_millis(250));
+    h.frame();
+    let tooltip_labels: Vec<_> = h
+        .all(Role::Label)
+        .into_iter()
+        .filter(|element| element.name() == Some("Match built-in model info by model name"))
+        .collect();
+    assert_eq!(
+        tooltip_labels.len(),
+        1,
+        "禁用按钮悬停应显示且只显示一层 tooltip，实际={tooltip_labels:?}"
+    );
+
+    // 输入命中名称自动带出；价格不动。
+    fill_input(h, "Model name", "gpt-5.4");
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("1050000")
+    );
+    assert_eq!(
+        h.get(Role::TextInput, "Max output tokens").node.value(),
+        Some("128000")
+    );
+    assert!(
+        h.find(Role::Label, "Smart configuration matched for this model")
+            .is_some()
+    );
+    assert!(
+        !h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
+    assert_eq!(h.get(Role::TextInput, "Input price").node.value(), Some(""));
+
+    // 手改上下文后换模型：上下文保留，最大输出随新模型更新。
+    fill_input(h, "Context window", "777777");
+    fill_input(h, "Model name", "claude-sonnet-4.5");
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("777777")
+    );
+    assert_eq!(
+        h.get(Role::TextInput, "Max output tokens").node.value(),
+        Some("64000")
+    );
+
+    // 改名为未收录：未手改的 max 清空，手改 ctx 保留，徽标消失、按钮禁用。
+    fill_input(h, "Model name", "my-custom-model");
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("777777")
+    );
+    assert_eq!(
+        h.get(Role::TextInput, "Max output tokens").node.value(),
+        Some("")
+    );
+    assert!(
+        h.find(Role::Label, "Smart configuration matched for this model")
+            .is_none()
+    );
+    assert!(
+        h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
+
+    // 再改回命中模型并点击「智能配置」：覆盖手改值。
+    fill_input(h, "Model name", "gpt-5.4-mini");
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("777777")
+    );
+    click_named(h, Role::Button, "Smart configuration");
+    h.frame();
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("400000")
+    );
+    assert_eq!(
+        h.get(Role::TextInput, "Max output tokens").node.value(),
+        Some("128000")
+    );
+
+    click_named(h, Role::Button, "Add");
+    h.frame();
+    h.frame();
+    let provider = saved_provider(h);
+    assert_eq!(
+        provider.model_context_window,
+        Some(json!({"gpt-5.4-mini": 400000}))
+    );
+    assert_eq!(
+        provider.model_max_output_tokens,
+        Some(json!({"gpt-5.4-mini": 128000}))
+    );
+    assert_eq!(
+        provider.model_input_types,
+        Some(json!({"gpt-5.4-mini": ["text", "image"]}))
+    );
+    assert_eq!(
+        provider.model_metadata,
+        Some(json!({
+            "gpt-5.4-mini": {"capabilities": ["toolCall", "reasoning", "structuredOutput", "streaming"]}
+        }))
+    );
+    assert_eq!(provider.model_prices, None);
+    assert!(h.find(Role::Dialog, "Add model").is_none());
+}
+
+#[test]
+fn edit_model_smart_config_requires_click_and_cancel_keeps_saved() {
+    let mut o = open(make_provider(json!({"models": ["gpt-5.4"]})), Lang::En);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "Edit model Alpha/gpt-5.4");
+    h.frame();
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("")
+    );
+    assert!(
+        !h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
+    assert!(
+        h.find(Role::Label, "Smart configuration matched for this model")
+            .is_none()
+    );
+
+    // 编辑中改名不自动回填，按钮状态按新名称实时计算。
+    fill_input(h, "Model name", "gpt-5.4-mini");
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("")
+    );
+    assert!(
+        !h.get(Role::Button, "Smart configuration")
+            .node
+            .is_disabled()
+    );
+
+    // 点击后覆盖草稿并显示徽标；取消不落盘。
+    click_named(h, Role::Button, "Smart configuration");
+    h.frame();
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("400000")
+    );
+    assert!(
+        h.find(Role::Label, "Smart configuration matched for this model")
+            .is_some()
+    );
+    click_named(h, Role::Button, "Cancel");
+    h.frame();
+    assert!(h.find(Role::Dialog, "Edit model").is_none());
+    assert_eq!(saved_provider(h).model_context_window, None);
+    assert_eq!(
+        h.app.state.config.draft().unwrap().providers[0].model_context_window,
+        None
+    );
+
+    // 再次编辑按原名显式应用并保存。
+    click_named(h, Role::Button, "Edit model Alpha/gpt-5.4");
+    h.frame();
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("")
+    );
+    click_named(h, Role::Button, "Smart configuration");
+    h.frame();
+    assert_eq!(
+        h.get(Role::TextInput, "Context window").node.value(),
+        Some("1050000")
+    );
+    click_named(h, Role::Button, "Save");
+    h.frame();
+    h.frame();
+    assert_eq!(
+        saved_provider(h).model_context_window,
+        Some(json!({"gpt-5.4": 1050000}))
+    );
+    assert!(h.find(Role::Dialog, "Edit model").is_none());
+}
+
+#[test]
+fn add_model_smart_config_labels_localized_in_zh() {
+    let mut o = open(make_provider(json!({})), Lang::Zh);
+    let h = &mut o.h;
+    click_named(h, Role::Button, "添加模型");
+    h.frame();
+    assert!(h.find(Role::Button, "智能配置").is_some());
+    assert!(h.get(Role::Button, "智能配置").node.is_disabled());
+    fill_input(h, "模型名称", "gpt-6.3-astra");
+    assert!(has_text(h, "已匹配到智能配置"));
+    assert!(!h.get(Role::Button, "智能配置").node.is_disabled());
+    fill_input(h, "模型名称", "my-unknown-xyz");
+    assert!(!has_text(h, "已匹配到智能配置"));
+    assert!(h.get(Role::Button, "智能配置").node.is_disabled());
+}
+
+#[test]
+fn models_fetch_marks_catalog_rows_and_bulk_adds_metadata() {
+    let o = open(
+        make_provider(json!({
+            "models": ["m1", "gpt-5.4"],
+            "modelContextWindow": {"gpt-5.4": 50000}
+        })),
+        Lang::En,
+    );
+    o.rpc.lock().unwrap().models_fetch = json!({
+        "ok": true,
+        "models": ["m1", "gpt-5.4", "gpt-6.3-astra", "GLM-5.4", "custom-m"]
+    });
+    let mut h = o.h;
+    click_named(&mut h, Role::Button, "Fetch models");
+    h.frame();
+    h.frame();
+    assert!(h.find(Role::Dialog, "Fetch models").is_some());
+
+    // 已添加行只标「已添加」；可添加且命中目录的行显示「智能配置」标记并落在对应模型行。
+    let added_badges: Vec<_> = h
+        .all(Role::Label)
+        .into_iter()
+        .filter(|element| element.name() == Some("Added"))
+        .collect();
+    assert_eq!(added_badges.len(), 2, "两个已存在模型显示已添加");
+    let smart_badges: Vec<_> = h
+        .all(Role::Label)
+        .into_iter()
+        .filter(|element| element.name() == Some("Smart configuration"))
+        .collect();
+    assert_eq!(
+        smart_badges.len(),
+        2,
+        "只有命中目录且可添加的两行显示智能配置标记"
+    );
+    for model in ["gpt-6.3-astra", "GLM-5.4"] {
+        let row_label = h.get(Role::Label, model);
+        let same_row = smart_badges.iter().any(|badge| {
+            (badge.rect().y + badge.rect().h / 2.0
+                - (row_label.rect().y + row_label.rect().h / 2.0))
+                .abs()
+                < 8.0
+        });
+        assert!(same_row, "{model} 行内应有智能配置徽标");
+    }
+    for other in ["m1", "gpt-5.4", "custom-m"] {
+        let row_label = h.get(Role::Label, other);
+        let same_row = smart_badges.iter().any(|badge| {
+            (badge.rect().y + badge.rect().h / 2.0
+                - (row_label.rect().y + row_label.rect().h / 2.0))
+                .abs()
+                < 8.0
+        });
+        assert!(!same_row, "{other} 行内不应有智能配置徽标");
+    }
+
+    click_named(&mut h, Role::Button, "Select all");
+    h.frame();
+    click_named(&mut h, Role::Button, "Add model (3)");
+    h.frame();
+    h.frame();
+
+    let provider = saved_provider(&h);
+    assert_eq!(
+        provider.models,
+        Some(vec![
+            "m1".to_owned(),
+            "gpt-5.4".to_owned(),
+            "gpt-6.3-astra".to_owned(),
+            "GLM-5.4".to_owned(),
+            "custom-m".to_owned(),
+        ])
+    );
+    assert_eq!(
+        provider.model_context_window,
+        Some(json!({
+            "gpt-5.4": 50000,
+            "gpt-6.3-astra": 1050000,
+            "GLM-5.4": 1000000
+        }))
+    );
+    assert_eq!(
+        provider.model_max_output_tokens,
+        Some(json!({"gpt-6.3-astra": 128000, "GLM-5.4": 128000}))
+    );
+    assert_eq!(
+        provider.model_input_types,
+        Some(json!({
+            "gpt-6.3-astra": ["text", "image"],
+            "GLM-5.4": ["text", "image", "video"]
+        }))
+    );
+    assert_eq!(
+        provider.model_metadata,
+        Some(json!({
+            "gpt-6.3-astra": {"capabilities": ["toolCall", "reasoning", "structuredOutput", "streaming"]},
+            "GLM-5.4": {"capabilities": ["toolCall", "reasoning", "structuredOutput", "streaming"]}
+        }))
+    );
+    assert!(h.find(Role::Dialog, "Fetch models").is_none());
+    // 保存后模型卡自然展示新元数据（模态图标组无障碍标签）。
+    assert!(
+        h.find(Role::Image, "Input: Text, Image; Output: Text")
+            .is_some()
+    );
+    assert!(
+        h.find(Role::Image, "Input: Text, Image, Video; Output: Text")
+            .is_some()
+    );
 }

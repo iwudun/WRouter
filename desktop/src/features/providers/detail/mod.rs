@@ -12,6 +12,7 @@
 
 use crate::features::config::ConfigKernel;
 use crate::features::providers::model::{self, find_provider};
+use crate::features::providers::model_catalog;
 use crate::features::providers::model_ops::{self, ModelCheckRecord, ModelFields, PriceField};
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::state::ToastMessage;
@@ -57,7 +58,7 @@ pub use connectivity_state::{
 pub use keys_state::{AddKeyState, AddKeyValidation, InlineKeyEdit, InlineKeyField};
 pub use model_form_state::{
     BindingTab, ModelFormMode, ModelFormState, ModelFormValidation, PriceCurrency, PriceTierDraft,
-    empty_price_tier,
+    SmartFieldEdits, empty_price_tier,
 };
 use speedtest_state::headers_signature;
 pub use speedtest_state::{SPEED_TEST_TIMEOUT_SECS, SpeedEntry, SpeedTestState};

@@ -16,6 +16,7 @@ pub mod dialogs;
 pub mod endpoints;
 pub mod list;
 pub mod model;
+pub mod model_catalog;
 pub mod model_form;
 pub mod model_ops;
 pub mod models;

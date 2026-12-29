@@ -1,0 +1,2681 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "updated": "2026-12-29",
+  "vendors": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "models": [
+        {
+          "id": "gpt-5.1",
+          "contextWindow": 400000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.2",
+          "contextWindow": 400000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.3-codex",
+          "contextWindow": 400000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.3-codex-spark",
+          "contextWindow": 400000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.4",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.4-mini",
+          "contextWindow": 400000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.4-nano",
+          "contextWindow": 400000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.4-pro",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.5",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.5-pro",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.6",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.6-luna",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.6-sol",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-5.6-terra",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-6-astra",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-6-luna",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "gpt-6-sol",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "gpt-6.2-astra",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "gpt-6.2-sol",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "gpt-6.3-astra",
+          "contextWindow": 1050000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "models": [
+        {
+          "id": "claude-fable-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-fable-5-1",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "claude-fable-5-2",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-haiku-4-5",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-opus-4-5",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-opus-4-6",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-opus-4-7",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-opus-4-8",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-opus-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-opus-5-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "claude-opus-5-6",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-sonnet-4-5",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-sonnet-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "claude-sonnet-5-6",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "models": [
+        {
+          "id": "gemini-4-argon",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gemini-4-carbon",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "gemini-4-neon",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "gemini-helium",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "xai",
+      "name": "xAI",
+      "models": [
+        {
+          "id": "grok-4.3",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "grok-4.5",
+          "contextWindow": 500000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "grok-4.6",
+          "contextWindow": 500000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "grok-4.7",
+          "contextWindow": 500000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "grok-build-0.1",
+          "contextWindow": 256000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "models": [
+        {
+          "id": "deepseek-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 384000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "deepseek-v4-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 384000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "deepseek-v4-flash-vision-exp",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 384000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 384000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 384000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen",
+      "name": "通义千问 Qwen",
+      "models": [
+        {
+          "id": "qwen-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen-plus",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3-max",
+          "contextWindow": 262144,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3-vl-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3-vl-plus",
+          "contextWindow": 262144,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.5-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.5-plus",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.6-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.6-plus",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.7-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.7-max",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.7-plus",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.8-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.8-max",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "qwen3.8-omni-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "qwen4-35b-a3b",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "qwen4-max",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "zhipu",
+      "name": "智谱 GLM",
+      "models": [
+        {
+          "id": "charglm-4",
+          "contextWindow": 8192,
+          "maxOutputTokens": 4096,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "streaming"
+          ]
+        },
+        {
+          "id": "codegeex-4",
+          "contextWindow": 131072,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "streaming"
+          ]
+        },
+        {
+          "id": "emohaa",
+          "contextWindow": 8192,
+          "maxOutputTokens": 4096,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4-Flash-250414",
+          "contextWindow": 131072,
+          "maxOutputTokens": 16384,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4-FlashX-250414",
+          "contextWindow": 131072,
+          "maxOutputTokens": 16384,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.1V-Thinking-Flash",
+          "contextWindow": 65536,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.1V-Thinking-FlashX",
+          "contextWindow": 65536,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.5",
+          "contextWindow": 131072,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.5-Air",
+          "contextWindow": 131072,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.6",
+          "contextWindow": 200000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.6V",
+          "contextWindow": 131072,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.6V-Flash",
+          "contextWindow": 131072,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.6V-FlashX",
+          "contextWindow": 131072,
+          "maxOutputTokens": 32768,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.7",
+          "contextWindow": 200000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.7-Flash",
+          "contextWindow": 200000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4.7-FlashX",
+          "contextWindow": 200000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-4V-Flash",
+          "contextWindow": 16384,
+          "maxOutputTokens": 1024,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5-Turbo",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.1",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.1-Highspeed",
+          "contextWindow": 200000,
+          "maxOutputTokens": 64000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.2",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.3",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.3-Flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.3-FlashX",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5.4",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "GLM-5V-Turbo",
+          "contextWindow": 200000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "moonshot",
+      "name": "Kimi / Moonshot AI",
+      "models": [
+        {
+          "id": "k3",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "k3-256k",
+          "contextWindow": 262144,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "k3.1-pro",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "k3.1-pro-highspeed",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "k3.2-flash",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-for-coding",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-for-coding-highspeed",
+          "contextWindow": 262144,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k2.5",
+          "contextWindow": 262144,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k2.6",
+          "contextWindow": 262144,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k2.7-code",
+          "contextWindow": 262144,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k2.7-code-highspeed",
+          "contextWindow": 262144,
+          "maxOutputTokens": 98304,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k3",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k3.1-pro",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "kimi-k3.1-pro-highspeed",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "kimi-k3.2-flash",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "models": [
+        {
+          "id": "MiniMax-M2.5",
+          "contextWindow": 204800,
+          "maxOutputTokens": 32000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M2.5-highspeed",
+          "contextWindow": 204800,
+          "maxOutputTokens": 32000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M2.7",
+          "contextWindow": 204800,
+          "maxOutputTokens": 32000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M2.7-highspeed",
+          "contextWindow": 204800,
+          "maxOutputTokens": 32000,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M3",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 524288,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M3.1-Flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 524288,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M3.1-Flash-Preview",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 32000,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "MiniMax-M4",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "MiniMax-M4-Highspeed",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "xiaomi",
+      "name": "小米 MiMo",
+      "models": [
+        {
+          "id": "mimo-v2.5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "mimo-v2.5-pro",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "mimo-v2.6-flash",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "mimo-v2.6-pro",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "mimo-v2.6-pro-ultraspeed",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tencent",
+      "name": "腾讯混元 Hy",
+      "models": [
+        {
+          "id": "hy3",
+          "contextWindow": 262144,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "hy4",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "hy4-flash",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "hy4-preview",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bytedance",
+      "name": "字节跳动 豆包 Seed",
+      "models": [
+        {
+          "id": "doubao-seed-2-1-lite-260915",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "doubao-seed-2-1-pro-260915",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "doubao-seed-2-1-turbo-260628",
+          "contextWindow": 262144,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "doubao-seed-2-2-turbo-261215",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "doubao-seed-2.1-lite",
+          "contextWindow": 1024000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "doubao-seed-2.1-pro",
+          "contextWindow": 1024000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "doubao-seed-evolving",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stepfun",
+      "name": "阶跃星辰 StepFun",
+      "models": [
+        {
+          "id": "step-3.7-flash",
+          "contextWindow": 262144,
+          "maxOutputTokens": 128000,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "streaming"
+          ]
+        },
+        {
+          "id": "step-5",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "id": "step-5-preview",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "outputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral AI",
+      "models": [
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "mistral-large-4",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 262144,
+          "inputTypes": [
+            "text",
+            "image"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meta",
+      "name": "Meta",
+      "models": [
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "muse-ember-1.0",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 524288,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        },
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "muse-ember-1.1",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 524288,
+          "inputTypes": [
+            "text",
+            "image",
+            "video"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon",
+      "name": "Amazon",
+      "models": [
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "ergo-1.0",
+          "contextWindow": 1048576,
+          "maxOutputTokens": 131072,
+          "inputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "reasoning",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "baidu",
+      "name": "百度文心 ERNIE",
+      "models": [
+        {
+          "outputTypes": [
+            "text"
+          ],
+          "id": "ERNIE-5.5-Flash-Preview",
+          "contextWindow": 1000000,
+          "maxOutputTokens": 65536,
+          "inputTypes": [
+            "text"
+          ],
+          "capabilities": [
+            "toolCall",
+            "structuredOutput",
+            "streaming"
+          ]
+        }
+      ]
+    }
+  ]
+}

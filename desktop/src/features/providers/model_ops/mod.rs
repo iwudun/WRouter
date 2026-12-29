@@ -3,7 +3,7 @@
 //! 移植 `useProvidersState.ts` 的 `addModel` / `addModels` / `updateModel` /
 //! `removeModel` 与 `provider-connectivity.ts` 的 `modelCheckRecordsFromReport`，
 //! 并按 P7 语义修正：
-//! - 「获取模型」批量入库不写任何元数据（L8：上下文 / 输出上限 / 能力保持未知）；
+//! - 「获取模型」批量入库对命中内置模型目录的模型写入目录事实，未命中只写名称（延续 L8：不写无依据值）；
 //! - 价格输入即时校验但以后端为最终权威（L9）；
 //! - 连通性检测载荷显式携带代理覆盖与客户端指纹（跟随全局 / 关闭时不带字段）。
 
@@ -27,6 +27,7 @@ use wr_viewmodel::providers::{
 use wr_viewmodel::proxy_presets::{probe_proxy_payload, proxy_override_from_selection};
 
 use crate::features::providers::model::{find_provider, provider_key};
+use crate::features::providers::model_catalog;
 
 mod add_remove;
 mod metadata;

@@ -241,7 +241,7 @@ impl ProviderDetailState {
         }
     }
 
-    /// 确认批量添加（只写模型名，不写虚构元数据 L8）；成功提示与关闭等保存回包（S5）。
+    /// 确认批量添加（命中内置目录写目录事实，未命中只写名称延续 L8）；成功提示与关闭等保存回包（S5）。
     pub fn confirm_models_fetch(
         &mut self,
         kernel: &mut ConfigKernel,

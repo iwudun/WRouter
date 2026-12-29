@@ -57,11 +57,23 @@ pub fn empty_price_tier() -> PriceTierDraft {
     PriceTierDraft::empty()
 }
 
+/// 智能配置五组字段的「用户已手改」标记；自动匹配只写未手改字段。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SmartFieldEdits {
+    pub context_window: bool,
+    pub max_output_tokens: bool,
+    pub input_types: bool,
+    pub output_types: bool,
+    pub capabilities: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelFormState {
     pub provider_id: String,
     pub mode: ModelFormMode,
     pub name: String,
+    pub smart_edits: SmartFieldEdits,
+    pub smart_matched: bool,
     pub context_window: String,
     pub max_output_tokens: String,
     pub input_types: Vec<String>,
@@ -102,6 +114,78 @@ impl ModelFormState {
 
     pub fn is_edit(&self) -> bool {
         matches!(self.mode, ModelFormMode::Edit { .. })
+    }
+
+    /// 视图里 `text_input` 原地修改 `name` 后调用；也可由测试经 `set_name` 驱动。
+    pub fn set_name(&mut self, name: impl Into<String>) {
+        self.name = name.into();
+        self.sync_name_match();
+    }
+
+    /// 模型名称变化后的同步规则：添加态自动匹配未手改字段、未命中复位未手改字段；
+    /// 编辑态改名称只刷新按钮可用性并收起旧徽标，不自动改任何字段。
+    pub fn sync_name_match(&mut self) {
+        if self.is_edit() {
+            self.smart_matched = false;
+            return;
+        }
+        match model_catalog::resolve_model_catalog(&self.name) {
+            Some(entry) => {
+                if !self.smart_edits.context_window {
+                    self.context_window = entry.context_window.to_string();
+                }
+                if !self.smart_edits.max_output_tokens {
+                    self.max_output_tokens = entry.max_output_tokens.to_string();
+                }
+                if !self.smart_edits.input_types {
+                    self.input_types = entry.input_types.clone();
+                }
+                if !self.smart_edits.output_types {
+                    self.output_types = entry.output_types.clone();
+                }
+                if !self.smart_edits.capabilities {
+                    self.capabilities = entry.capabilities.clone();
+                }
+                self.smart_matched = true;
+            }
+            None => {
+                if !self.smart_edits.context_window {
+                    self.context_window.clear();
+                }
+                if !self.smart_edits.max_output_tokens {
+                    self.max_output_tokens.clear();
+                }
+                if !self.smart_edits.input_types {
+                    self.input_types = vec!["text".to_owned()];
+                }
+                if !self.smart_edits.output_types {
+                    self.output_types = vec!["text".to_owned()];
+                }
+                if !self.smart_edits.capabilities {
+                    self.capabilities.clear();
+                }
+                self.smart_matched = false;
+            }
+        }
+    }
+
+    pub fn can_apply_smart_config(&self) -> bool {
+        model_catalog::resolve_model_catalog(&self.name).is_some()
+    }
+
+    /// 显式「智能配置」：覆盖全部五组智能字段并清空手改标记；未命中不改草稿。
+    pub fn apply_smart_config(&mut self) -> bool {
+        let Some(entry) = model_catalog::resolve_model_catalog(&self.name) else {
+            return false;
+        };
+        self.context_window = entry.context_window.to_string();
+        self.max_output_tokens = entry.max_output_tokens.to_string();
+        self.input_types = entry.input_types.clone();
+        self.output_types = entry.output_types.clone();
+        self.capabilities = entry.capabilities.clone();
+        self.smart_edits = SmartFieldEdits::default();
+        self.smart_matched = true;
+        true
     }
 
     fn parse_price(&self) -> (Option<Value>, bool, bool) {
@@ -266,6 +350,7 @@ impl ModelFormState {
             }
             return;
         }
+        self.smart_edits.input_types = true;
         if checked {
             if !self.input_types.iter().any(|item| item == value) {
                 self.input_types.push(value.to_owned());
@@ -280,6 +365,7 @@ impl ModelFormState {
     }
 
     pub fn toggle_output_type(&mut self, value: &str, checked: bool) {
+        self.smart_edits.output_types = true;
         if checked {
             if !self.output_types.iter().any(|item| item == value) {
                 self.output_types.push(value.to_owned());
@@ -290,6 +376,7 @@ impl ModelFormState {
     }
 
     pub fn toggle_capability(&mut self, value: &str, checked: bool) {
+        self.smart_edits.capabilities = true;
         if checked {
             if !self.capabilities.iter().any(|item| item == value) {
                 self.capabilities.push(value.to_owned());
@@ -345,8 +432,10 @@ impl ProviderDetailState {
             provider_id: provider_id.to_owned(),
             mode: ModelFormMode::Add,
             name: String::new(),
-            context_window: "1000000".to_owned(),
-            max_output_tokens: "128000".to_owned(),
+            smart_edits: SmartFieldEdits::default(),
+            smart_matched: false,
+            context_window: String::new(),
+            max_output_tokens: String::new(),
             input_types: vec!["text".to_owned()],
             output_types: vec!["text".to_owned()],
             capabilities: Vec::new(),
@@ -419,6 +508,8 @@ impl ProviderDetailState {
                 original: model.to_owned(),
             },
             name: model.to_owned(),
+            smart_edits: SmartFieldEdits::default(),
+            smart_matched: false,
             context_window,
             max_output_tokens,
             input_types: model_ops::model_initial_input_types(provider, model),

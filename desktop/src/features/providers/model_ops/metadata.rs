@@ -241,6 +241,15 @@ pub(super) fn apply_metadata(
     key: &str,
     fields: &ModelFields,
 ) {
+    apply_output_types_and_capabilities(provider, key, &fields.output_types, &fields.capabilities);
+}
+
+pub(super) fn apply_output_types_and_capabilities(
+    provider: &mut GatewayProviderConfig,
+    key: &str,
+    output_types: &[String],
+    capabilities: &[String],
+) {
     let mut metadata = provider
         .model_metadata
         .as_ref()
@@ -248,8 +257,8 @@ pub(super) fn apply_metadata(
         .cloned()
         .unwrap_or_default();
     let patch = json!({
-        "outputTypes": fields.output_types,
-        "capabilities": fields.capabilities,
+        "outputTypes": output_types,
+        "capabilities": capabilities,
     });
     let next = apply_provider_model_metadata_patch(metadata.get(key), &patch);
     match next {
@@ -263,6 +272,18 @@ pub(super) fn apply_metadata(
     let models = provider.models_slice().to_vec();
     let value = Value::Object(metadata);
     provider.model_metadata = model_metadata_for_models(Some(&value), &models);
+}
+
+/// 把内置模型目录条目的五组事实写入指定模型（全部走现有归一函数，保持稀疏落键）。
+pub(super) fn apply_catalog_model(
+    provider: &mut GatewayProviderConfig,
+    key: &str,
+    entry: &model_catalog::CatalogModel,
+) {
+    apply_context_window(provider, key, Some(entry.context_window as f64));
+    apply_max_output_tokens(provider, key, Some(entry.max_output_tokens as f64));
+    apply_input_types(provider, key, &entry.input_types);
+    apply_output_types_and_capabilities(provider, key, &entry.output_types, &entry.capabilities);
 }
 
 /// 读模型的协议/决策绑定（模型表单回填用）。

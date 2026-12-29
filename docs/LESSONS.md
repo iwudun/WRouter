@@ -66,6 +66,7 @@
 | [L-050](#l-050) | CPUI 问号提示只挂一层浮窗：tooltip 与 hover_card 不同用 | 1 | — |
 | [L-051](#l-051) | CPUI `LoaderCircle` 是静态字形；busy 态必须用 `.loading(true)` / `ui.spinner()` | 1 | — |
 | [L-052](#l-052) | 卡片/弹窗内嵌套框统一 `surface::inset_box`，别写只有边框的盒子 | 1 | — |
+| [L-053](#l-053) | CPUI 禁用按钮鼠标悬停 tooltip 不弹：非禁用容器锚点 + `focus_trigger` | 1 | — |
 
 ---
 
@@ -559,3 +560,11 @@
 - **why**：2026-12-27 用户反馈可用性检测结果弹窗「卡片背景和结果展示区颜色一样，没有色差和层次感」：结果卡与空态框只有 1px 边框。全仓扫描出同族 19 处（供应商的端点检测结果、模型范围、获取模型、阶梯定价、密钥/端点/模型列表组框；调用日志详情的执行轨迹、折叠分区、请求头、对话视图、捕获区；快速开始的密钥列表与供应商/模型浏览框）。这些位置各自手写样式，没有共同入口，零散修补容易再次漂移。
 - **证据**：seen 1（2026-12-27，`desktop/src/ui/components/surface.rs` 新增 `inset_box` / `inset_style`；上述 19 处改为调用它，`models.rs` 模型列表组框的 `muted.alpha(0.12)` 一并统一；实运行像素：深色弹窗 `#1e1d23` → 卡片 `#232429`，浅色 `#ffffff` → `#f7f8fb`）。两张纯表格框（调用日志尝试表、Markdown 表格）表头已有底色，按表格惯例未改。
 - **应用**：新增卡片/弹窗内的条目、分区、组框时；排查「没有层次感」用脚本扫 `ui.container/row/column/scroll` 链里含 `.border(` 且无 `.bg(` 的位置（注意 `ui.row()`/`ui.scroll()` 空括号后接链式样式也要扫）。
+### L-053
+
+**CPUI 禁用按钮的鼠标悬停 tooltip 不弹：非禁用容器锚点 + `focus_trigger`，弹窗底部用 `Side::Top`**
+
+- **规则**：CPUI 0.4.1 里按钮禁用后 `respond_with_focus` 的 `live = !self.disabled` 使 `response.hovered` 恒为 false；即便加 `.focusable_when_disabled(true)`，按钮也在 `focus_only` 分支以 `ui.widget(id, node, true)`（passive）注册、不进 `ctx.hits`，因此按钮自身的 `.tooltip(...)` 在禁用态**只响应键盘聚焦、不响应鼠标悬停**。要让禁用说明在鼠标悬停与键盘聚焦下都弹出且只有一层浮窗：按钮保留 `.disabled(cond).focusable_when_disabled(true)` 但**不写 `.tooltip`**；外面套非禁用的 `ui.container(Style::row().items_center())` 并用 `children_with_response` 返回按钮 `Response`、拿到容器锚点 `Response`（`response.hovered` 覆盖子控件，启用态同样为 true）；最后调用 `ui.tooltip_with(&anchor, text).side(Side::Top).focus_trigger(&button_response)`。页脚等贴底按钮建议 `.side(Side::Top)` 向上弹，避免底部 tooltip 压在弹窗下边框上。同一控件不要同时再挂 `Element::tooltip`。
+- **why**：2026-12-29 实现模型「智能配置」按钮（未命中禁用 + tooltip 说明匹配依据）时，按 CPUI 文档示例写 `.disabled(true).focusable_when_disabled(true).tooltip(...)` 导致 cpui-test 悬停断言失败；读源码确认 `respond_with_focus` 的 `live` 与 `passive` 后改容器锚点方案通过。目检还发现两处视觉问题：模型名旁徽标右缘紧贴弹窗滚动条（行尾补 `.pr(8.0)` 让开），底部按钮默认向下 tooltip 压到弹窗边框（改 `Side::Top`）。
+- **证据**：seen 1（2026-12-29，`desktop/src/features/providers/model_form.rs` 的 `model_form_footer` 与 `model_form_basics`；回归测试 `desktop/tests/provider_models.rs::add_model_smart_config_auto_manual_button_and_tooltip` 断言禁用态悬停后提示标签数量恰为 1；CPUI 0.4.1 源码 `src/ui.rs` `respond_with_focus`、`src/ui/button.rs` `focus_only`、`src/context.rs` `hits` 跳过 `passive`；实运行离屏渲染截图复核）。
+- **应用**：所有「禁用态也要展示不可用原因」的按钮 tooltip；弹窗底部边缘按钮的 tooltip 方向选择；写 tooltip 测试时用悬停标签数量断言防双浮窗。

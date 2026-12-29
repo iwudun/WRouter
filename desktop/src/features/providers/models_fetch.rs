@@ -1,5 +1,6 @@
 //! 「获取模型」弹窗（P7 方案 §11）：打开即拉上游模型列表，搜索 / 多选后批量
-//! 入库；已存在模型禁选并标「已添加」；不写虚构元数据（L8）；失败展示原因并可重试。
+//! 入库；已存在模型禁选并标「已添加」；命中内置模型目录的行标「智能配置」并在
+//! 确认时写入目录事实，未命中只写名称（延续 L8）；失败展示原因并可重试。
 
 use cpui::{Style, Ui};
 use wr_viewmodel::dto::providers::GatewayProviderConfig;
@@ -8,6 +9,7 @@ use crate::features::config::ConfigKernel;
 use crate::features::providers::detail::{
     ModelsFetchState, ModelsFetchStatus, ProviderDetailState,
 };
+use crate::features::providers::model_catalog;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome};
 use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::surface;
@@ -185,6 +187,8 @@ fn models_fetch_list(
                             });
                         if added {
                             ui.badge(t(lang, TextKey::Added)).success();
+                        } else if model_catalog::resolve_model_catalog(model).is_some() {
+                            ui.badge(t(lang, TextKey::SmartConfig));
                         }
                     });
             }
