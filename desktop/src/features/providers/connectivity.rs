@@ -12,6 +12,7 @@ use crate::features::providers::ProvidersContext;
 use crate::features::providers::detail::{ConnectivityOutcome, ProviderDetailState};
 use crate::features::providers::endpoints::wire_label;
 use crate::features::providers::models::{translate_probe_message, translate_probe_warning_text};
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::surface;
 use crate::ui::format::number_text;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -38,6 +39,7 @@ pub fn view(ui: &mut Ui<'_>, state: &mut ProviderDetailState, ctx: &ProvidersCon
         .dialog(CONNECTIVITY_DIALOG_KEY)
         .title(t(lang, TextKey::CheckResults).to_owned())
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             if let Some(name) = dialog
                 .provider_name
                 .clone()

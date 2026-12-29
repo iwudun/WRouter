@@ -10,6 +10,8 @@ use crate::features::providers::endpoints::wire_label;
 use crate::features::providers::model::find_provider;
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome};
+use crate::ui::components::dialog::close_dialog_button;
+use crate::ui::components::dialog::{ConfirmDialogResult, confirm_dialog};
 use crate::ui::components::surface;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -77,21 +79,21 @@ fn delete_dialog(
             TextKey::ThisActionIsAppliedImmediatelyToTheDraftConfigAndWillAutoSaveWit
         ),
     );
-    ui.open_dialog(DELETE_DIALOG_KEY);
-    let confirmed = ui
-        .alert_dialog(
-            DELETE_DIALOG_KEY,
-            t(lang, TextKey::DeleteProvider).to_owned(),
-        )
-        .description(description)
-        .cancel(t(lang, TextKey::Cancel).to_owned())
-        .confirm(t(lang, TextKey::Delete).to_owned())
-        .danger()
-        .confirmed();
-    if confirmed {
-        state.confirm_delete(kernel);
-    } else if ui.dialog_dismissed(DELETE_DIALOG_KEY) {
-        state.cancel_delete();
+    match confirm_dialog(
+        ui,
+        lang,
+        DELETE_DIALOG_KEY,
+        t(lang, TextKey::DeleteProvider).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Delete).to_owned(),
+        true,
+    ) {
+        ConfirmDialogResult::Confirmed => {
+            state.confirm_delete(kernel);
+        }
+        ConfirmDialogResult::Canceled => state.cancel_delete(),
+        ConfirmDialogResult::Open => {}
     }
 }
 
@@ -110,24 +112,25 @@ fn default_confirm_dialog(
     let lang = ctx.lang;
     let description = t(lang, TextKey::PromotingEndpointDropsModelScope)
         .replace("{count}", &confirm.model_count.to_string());
-    ui.open_dialog(DEFAULT_CONFIRM_DIALOG_KEY);
-    let confirmed = ui
-        .alert_dialog(
-            DEFAULT_CONFIRM_DIALOG_KEY,
-            t(lang, TextKey::SetAsDefault).to_owned(),
-        )
-        .description(description)
-        .cancel(t(lang, TextKey::Cancel).to_owned())
-        .confirm(t(lang, TextKey::Confirm).to_owned())
-        .confirmed();
-    if confirmed {
-        if let Some(key) = state.confirm_default(kernel) {
-            ui.toast(t(lang, key))
-                .danger()
-                .duration(feedback::TOAST_DURATION);
+    match confirm_dialog(
+        ui,
+        lang,
+        DEFAULT_CONFIRM_DIALOG_KEY,
+        t(lang, TextKey::SetAsDefault).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Confirm).to_owned(),
+        false,
+    ) {
+        ConfirmDialogResult::Confirmed => {
+            if let Some(key) = state.confirm_default(kernel) {
+                ui.toast(t(lang, key))
+                    .danger()
+                    .duration(feedback::TOAST_DURATION);
+            }
         }
-    } else if ui.dialog_dismissed(DEFAULT_CONFIRM_DIALOG_KEY) {
-        state.cancel_default_confirm();
+        ConfirmDialogResult::Canceled => state.cancel_default_confirm(),
+        ConfirmDialogResult::Open => {}
     }
 }
 
@@ -186,6 +189,7 @@ fn model_scope_dialog(
         .dialog(MODEL_SCOPE_DIALOG_KEY)
         .title(title)
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             ui.text(t(lang, TextKey::EndpointModelScopeHint).to_owned())
                 .text_size(11.0)
                 .text_color(muted);
@@ -361,6 +365,7 @@ fn detection_dialog(
         .dialog(DETECTION_DIALOG_KEY)
         .title(t(lang, TextKey::DetectionResults).to_owned())
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             ui.text(format!(
                 "{success_count}/{} {}",
                 results.len(),

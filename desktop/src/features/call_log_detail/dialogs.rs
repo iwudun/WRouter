@@ -1,6 +1,7 @@
 //! 详情页弹窗（P9 方案 §13.1）：cURL 重放预览（原样 + 非流式变体复制）与
 //! 流事件查看器（分页 + 逐条 JSON + 全量复制 / 导出）。同一时刻只开一个模态。
 
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::select::UiSelectExt;
 use cpui::{Style, Ui};
 use wr_viewmodel::call_log_detail::{strip_stream_field, trace_export_text, trace_item_text};
@@ -62,11 +63,13 @@ fn render_curl_dialog(
     let lang = ctx.lang;
     let theme = ui.theme();
     let non_stream = strip_stream_field(&curl);
+    let mut close = false;
     ui.open_dialog(CURL_DIALOG_KEY);
     let _ = ui
         .dialog(CURL_DIALOG_KEY)
         .title(t(lang, TextKey::ReplayAsCURL).to_owned())
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             ui.row()
                 .w_fill()
                 .min_w(0.0)
@@ -116,7 +119,10 @@ fn render_curl_dialog(
                 });
             });
         });
-    if ui.dialog_dismissed(CURL_DIALOG_KEY) {
+    if close {
+        *dialog = None;
+        ui.close_dialog(CURL_DIALOG_KEY);
+    } else if ui.dialog_dismissed(CURL_DIALOG_KEY) {
         *dialog = None;
     }
 }
@@ -163,8 +169,10 @@ fn render_trace_dialog(
         total,
         t(lang, TextKey::Events)
     );
+    let mut close = false;
     ui.open_dialog(TRACE_DIALOG_KEY);
     let _ = ui.dialog(TRACE_DIALOG_KEY).title(title).children(|ui| {
+        close |= close_dialog_button(ui, lang);
         // 顶部操作行：全量复制 / 导出 + 页码概览。
         ui.row()
             .w_fill()
@@ -312,7 +320,10 @@ fn render_trace_dialog(
                 });
         }
     });
-    if ui.dialog_dismissed(TRACE_DIALOG_KEY) {
+    if close {
+        *dialog = None;
+        ui.close_dialog(TRACE_DIALOG_KEY);
+    } else if ui.dialog_dismissed(TRACE_DIALOG_KEY) {
         *dialog = None;
     }
 }

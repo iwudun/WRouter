@@ -9,6 +9,7 @@ use wr_viewmodel::dto::providers::GatewayProviderConfig;
 use crate::features::config::ConfigKernel;
 use crate::features::providers::detail::{ProviderDetailState, SpeedEntry, SpeedTestState};
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, advanced_ops};
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::feedback;
 use crate::ui::format::number_text;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -374,6 +375,9 @@ pub fn view(
                 return;
             };
             let testing = dialog.testing;
+            if !testing && close_dialog_button(ui, lang) {
+                flags.close = true;
+            }
             speedtest_tip(ui, lang);
             speedtest_toolbar(ui, dialog, editable, lang, &mut flags);
             speedtest_add_row(ui, dialog, editable, lang, &mut flags);

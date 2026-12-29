@@ -9,6 +9,7 @@ use crate::features::settings::actions::SettingsAction;
 use crate::features::settings::model::preset_address;
 use crate::features::settings::state::{ProxyCheckState, SettingsUiState};
 use crate::features::settings::{SettingsContext, SettingsOutcome};
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
@@ -43,6 +44,7 @@ pub fn view(
             .dialog(CHECK_DIALOG_KEY)
             .title(t(lang, TextKey::CheckAvailability).to_owned())
             .children(|ui| {
+                close_requested |= close_dialog_button(ui, lang);
                 proxies_box(ui, lang, check, args.presets);
                 targets_box(ui, lang, check, args.targets);
                 results_panel(ui, lang, check, args.presets);

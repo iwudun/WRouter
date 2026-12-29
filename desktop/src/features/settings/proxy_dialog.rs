@@ -12,6 +12,8 @@ use crate::features::settings::model::{
 };
 use crate::features::settings::state::{PresetTestState, SettingsUiState};
 use crate::features::settings::{SettingsContext, SettingsOutcome};
+use crate::ui::components::dialog::close_dialog_button;
+use crate::ui::components::dialog::{ConfirmDialogResult, confirm_dialog};
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::icons;
 
@@ -63,6 +65,7 @@ fn edit_dialog(
             .dialog(EDIT_DIALOG_KEY)
             .title(title.to_owned())
             .children(|ui| {
+                close |= close_dialog_button(ui, lang);
                 ui.field(t(lang, TextKey::ProxyName).to_owned())
                     .children(|ui| {
                         ui.text_input(&mut draft.name).placeholder("Clash");
@@ -289,29 +292,30 @@ fn delete_dialog(
             )
         ));
     }
-    ui.open_dialog(DELETE_DIALOG_KEY);
-    let confirmed = ui
-        .alert_dialog(
-            DELETE_DIALOG_KEY,
-            t(lang, TextKey::DeleteThisProxy).to_owned(),
-        )
-        .description(description)
-        .cancel(t(lang, TextKey::Cancel).to_owned())
-        .confirm(t(lang, TextKey::Delete).to_owned())
-        .danger()
-        .confirmed();
-    let dismissed = ui.dialog_dismissed(DELETE_DIALOG_KEY);
-    if confirmed {
-        kernel.edit_action(|config| delete_proxy_preset(config, &id));
-        if state
-            .proxy_draft
-            .as_ref()
-            .is_some_and(|draft| draft.id == id)
-        {
-            state.proxy_draft = None;
+    match confirm_dialog(
+        ui,
+        lang,
+        DELETE_DIALOG_KEY,
+        t(lang, TextKey::DeleteThisProxy).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Delete).to_owned(),
+        true,
+    ) {
+        ConfirmDialogResult::Confirmed => {
+            kernel.edit_action(|config| delete_proxy_preset(config, &id));
+            if state
+                .proxy_draft
+                .as_ref()
+                .is_some_and(|draft| draft.id == id)
+            {
+                state.proxy_draft = None;
+            }
+            state.proxy_pending_delete = None;
         }
-        state.proxy_pending_delete = None;
-    } else if dismissed {
-        state.proxy_pending_delete = None;
+        ConfirmDialogResult::Canceled => {
+            state.proxy_pending_delete = None;
+        }
+        ConfirmDialogResult::Open => {}
     }
 }

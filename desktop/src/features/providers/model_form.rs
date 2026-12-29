@@ -15,6 +15,7 @@ use crate::features::providers::detail::{
     BindingTab, ModelFormState, ModelFormValidation, PriceCurrency, ProviderDetailState,
 };
 use crate::features::providers::endpoints::wire_label;
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::field::field_label_hint;
 use crate::ui::components::surface;
 use crate::ui::feedback;
@@ -263,6 +264,7 @@ pub fn view(
             .to_owned(),
         )
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             let Some(form) = state.model_form.as_mut() else {
                 return;
             };

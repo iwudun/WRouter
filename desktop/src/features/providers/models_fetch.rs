@@ -9,6 +9,7 @@ use crate::features::providers::detail::{
     ModelsFetchState, ModelsFetchStatus, ProviderDetailState,
 };
 use crate::features::providers::{ProvidersContext, ProvidersOutcome};
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::surface;
 use crate::ui::i18n::{Lang, TextKey, t};
 
@@ -279,6 +280,7 @@ pub fn view(
         .dialog(MODELS_FETCH_DIALOG_KEY)
         .title(t(lang, TextKey::FetchModels).to_owned())
         .children(|ui| {
+            flags.close |= close_dialog_button(ui, lang);
             let Some(dialog) = state.models_fetch.as_mut() else {
                 return;
             };

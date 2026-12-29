@@ -22,6 +22,8 @@ use crate::features::api_keys::state::{
 use crate::features::api_keys::view::{ApiKeysAction, ApiKeysContext, ApiKeysOutcome};
 use crate::features::config::ConfigKernel;
 use crate::ui::ClipboardFn;
+use crate::ui::components::dialog::close_dialog_button;
+use crate::ui::components::dialog::{ConfirmDialogResult, confirm_dialog};
 use crate::ui::components::field::field_label_hint;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -128,6 +130,7 @@ fn add_dialog(
             .dialog(ADD_DIALOG_KEY)
             .title(t(lang, TextKey::AddRoutingKey).to_owned())
             .children(|ui| {
+                close |= close_dialog_button(ui, lang);
                 form_fields(
                     ui,
                     lang,
@@ -216,6 +219,7 @@ fn edit_dialog(
             .dialog(EDIT_DIALOG_KEY)
             .title(t(lang, TextKey::EditRoutingKey).to_owned())
             .children(|ui| {
+                close |= close_dialog_button(ui, lang);
                 form_fields(
                     ui,
                     lang,
@@ -302,6 +306,7 @@ fn created_dialog(
         .dialog(CREATED_DIALOG_KEY)
         .title(t(lang, TextKey::RoutingKeyCreated).to_owned())
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             // 文案与实际一致：密钥明文随时可在列表里查看 / 复制，不是一次性展示。
             ui.text(t(lang, TextKey::YouCanViewOrCopyThisKeyAnytimeFromTheList).to_owned())
                 .text_size(12.0)
@@ -403,28 +408,28 @@ fn delete_dialog(
         t(lang, TextKey::Secret),
         item.masked,
     );
-    ui.open_dialog(DELETE_DIALOG_KEY);
-    let confirmed = ui
-        .alert_dialog(
-            DELETE_DIALOG_KEY,
-            t(lang, TextKey::DeleteRoutingKey).to_owned(),
-        )
-        .description(description)
-        .cancel(t(lang, TextKey::Cancel).to_owned())
-        .confirm(t(lang, TextKey::Delete).to_owned())
-        .danger()
-        .confirmed();
-    let dismissed = ui.dialog_dismissed(DELETE_DIALOG_KEY);
-    if confirmed {
-        state.delete_target = None;
-        if let Some(request) = state.remove_key(kernel, &target_id) {
-            outcome
-                .actions
-                .push(ApiKeysAction::SaveKeys(Box::new(request)));
+    match confirm_dialog(
+        ui,
+        lang,
+        DELETE_DIALOG_KEY,
+        t(lang, TextKey::DeleteRoutingKey).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Delete).to_owned(),
+        true,
+    ) {
+        ConfirmDialogResult::Confirmed => {
+            state.delete_target = None;
+            if let Some(request) = state.remove_key(kernel, &target_id) {
+                outcome
+                    .actions
+                    .push(ApiKeysAction::SaveKeys(Box::new(request)));
+            }
         }
-        ui.close_dialog(DELETE_DIALOG_KEY);
-    } else if dismissed {
-        state.delete_target = None;
+        ConfirmDialogResult::Canceled => {
+            state.delete_target = None;
+        }
+        ConfirmDialogResult::Open => {}
     }
 }
 
@@ -623,7 +628,6 @@ fn api_key_quota(
                         .w_fill()
                         .min_w(0.0)
                         .items_center()
-                        .justify_between()
                         .gap(8.0)
                         .children(|ui| {
                             ui.text(cost_label.clone()).font_medium();

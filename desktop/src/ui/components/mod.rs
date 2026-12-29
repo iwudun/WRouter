@@ -6,6 +6,7 @@
 //! - [`refresh_button`]：刷新按钮（最短旋转 + 绿色对勾反馈）；
 //! - [`gallery`]：全部基础控件的预览页（人工对照用）。
 
+pub mod dialog;
 pub mod enabled_toggle;
 pub mod field;
 pub mod gallery;

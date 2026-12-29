@@ -17,6 +17,7 @@ use crate::features::shell::route::Route;
 use crate::features::shell::sidebar::{self, SidebarConnection, SidebarProps};
 use crate::features::shell::state::UiState;
 use crate::features::shell::title_bar;
+use crate::ui::components::dialog::{ConfirmDialogResult, confirm_dialog};
 use crate::ui::i18n::{Lang, TextKey, t};
 use crate::ui::layout;
 use crate::ui::tokens::TITLE_BAR_HEIGHT;
@@ -634,13 +635,17 @@ fn backend_exit_dialog(ui: &mut Ui<'_>, app: &AppState, ui_state: &mut UiState) 
         t(lang, TextKey::LogDirectory),
         app.log_dir
     );
-    let confirmed = ui
-        .alert_dialog(ALERT_DIALOG_KEY, t(lang, TextKey::ServiceStopped))
-        .description(description)
-        .confirm(t(lang, TextKey::Confirm))
-        .danger()
-        .confirmed();
-    if confirmed {
+    let result = confirm_dialog(
+        ui,
+        lang,
+        ALERT_DIALOG_KEY,
+        t(lang, TextKey::ServiceStopped).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Confirm).to_owned(),
+        true,
+    );
+    if result == ConfirmDialogResult::Confirmed {
         ui.quit();
     }
 }

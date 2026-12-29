@@ -17,6 +17,7 @@ use crate::features::model_groups::model::TargetIdentity;
 use crate::features::model_groups::state::{
     ModelGroupsUiState, TargetRow, group_enabled, provider_key, target_availability, target_rows,
 };
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::field::field_label_hint;
 use crate::ui::format::format_weight;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -864,6 +865,7 @@ fn quick_add_dialog(
             .dialog(QUICK_ADD_DIALOG_KEY)
             .title(t(lang, TextKey::QuickAddTargetModels).to_owned())
             .children(|ui| {
+                close |= close_dialog_button(ui, lang);
                 ui.text(
                     t(
                         lang,

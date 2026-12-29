@@ -14,6 +14,8 @@ use crate::features::config::ConfigKernel;
 use crate::features::providers::detail::{AddKeyValidation, InlineKeyField, ProviderDetailState};
 use crate::features::providers::state::ProvidersUiState;
 use crate::features::providers::{ProvidersContext, ProvidersOutcome, credential_ops};
+use crate::ui::components::dialog::close_dialog_button;
+use crate::ui::components::dialog::{ConfirmDialogResult, confirm_dialog};
 use crate::ui::components::password_field::password_field;
 use crate::ui::components::surface;
 use crate::ui::format::format_weight;
@@ -841,6 +843,7 @@ fn add_key_dialog(
         .dialog(ADD_KEY_DIALOG_KEY)
         .title(t(lang, TextKey::AddAPIKey).to_owned())
         .children(|ui| {
+            close |= close_dialog_button(ui, lang);
             let Some(dialog) = detail.add_key_dialog.as_mut() else {
                 return;
             };
@@ -950,22 +953,24 @@ fn delete_key_dialog(
             TextKey::ThisActionIsAppliedImmediatelyToTheDraftConfigAndWillAutoSaveWit
         ),
     );
-    ui.open_dialog(DELETE_KEY_DIALOG_KEY);
-    let confirmed = ui
-        .alert_dialog(
-            DELETE_KEY_DIALOG_KEY,
-            t(lang, TextKey::DeleteAPIKey).to_owned(),
-        )
-        .description(description)
-        .cancel(t(lang, TextKey::Cancel).to_owned())
-        .confirm(t(lang, TextKey::Delete).to_owned())
-        .danger()
-        .confirmed();
-    if confirmed {
-        if !editable || detail.confirm_delete_key(kernel, provider_id, accounts, lang) {
-            ui.close_dialog(DELETE_KEY_DIALOG_KEY);
+    match confirm_dialog(
+        ui,
+        lang,
+        DELETE_KEY_DIALOG_KEY,
+        t(lang, TextKey::DeleteAPIKey).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Delete).to_owned(),
+        true,
+    ) {
+        ConfirmDialogResult::Confirmed => {
+            if editable {
+                let _ = detail.confirm_delete_key(kernel, provider_id, accounts, lang);
+            }
         }
-    } else if ui.dialog_dismissed(DELETE_KEY_DIALOG_KEY) {
-        detail.cancel_delete_key();
+        ConfirmDialogResult::Canceled => {
+            detail.cancel_delete_key();
+        }
+        ConfirmDialogResult::Open => {}
     }
 }

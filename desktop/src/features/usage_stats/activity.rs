@@ -10,6 +10,7 @@ use wr_viewmodel::usage_activity::{TokenActivityCell, TokenActivityOptions, buil
 use wr_viewmodel::usage_view::{day_models_for, top_day_models};
 
 use crate::features::usage_stats::state::{ACTIVITY_WEEKS, UsageStatsUiState};
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::i18n::{Lang as UiLang, TextKey, t};
 use crate::ui::theme::MODEL_PALETTE;
 use crate::widgets::usage_calendar::{CalendarCell, CalendarData, CalendarMonthLabel};
@@ -169,6 +170,7 @@ pub fn day_dialog(
 
     ui.open_dialog(DAY_DIALOG_KEY);
     let _ = ui.dialog(DAY_DIALOG_KEY).title(title).children(|ui| {
+        close |= close_dialog_button(ui, lang);
         // 弹窗宽度由 CPUI 对话框决定（不可自定义）：内容自适应宽度，指标两列。
         ui.column().w_fill().min_w(0.0).gap(12.0).children(|ui| {
             ui.text(t(lang, TextKey::DaySummary).to_owned())

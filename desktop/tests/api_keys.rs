@@ -843,6 +843,81 @@ fn quota_controls_fill_dialog_width_and_currency_tab_lives_in_cost_header() {
         cny.rect().h,
         cost.rect().h
     );
+    let tab_gap = cny.rect().x - (label.rect().x + label.rect().w);
+    assert!(
+        (4.0..=16.0).contains(&tab_gap),
+        "币种 TAB 应紧邻标题右侧: gap={tab_gap}, label={:?}, cny={:?}",
+        label.rect(),
+        cny.rect()
+    );
+}
+
+#[test]
+fn confirm_dialog_close_x_cancels_delete() {
+    let state = state_with(
+        |config| {
+            config.api_keys = vec![key_config(key_json(json!({
+                "id": "k1",
+                "name": "ZCode"
+            })))];
+        },
+        Lang::En,
+    );
+    let mut h = open(state);
+    h.click(Role::Button, "Remove routing key");
+    h.frame();
+    assert!(h.find(Role::Dialog, "Delete Routing Key").is_some());
+    let dialog = h.get(Role::Dialog, "Delete Routing Key");
+    let close = h.get(Role::Button, "Close dialog");
+    let (dr, cr) = (dialog.rect(), close.rect());
+    let right_gap = (dr.x + dr.w) - (cr.x + cr.w);
+    let top_gap = cr.y - dr.y;
+    assert!(
+        (0.0..=28.0).contains(&right_gap) && (0.0..=28.0).contains(&top_gap),
+        "确认弹窗关闭叉号应位于右上角: dialog={dr:?}, close={cr:?}"
+    );
+    h.click(Role::Button, "Close dialog");
+    h.frame();
+    assert!(h.find(Role::Dialog, "Delete Routing Key").is_none());
+    assert!(
+        h.app.ui_state.api_keys.delete_target.is_none(),
+        "关闭后清理待删除状态"
+    );
+    assert_eq!(
+        h.app.state.config.saved().unwrap().api_keys.len(),
+        1,
+        "关闭叉号等同取消，不删除密钥"
+    );
+}
+
+#[test]
+fn dialog_close_x_button_sits_top_right_and_closes() {
+    let state = state_with(|config| config.api_keys = Vec::new(), Lang::En);
+    let mut h = open(state);
+    open_add_dialog(&mut h);
+    let dialog = h.get(Role::Dialog, "Add Routing Key");
+    let close = h.get(Role::Button, "Close dialog");
+    let (dr, cr) = (dialog.rect(), close.rect());
+    let heading = h.get(Role::Heading, "Add Routing Key");
+    assert!(
+        (close.center().1 - heading.center().1).abs() <= 2.0,
+        "关闭叉号应与弹窗标题垂直居中: heading={:?}, close={cr:?}",
+        heading.rect()
+    );
+    let right_gap = (dr.x + dr.w) - (cr.x + cr.w);
+    let top_gap = cr.y - dr.y;
+    assert!(
+        (0.0..=28.0).contains(&right_gap) && (0.0..=28.0).contains(&top_gap),
+        "关闭叉号应位于弹窗右上角: dialog={dr:?}, close={cr:?}"
+    );
+    assert!(
+        cr.x > dr.x + dr.w / 2.0 && cr.y < dr.y + dr.h / 2.0,
+        "关闭叉号应在右上区域: dialog={dr:?}, close={cr:?}"
+    );
+    h.click(Role::Button, "Close dialog");
+    h.frame();
+    assert!(h.find(Role::Dialog, "Add Routing Key").is_none());
+    assert!(!h.app.ui_state.api_keys.add_open, "关闭后草稿状态应重置");
 }
 
 #[test]

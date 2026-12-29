@@ -122,6 +122,7 @@ pub const fn text(key: TextKey) -> &'static str {
         TextKey::ClientsCallingThisAggregateNameWillStopResolving => "Clients calling this aggregate name will stop resolving.",
         TextKey::ClientsCallThisAggregateAsWRouterNameItResolvesToTheTargetModels => "Clients call this aggregate as WRouter/<name>; it resolves to the target models below.",
         TextKey::Close => "Close",
+        TextKey::CloseDialog => "Close dialog",
         TextKey::CloseFullscreenJSONViewer => "Close fullscreen JSON viewer",
         TextKey::ClosingTheWindowStopsTheBackendServiceAsWell => "Closing the window stops the backend service as well.",
         TextKey::CNY => "CNY",

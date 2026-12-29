@@ -11,6 +11,7 @@ use crate::features::model_groups::panel;
 use crate::features::model_groups::state::{ModelGroupsUiState, group_enabled};
 use crate::features::settings::widgets;
 use crate::ui::ClipboardFn;
+use crate::ui::components::dialog::{ConfirmDialogResult, confirm_dialog};
 use crate::ui::components::surface;
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -491,25 +492,26 @@ fn delete_dialog(
             TextKey::ClientsCallingThisAggregateNameWillStopResolving
         ),
     );
-    ui.open_dialog(DELETE_DIALOG_KEY);
-    let confirmed = ui
-        .alert_dialog(
-            DELETE_DIALOG_KEY,
-            t(lang, TextKey::DeleteModelGroup).to_owned(),
-        )
-        .description(description)
-        .cancel(t(lang, TextKey::Cancel).to_owned())
-        .confirm(t(lang, TextKey::Delete).to_owned())
-        .danger()
-        .confirmed();
-    let dismissed = ui.dialog_dismissed(DELETE_DIALOG_KEY);
-    if confirmed {
-        state.delete_group_id = None;
-        if state.remove_group(kernel, &group_id) {
-            state.pending_success = Some(TextKey::ModelGroupDeleted);
+    match confirm_dialog(
+        ui,
+        lang,
+        DELETE_DIALOG_KEY,
+        t(lang, TextKey::DeleteModelGroup).to_owned(),
+        description,
+        t(lang, TextKey::Cancel).to_owned(),
+        t(lang, TextKey::Delete).to_owned(),
+        true,
+    ) {
+        ConfirmDialogResult::Confirmed => {
+            state.delete_group_id = None;
+            if state.remove_group(kernel, &group_id) {
+                state.pending_success = Some(TextKey::ModelGroupDeleted);
+            }
         }
-    } else if dismissed {
-        state.delete_group_id = None;
+        ConfirmDialogResult::Canceled => {
+            state.delete_group_id = None;
+        }
+        ConfirmDialogResult::Open => {}
     }
 }
 

@@ -122,6 +122,7 @@ pub const fn text(key: TextKey) -> &'static str {
         TextKey::ClientsCallingThisAggregateNameWillStopResolving => "删除后，调用该聚合名的客户端将无法解析。",
         TextKey::ClientsCallThisAggregateAsWRouterNameItResolvesToTheTargetModels => "客户端以 WRouter/<名称> 调用该聚合，请求将解析到下方目标模型。",
         TextKey::Close => "关闭",
+        TextKey::CloseDialog => "关闭弹窗",
         TextKey::CloseFullscreenJSONViewer => "关闭全屏 JSON 查看器",
         TextKey::ClosingTheWindowStopsTheBackendServiceAsWell => "关闭窗口会同时停止后端服务。",
         TextKey::CNY => "人民币",

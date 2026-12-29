@@ -14,6 +14,7 @@ use crate::features::settings::state::SettingsUiState;
 use crate::features::settings::widgets;
 use crate::features::settings::{SettingsContext, SettingsOutcome};
 use crate::ui::ClipboardFn;
+use crate::ui::components::dialog::close_dialog_button;
 use crate::ui::components::{field, surface};
 use crate::ui::feedback;
 use crate::ui::i18n::{Lang, TextKey, t};
@@ -229,6 +230,7 @@ fn exit_confirm_dialog(
         .dialog(EXIT_CONFIRM_DIALOG_KEY)
         .title(title.to_owned())
         .children(|ui| {
+            cancel |= close_dialog_button(ui, lang);
             ui.container(
                 Style::column()
                     .w_fill()
