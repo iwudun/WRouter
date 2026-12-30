@@ -254,7 +254,8 @@ fn models_grid(
         // 与同页密钥 / 端点列表组框同一嵌套框样式。
         surface::inset_box(ui, Style::column().w_fill().min_w(0.0).p(8.0)).children(|ui| {
             // 旧版用容器查询 @min-[760px]:grid-cols-2：详情区不够宽时单列。
-            let two_columns = !ctx.compact && models.len() > 1 && ui.available_width() >= 760.0;
+            // 单模型也保留两列轨道，避免落入 w_fill 单列而跨满整个列表。
+            let two_columns = !ctx.compact && ui.available_width() >= 760.0;
             if !two_columns {
                 ui.column().w_fill().min_w(0.0).gap(8.0).children(|ui| {
                     for model in models {

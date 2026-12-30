@@ -57,10 +57,19 @@ struct Open {
 }
 
 fn open(provider: GatewayProviderConfig, lang: Lang) -> Open {
+    open_sized(provider, lang, 1280.0, 820.0)
+}
+
+fn open_sized(provider: GatewayProviderConfig, lang: Lang, width: f32, height: f32) -> Open {
     let state = state_with(provider, lang);
     let rpc = shared_rpc(&state);
     let client = client_for(&rpc);
-    let mut h = harness(DesktopApp::for_harness_with_client(state, client.clone()));
+    let mut h = support::harness_sized(
+        DesktopApp::for_harness_with_client(state, client.clone()),
+        width,
+        height,
+        false,
+    );
     h.app.ui_state.navigate(Route::Providers);
     h.frame();
     h.frame();
@@ -529,6 +538,28 @@ fn long_context_tiers_section_flags_invalid_empty_tier() {
 // ---------------------------------------------------------------------------
 // 模型行（9 项）
 // ---------------------------------------------------------------------------
+
+#[test]
+fn single_model_card_keeps_grid_column_width_on_wide_detail() {
+    let single = open_sized(make_provider(json!({})), Lang::En, 1600.0, 900.0);
+    let multiple = open_sized(
+        make_provider(json!({"models": ["m1", "m2"]})),
+        Lang::En,
+        1600.0,
+        900.0,
+    );
+    let single_edit = single.h.get(Role::Button, "Edit model Alpha/m1").rect();
+    let first_edit = multiple.h.get(Role::Button, "Edit model Alpha/m1").rect();
+    let second_edit = multiple.h.get(Role::Button, "Edit model Alpha/m2").rect();
+    assert!(
+        second_edit.x > first_edit.x + 100.0,
+        "宽屏夹具应使用两列: first={first_edit:?} second={second_edit:?}"
+    );
+    assert!(
+        (single_edit.x - first_edit.x).abs() < 1.0,
+        "单模型应占首列而非跨满两列: single={single_edit:?} first={first_edit:?}"
+    );
+}
 
 #[test]
 fn model_row_shows_modality_and_token_limits() {
