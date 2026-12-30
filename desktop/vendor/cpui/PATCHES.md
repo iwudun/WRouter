@@ -1,18 +1,18 @@
-# Vendored `cpui` 0.4.1 — WRouter 本地补丁说明
+# Vendored `cpui` 0.4.3 — WRouter 本地补丁说明
 
-本目录是 crates.io 上 `cpui` **0.4.1** 发布包的源码副本，通过 `desktop/Cargo.toml` 的
-`[patch.crates-io]` 以路径依赖全局替换 `cpui`（版本号保持 `0.4.1` 不变），使
+本目录是 crates.io 上 `cpui` **0.4.3** 发布包的源码副本，通过 `desktop/Cargo.toml` 的
+`[patch.crates-io]` 以路径依赖全局替换 `cpui`（版本号保持 `0.4.3` 不变），使
 `wrouter-desktop`、`cpui-desktop`、`cpui-test` 解析到同一个 `cpui` 实例。
 
-- 上游包：`cpui-0.4.1.crate`（crates.io）
-- 上游包 SHA-256：`44e0f3e2c907b462e32b40477a546fc138ebe0b2ab693e3d8f19cd0340f6a2a4`
+- 上游包：`cpui-0.4.3.crate`（crates.io）
+- 上游包 SHA-256：`0b3466031864764c2d591821e232f716909dae43a9414613b539726e42946acc`
 - 许可证：Apache-2.0（见 `LICENSE`、`NOTICE`）
 - 保留内容：`Cargo.toml`（原样未改）、`src/`、`examples/`、`LICENSE`、`NOTICE`、`README.md`；
   未复制发布包中的 `Cargo.lock`、`.cargo-ok`、`.cargo_vcs_info.json` 与 `tests/`（`autotests = false`）。
 - 本目录已被 `desktop/Cargo.toml` 的 `[workspace] exclude = ["vendor/*"]` 排除，不是工作区成员，
   不参与仓库 `cargo fmt` / `cargo clippy --all-targets` / `cargo test` 的包级执行。
 
-## 补丁清单（相对上游 0.4.1 的全部差异）
+## 补丁清单（相对上游 0.4.3 的全部差异）
 
 ### `src/ui/scroll.rs` — 细滚动条宽度与沟槽最小预留
 
@@ -73,8 +73,14 @@
 - **原因**：模型添加/编辑弹窗要求匹配提示徽标「已智能匹配到模型信息」放在「模型名称」标题行旁边、
   用绿色更醒目，同时必须保留 `Field` 原生的标签字体（MEDIUM）、点击标签聚焦输入框、`access.invalid`
   与重名错误红框。
-  CPUI 0.4.1 的 `Field` 标签只接受纯文本字符串，业务层无法在不放弃这些原生行为的前提下在标签行插控件。
+   CPUI 0.4.3 的 `Field` 标签只接受纯文本字符串，业务层无法在不放弃这些原生行为的前提下在标签行插控件。
 - **影响面**：纯增量 API，未调用 `.label_badge(...)` 的 `Field` 走原 `None` 分支，渲染与行为逐字节不变。
+
+## 升级记录
+
+- **2026-12-30：0.4.1 → 0.4.3**。使用 crates.io `cpui-0.4.3.crate`，SHA-256 已校验；4 组补丁全部重贴，上游 0.4.3 尚未吸收对应能力。
+- 验证：`cargo tree -i cpui` 仅一个 `cpui 0.4.3`；`cargo check`、桌面壳 643 项测试、`cargo clippy --all-targets -- -D warnings`、`cargo fmt -- --check` 均通过。
+- Windows 临时实例深色/浅色目检通过；Linux 实机未执行。
 
 ## 升级 CPUI 版本时的步骤
 

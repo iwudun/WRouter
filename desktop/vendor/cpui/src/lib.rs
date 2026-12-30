@@ -149,10 +149,10 @@ pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run
 pub use clipboard::ClipboardImage;
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
-    Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font, FontError,
-    FontFeature, FontFeatures, FontKind, FontSet, FontSpec, FontStack, FontSystem, FontWeight,
-    FontWeights, Frame, GenericFamily, GradientShape, LineCap, LineJoin, Metrics, Path, Rect,
-    Snapshot, Stroke, StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
+    CellSpan, Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font,
+    FontError, FontFeature, FontFeatures, FontKind, FontSet, FontSpec, FontStack, FontSystem,
+    FontWeight, FontWeights, Frame, GenericFamily, GradientShape, LineCap, LineJoin, Metrics, Path,
+    Rect, Snapshot, Stroke, StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
 };
 pub use date::{Date, Time};
 pub use drag_out::{DragEnd, DragOut};

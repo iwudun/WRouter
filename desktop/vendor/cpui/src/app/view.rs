@@ -936,6 +936,9 @@ impl View {
             platform::set_sizing_frame(window, !self.decorations);
         }
         window.set_decorations(self.decorations);
+        if let Some(surface) = &mut self.surface {
+            surface.renderer.resize();
+        }
         if self.options.integrated_title_bar {
             self.sync_insets();
         }

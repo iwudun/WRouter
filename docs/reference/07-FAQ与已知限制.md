@@ -91,7 +91,7 @@ Docker 镜像仍无界面，已设 `WROUTER_WEB_HOST=0.0.0.0`，可用 `-p 3462:
 ### 1.6 CPUI 桌面壳(Windows)
 
 - **怎么起**:`npm run dev`(`cargo run -p wrouter-desktop`,后端同进程);质量门 `cd desktop && cargo fmt -- --check && cargo clippy -- -D warnings && cargo test`;安装包实测 `packaging/verify-installer.ps1 -InstallerPath <exe>`;服务控制冒烟 `packaging/smoke-test-service-control.ps1`。
-- **形态**:CPUI 0.4.1 原生桌面壳(纯 Rust 即时模式 / CPU 渲染),没有 WebView2,不依赖浏览器;旧桌面壳与 Web 控制台已退场。
+- **形态**:CPUI 0.4.3 原生桌面壳(纯 Rust 即时模式 / CPU 渲染),没有 WebView2,不依赖浏览器;旧桌面壳与 Web 控制台已退场。
 - **后端同进程**:壳不 spawn `wr-backend` 子进程,后端跑在壳内的**独立线程 + 独立 tokio runtime**上(依赖 `wr-server` 的 path 依赖)。因此桌面 dev 会**独占 3462/3460** → 单实例检测让二次启动只聚焦已有窗口。
 - **端口 3462 被占用**:多半是另一个实例(systemd 服务 / 残留的旧进程)在跑,先停掉再起。
 - **dev 数据目录**:debug 与发布构建共用 `%APPDATA%\WRouter\data`(见 01 §5);要隔离测试数据用 `WROUTER_DATA_DIR` 覆盖(`WROUTER_LOG_DIR` 可单独覆盖日志目录)。

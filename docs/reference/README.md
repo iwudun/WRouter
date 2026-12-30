@@ -32,7 +32,7 @@
 
 | 平台 | 状态 | 备注 |
 |---|---|---|
-| Windows .exe (NSIS) | **构建链与安装脚本就绪** | CPUI 0.4.1 原生壳 `wrouter-desktop.exe` + NSIS 安装包 `wrouter-desktop-<ver>-x64-setup.exe`;自 0.2.6 可原地升级(清理旧前端/VC 运行库/WebView2 残留);未签名 |
+| Windows .exe (NSIS) | **构建链与安装脚本就绪** | CPUI 0.4.3 原生壳 `wrouter-desktop.exe` + NSIS 安装包 `wrouter-desktop-<ver>-x64-setup.exe`;自 0.2.6 可原地升级(清理旧前端/VC 运行库/WebView2 残留);未签名 |
 | Linux 桌面 `.rpm` / `.AppImage` | **0.3.2 调整产物** | 复用同一 CPUI 桌面壳，glibc 2.28 基线；RPM 含 `.desktop` + 图标 + 契约；AppImage 单文件便携（需 FUSE）；后端同进程，数据 `~/.wrouter` |
 | Linux 无界面 `.rpm` | **手工构建** | 纯后端:单 musl 静态二进制 + systemd 用户单元 + 能力契约;无前端 SPA;管理走 HTTP API(见 08);0.3.2 起不随 Release 发布 |
 | Docker 镜像 | **已补齐 `WROUTER_WEB_HOST`** | 无界面,HTTP API 对宿主机可达 |

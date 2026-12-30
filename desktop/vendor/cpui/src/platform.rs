@@ -310,6 +310,18 @@ pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
     }
 }
 
+/// The desktop's `ClearType` text contrast (`1000..=2200`) on Windows, or `None` elsewhere.
+pub(crate) fn desktop_text_contrast() -> Option<u16> {
+    #[cfg(windows)]
+    {
+        windows::appearance::text_contrast()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Calls `changed` when screens are connected, removed or rearranged, or their work areas change:
 /// on macOS, Windows and X11. Call once, on the main thread.
 #[cfg_attr(
