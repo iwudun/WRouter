@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "node scripts/setup-dev.mjs",
     "dev": "node scripts/dev.mjs",
+    "clean:target": "node scripts/clean-target.mjs",
     "build:desktop": "node scripts/build-desktop.mjs",
     "build:icons": "node packaging/build-icons.mjs",
     "build:info": "node scripts/generate-build-info.mjs",
